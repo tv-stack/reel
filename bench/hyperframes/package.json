@@ -1,8 +1,0 @@
-{
-  "name": "bench-hyperframes",
-  "private": true,
-  "type": "module",
-  "dependencies": {
-    "hyperframes": "0.10.41"
-  }
-}

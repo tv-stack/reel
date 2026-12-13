@@ -1,0 +1,15 @@
+{
+  "name": "bench-revideo",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@revideo/2d": "0.11.0",
+    "@revideo/core": "0.11.0",
+    "@revideo/ffmpeg": "0.11.0",
+    "@revideo/renderer": "0.11.0",
+    "@revideo/vite-plugin": "0.11.0"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

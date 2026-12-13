@@ -73,6 +73,19 @@ folder with the tool installed, could read the tool's installed source and the b
 that tool, logged every render and still in `LOG.md`, and checked its own output.
 
 <!-- agents:start -->
+| Tool | Wall time | Builds | Renders | Stills | Fixes | What was fixed | Frame at 5 s |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| reel | 80 s | none | 2 | 2 | 2 | a title that wrapped over the tagline; a fade-out where a parent's alpha brightened the backdrop | [reel.jpg](agent/reel.jpg) |
+| Remotion | 61 s | none | 1 | 1 | 0 | nothing | [remotion.jpg](agent/remotion.jpg) |
+| Revideo | 125 s | none | 2 | none (no still command) | 1 | a title off the right edge; 302 frames instead of 300 | [revideo.jpg](agent/revideo.jpg) |
+| FFrames | 351 s | 4 (first about 4 min with FFmpeg; then 7 to 8 s) | 1 | 4 | 3 | a missing trait import from the crate's own example; a zero-width rect warning; a 0.5 px sliver | [fframes.jpg](agent/fframes.jpg) |
+
+All four met the brief (checked by the agents and again by eye: the frames linked above). One
+agent per tool is a single sample: read the counts as a feel, not a measure. The reel, Remotion
+and Revideo agents ran at the same time; the FFrames one ran alone. The Remotion agent needed no
+fix with an API it already knew well; the reel agent's two fixes came from things AGENTS.md did
+not say (a parent's `alpha` fades each child on its own; text wraps silently), which AGENTS.md
+now says. Each agent's source and log are in `bench/agent/` and `bench/<tool>/agent/`.
 <!-- agents:end -->
 
 ## Method

@@ -86,14 +86,6 @@ with a still. The props' details (`shadow`, `border`, pivots) are in
 
 ## Bench
 
-```sh
-sh bench/fframes/build.sh        # once: builds the Rust bench binary (needs cargo, Homebrew x264)
-(cd bench/remotion && npm ci) && (cd bench/revideo && npm ci)
-node bench/run.mjs               # every tool and scene, 3 runs each; about 25 minutes
-node bench/run.mjs --stills      # single-frame stills, cold and warm
-node bench/run.mjs --tool reel --scene blur
-```
-
-Each tool's folder under `bench/` has its own dependencies. Every browser-based tool uses one
-browser: `REEL_CHROME`, else Playwright's headless shell. Results go to `bench/results.json`
-and the table in `bench/RESULTS.md`; rendered videos are deleted once measured.
+`bench/` holds the three scenes in reel and in the tools it is measured against, each tool in its
+own folder with its own dependencies, and `bench/run.mjs`, which runs them all. Setup and
+commands: `bench/README.md`. Results and method: `bench/RESULTS.md`.

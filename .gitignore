@@ -8,6 +8,3 @@ bench/*/output/
 *.log
 .DS_Store
 *.mp4
-bench/fframes/target/
-bench/fframes/bin/
-bench/fframes/frames/

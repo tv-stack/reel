@@ -11,10 +11,9 @@
     ".stack/**",
     ".reel/**",
     "bench/out/**",
-    "bench/remotion/**",
-    "bench/revideo/**",
-    "bench/fframes/**",
-    "bench/agent/**"
+    // The other tools' bench folders have their own dependencies and code style.
+    "bench/*/**",
+    "!bench/reel/**"
   ],
   "rules": {
     // Small helpers stay next to their only use.

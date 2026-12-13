@@ -103,6 +103,8 @@ that tool, logged every render and still in `LOG.md`, and checked its own output
   (OpenH264 in software, VideoToolbox in hardware, both through WebCodecs); Remotion x264 CRF 18
   or VideoToolbox; Revideo x264 at FFmpeg's defaults (CRF 23, hence the small files); FFrames x264
   CRF 18 or VideoToolbox at 8 Mbit/s. Every output was checked by eye at the same frames.
+  Revideo writes 301 frames for a 300-frame scene and adds a silent AAC track; both are in its
+  time.
 - **Stills** render frame 150 to a PNG. Cold: caches cleared first (reel's bundle cache,
   Remotion's webpack cache). Warm: the median of 3 more runs of the same command. Revideo 0.11 has
   no single-frame command (a still means rendering a video), so it has no row.

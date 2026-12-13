@@ -1,0 +1,19 @@
+{
+  "name": "@js-stack/reel",
+  "version": "0.0.0",
+  "description": "Video as code: every frame a pure function of `frame`, drawn on the GPU and encoded with WebCodecs.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "reel": "./bin/reel.js"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./browser": "./src/browser/runtime.ts"
+  },
+  "dependencies": {
+    "mediabunny": "^1.66.7",
+    "playwright-core": "^1.66.0",
+    "rolldown": "^1.5.0"
+  }
+}

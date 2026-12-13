@@ -1,0 +1,25 @@
+{
+  "name": "reel-monorepo",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.10.0",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "postinstall": "node scripts/stack.mjs",
+    "stack": "node scripts/stack.mjs",
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "reel": "node packages/reel/bin/reel.js",
+    "bench": "node bench/run.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.0",
+    "oxlint": "1.97.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  }
+}

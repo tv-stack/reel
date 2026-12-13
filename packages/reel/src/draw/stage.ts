@@ -92,5 +92,5 @@ async function blurImage(src: string, radius: number): Promise<string> {
   ctx.filter = `blur(${radius}px)`;
   ctx.drawImage(bitmap, -pad, -pad, bitmap.width + pad * 2, bitmap.height + pad * 2);
   bitmap.close();
-  return URL.createObjectURL(await canvas.convertToBlob({ type: "image/png" }));
+  return URL.createObjectURL(await canvas.convertToBlob({ type: "image/jpeg", quality: 0.95 }));
 }

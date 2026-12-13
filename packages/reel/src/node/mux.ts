@@ -1,11 +1,4 @@
 // Writes the page's encoded H.264 chunks to an MP4 file as they arrive.
-import {
-  EncodedPacket,
-  EncodedVideoPacketSource,
-  FilePathTarget,
-  Mp4OutputFormat,
-  Output,
-} from "mediabunny";
 import type { WireChunk } from "../browser/runtime.ts";
 
 export interface Muxer {
@@ -20,7 +13,12 @@ export interface MuxTrack {
   fps: number;
 }
 
+/** Starts loading the muxer library; a render calls it early so it loads while the page starts. */
+export const loadMuxer = (): Promise<typeof import("mediabunny")> => (mediabunny ??= import("mediabunny"));
+let mediabunny: Promise<typeof import("mediabunny")> | undefined;
+
 export async function createMuxer(path: string, track: MuxTrack): Promise<Muxer> {
+  const { EncodedPacket, EncodedVideoPacketSource, FilePathTarget, Mp4OutputFormat, Output } = await loadMuxer();
   const output = new Output({
     // moov at the end: chunks go to the file as they come, nothing is held in memory.
     format: new Mp4OutputFormat({ fastStart: false }),

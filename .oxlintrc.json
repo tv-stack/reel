@@ -13,11 +13,13 @@
     "bench/out/**",
     "bench/remotion/**",
     "bench/revideo/**",
-    "bench/hyperframes/**",
+    "bench/fframes/**",
     "bench/agent/**"
   ],
   "rules": {
     // Small helpers stay next to their only use.
-    "unicorn/consistent-function-scoping": "off"
+    "unicorn/consistent-function-scoping": "off",
+    // `window.__reel` and `__reelEmit` are the page's hooks for the CLI.
+    "no-underscore-dangle": ["warn", { "allow": ["__reel", "__reelEmit", "__reelError"] }]
   }
 }

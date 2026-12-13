@@ -4,7 +4,6 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { rolldown } from "rolldown";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pkgRoot = resolve(here, "../..");
@@ -57,6 +56,8 @@ export async function bundle(entry: string, cacheDir: string): Promise<Bundle> {
     `import composition from ${JSON.stringify(abs)};\nimport { boot } from ${JSON.stringify(runtime)};\n` +
       `boot(composition).catch((e) => { window.__reelError = String(e && e.stack || e); });\n`,
   );
+  // Loaded only when the cache misses: a cached render never pays for the bundler.
+  const { rolldown } = await import("rolldown");
   const build = await rolldown({
     input: main,
     platform: "browser",

@@ -16,10 +16,14 @@ export interface EncodeOptions {
   /** First frame, and the frame after the last. */
   from: number;
   to: number;
+  /** Encoders working at the same time, each on its own run of frames (at most one per key frame interval). */
+  segments: number;
 }
 
 /** One encoded chunk, as it crosses to Node (data in base64). */
 export interface WireChunk {
+  /** The run of frames (and encoder) it belongs to; runs are written in order. */
+  segment: number;
   data: string;
   key: boolean;
   timestamp: number;
@@ -36,6 +40,8 @@ export interface RenderReport {
   width: number;
   height: number;
   hardware: boolean | null;
+  /** Encoders that worked at the same time. */
+  segments: number;
   drawMs: number;
   encodeMs: number;
 }
@@ -101,63 +107,86 @@ export async function boot(composition: Composition<Stage>): Promise<void> {
       const support = await VideoEncoder.isConfigSupported(config);
       if (!support.supported) throw new Error(`reel: this browser cannot encode ${codec} (${o.acceleration})`);
 
-      let description: string | null = null;
+      // The frames are cut into `segments` runs, each with its own encoder and starting on a key
+      // frame. Frames are drawn in turn for each run, so the encoders work at the same time;
+      // Node writes the runs to the file one after another.
+      const total = o.to - o.from;
+      const count = Math.max(1, Math.min(o.segments, Math.floor(total / o.keyFrameInterval) || 1));
+      const size = Math.ceil(total / count);
       let failed: Error | null = null;
-      let batch: WireChunk[] = [];
       const sends: Promise<void>[] = [];
-      const flushBatch = () => {
-        if (batch.length) sends.push(window.__reelEmit!(batch));
-        batch = [];
-      };
-      const encoder = new VideoEncoder({
-        output(chunk, meta) {
-          let fresh: string | undefined;
-          if (meta?.decoderConfig?.description && !description) {
-            const d = meta.decoderConfig.description;
-            fresh = description = toBase64(
-              ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : new Uint8Array(d),
-            );
-          }
-          const bytes = new Uint8Array(chunk.byteLength);
-          chunk.copyTo(bytes);
-          batch.push({
-            data: toBase64(bytes),
-            key: chunk.type === "key",
-            timestamp: chunk.timestamp,
-            duration: chunk.duration ?? Math.round(1e6 / fps),
-            description: fresh,
-          });
-          if (batch.length >= 15) flushBatch();
-        },
-        error(e) {
-          failed = e instanceof Error ? e : new Error(String(e));
-        },
+      const runs = Array.from({ length: count }, (_, segment) => {
+        const from = o.from + segment * size;
+        const run = {
+          from,
+          to: Math.min(o.to, from + size),
+          description: null as string | null,
+          batch: [] as WireChunk[],
+          flush() {
+            if (run.batch.length) sends.push(window.__reelEmit!(run.batch));
+            run.batch = [];
+          },
+          encoder: new VideoEncoder({
+            output(chunk, meta) {
+              let fresh: string | undefined;
+              if (meta?.decoderConfig?.description && !run.description) {
+                const d = meta.decoderConfig.description;
+                fresh = run.description = toBase64(
+                  ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : new Uint8Array(d),
+                );
+              }
+              const bytes = new Uint8Array(chunk.byteLength);
+              chunk.copyTo(bytes);
+              run.batch.push({
+                segment,
+                data: toBase64(bytes),
+                key: chunk.type === "key",
+                timestamp: chunk.timestamp,
+                duration: chunk.duration ?? Math.round(1e6 / fps),
+                description: fresh,
+              });
+              if (run.batch.length >= 15) run.flush();
+            },
+            error(e) {
+              failed = e instanceof Error ? e : new Error(String(e));
+            },
+          }),
+        };
+        run.encoder.configure(config);
+        return run;
       });
-      encoder.configure(config);
 
       let drawMs = 0;
       const t0 = performance.now();
       const frameUs = 1e6 / fps;
-      for (let f = o.from; f < o.to; f++) {
-        if (failed) throw failed;
-        const d0 = performance.now();
-        await stage.draw(f);
-        const frame = new VideoFrame(canvas, {
-          timestamp: Math.round((f - o.from) * frameUs),
-          duration: Math.round(frameUs),
-        });
-        drawMs += performance.now() - d0;
-        encoder.encode(frame, { keyFrame: (f - o.from) % o.keyFrameInterval === 0 });
-        frame.close();
-        // Keep a few frames in flight, not the whole video.
-        while (encoder.encodeQueueSize > 4) {
-          await new Promise<void>((r) => encoder.addEventListener("dequeue", () => r(), { once: true }));
+      for (let i = 0; i < size; i++) {
+        for (const run of runs) {
+          const f = run.from + i;
+          if (f >= run.to) continue;
+          if (failed) throw failed;
+          const d0 = performance.now();
+          await stage.draw(f);
+          const frame = new VideoFrame(canvas, {
+            timestamp: Math.round((f - o.from) * frameUs),
+            duration: Math.round(frameUs),
+          });
+          drawMs += performance.now() - d0;
+          run.encoder.encode(frame, { keyFrame: i % o.keyFrameInterval === 0 });
+          frame.close();
+          // Keep a few frames in flight, not the whole video.
+          while (run.encoder.encodeQueueSize > 4) {
+            await new Promise<void>((r) => run.encoder.addEventListener("dequeue", () => r(), { once: true }));
+          }
         }
       }
-      await encoder.flush();
-      encoder.close();
+      await Promise.all(runs.map((r) => r.encoder.flush()));
+      for (const run of runs) run.encoder.close();
       if (failed) throw failed;
-      flushBatch();
+      const description = runs[0]!.description;
+      if (runs.some((r) => r.description !== description)) {
+        throw new Error("reel: the parallel encoders wrote different stream headers; render with --segments 1");
+      }
+      for (const run of runs) run.flush();
       await Promise.all(sends);
       return {
         frames: o.to - o.from,
@@ -166,6 +195,7 @@ export async function boot(composition: Composition<Stage>): Promise<void> {
         width,
         height,
         hardware: o.acceleration === "auto" ? null : o.acceleration === "hardware",
+        segments: count,
         drawMs: Math.round(drawMs),
         encodeMs: Math.round(performance.now() - t0),
       };

@@ -6,7 +6,7 @@ import { chromium, type Browser, type Page } from "playwright-core";
 import type { EncodeOptions, ReelPage, RenderReport, WireChunk } from "../browser/runtime.ts";
 import { avcCodec } from "../shared/codec.ts";
 import { bundle } from "./bundle.ts";
-import { createMuxer, type Muxer } from "./mux.ts";
+import { createMuxer, loadMuxer, type Muxer } from "./mux.ts";
 import { serve } from "./server.ts";
 
 export interface OpenOptions {
@@ -72,7 +72,7 @@ async function open(o: OpenOptions): Promise<Session> {
       { timeout: 60_000, polling: 5 },
     );
   } catch (e) {
-    throw new Error(`reel: the page did not start: ${errors.join("\n") || String(e)}`);
+    throw new Error(`reel: the page did not start: ${errors.join("\n") || String(e)}`, { cause: e });
   }
   const failure = await page.evaluate(() => (window as unknown as { __reelError?: string }).__reelError);
   if (failure) throw new Error(`reel: setup failed in the page:\n${failure}`);
@@ -97,6 +97,8 @@ export interface RenderOptions extends OpenOptions {
   output: string;
   acceleration: EncodeOptions["acceleration"];
   bitrate: number;
+  /** Encoders at work at the same time (default 2). */
+  segments?: number;
   from?: number;
   to?: number;
 }
@@ -109,6 +111,7 @@ export interface RenderResult {
 
 export async function renderVideo(o: RenderOptions): Promise<RenderResult> {
   const t0 = performance.now();
+  void loadMuxer();
   const s = await open(o);
   try {
     const { config } = s;
@@ -116,9 +119,11 @@ export async function renderVideo(o: RenderOptions): Promise<RenderResult> {
     const to = Math.min(o.to ?? config.durationInFrames, config.durationInFrames);
     mkdirSync(dirname(resolve(o.output)), { recursive: true });
     let muxer: Muxer | null = null;
-    // Batches are muxed one after another, in the order the page sent them.
+    // The first run's batches are muxed as they come, in order; the other runs' wait in memory
+    // (a few MB) and follow it at the end.
     let queue = Promise.resolve();
-    s.onChunks((chunks) => {
+    const later: WireChunk[][] = [];
+    const mux = (chunks: WireChunk[]) => {
       queue = queue.then(async () => {
         muxer ??= await createMuxer(o.output, {
           codec: avcCodec(config.width, config.height, config.fps),
@@ -129,6 +134,11 @@ export async function renderVideo(o: RenderOptions): Promise<RenderResult> {
         await muxer.add(chunks);
       });
       return queue;
+    };
+    s.onChunks(async (chunks) => {
+      const first = chunks.filter((c) => c.segment === 0);
+      for (const c of chunks) if (c.segment > 0) (later[c.segment] ??= []).push(c);
+      if (first.length) await mux(first);
     });
     const t = performance.now();
     const options: EncodeOptions = {
@@ -137,8 +147,10 @@ export async function renderVideo(o: RenderOptions): Promise<RenderResult> {
       keyFrameInterval: config.fps * 2,
       from,
       to,
+      segments: o.segments ?? 2,
     };
     const report = await s.page.evaluate((opts) => window.__reel!.render(opts), options);
+    for (const run of later) if (run) await mux(run);
     await queue;
     if (!muxer) throw new Error("reel: no frame was encoded");
     await (muxer as Muxer).finish();

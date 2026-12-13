@@ -1,4 +1,4 @@
-// reel render <entry> [-o out.mp4] [--hw | --sw] [--bitrate 8M] [--frames a:b] [--public dir]
+// reel render <entry> [-o out.mp4] [--hw | --sw] [--bitrate 8M] [--segments n] [--frames a:b] [--public dir]
 // reel still <entry> --frame N [-o out.png] [--public dir]
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -7,7 +7,7 @@ import { renderStill, renderVideo } from "./render.ts";
 
 const usage = `reel: video as code, drawn on the GPU, encoded with WebCodecs.
 
-  reel render <entry.ts> [-o out.mp4] [--hw | --sw] [--bitrate 8M] [--frames 0:90]
+  reel render <entry.ts> [-o out.mp4] [--hw | --sw] [--bitrate 8M] [--segments 2] [--frames 0:90]
   reel still  <entry.ts> --frame N [-o out.png]
 
 Options:
@@ -15,6 +15,7 @@ Options:
   --hw            Hardware H.264 encoder (VideoToolbox on macOS)
   --sw            Software H.264 encoder
   --bitrate       Bits per second, with k or M (default 8M)
+  --segments      Encoders working at the same time, each on a run of frames (default 2)
   --frames        a:b renders frames a to b-1
   --frame         The frame of a still (default 0)
   --public        Folder served at / for images and fonts (default <entry dir>/public, else ./public)
@@ -39,6 +40,7 @@ export async function main(argv: string[]): Promise<number> {
       hw: { type: "boolean" },
       sw: { type: "boolean" },
       bitrate: { type: "string", default: "8M" },
+      segments: { type: "string", default: "2" },
       frames: { type: "string" },
       frame: { type: "string", default: "0" },
       public: { type: "string" },
@@ -79,6 +81,7 @@ export async function main(argv: string[]): Promise<number> {
       output: values.output ?? `out/${name}.mp4`,
       acceleration: values.hw ? "hardware" : values.sw ? "software" : "auto",
       bitrate: bits(values.bitrate),
+      segments: Math.max(1, Number(values.segments) || 1),
       from,
       to,
     });

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0 (copy, change and keep it closed; see the README)
 // Writes public/music.wav: a calm music bed made here from sine and triangle waves (a pad of four
 // chords, a bass note per bar, a plucked arpeggio and a soft kick), 48 kHz stereo, 16 bit.
 // No samples, nothing recorded. Run: node tools/music.mjs [seconds, default 10]

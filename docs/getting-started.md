@@ -19,6 +19,12 @@ npx reel --help
 `intro.ts` renders. Install the package next to your files only for your editor's types. Solid
 and React compositions also need `solid-js` or `react` installed where the CLI can find them.
 
+## License in one paragraph
+
+reel's code is under the AGPL-3.0, or a commercial license for closed products and services
+([License](license.md)). The videos you render are yours, and the files `reel init` copies into
+your project are under MIT-0, so your project stays under whatever license you choose.
+
 ## A first video
 
 Start from a template, or write the file yourself:

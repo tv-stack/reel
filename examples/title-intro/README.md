@@ -13,3 +13,9 @@ pnpm reel render examples/title-intro/scene.ts -o out/title-intro.mp4
 **Change**: `TEXT` and `COLORS` at the top. The title shrinks until it fits on one line
 (`stage.fit`), and the line and subtitle are placed under its real height, so a longer title
 never runs into them.
+
+## License
+
+This example is under MIT-0 (MIT No Attribution): copy it into your project, change it and keep it
+closed, with no notice to keep. reel itself is under the AGPL-3.0 (or a commercial license); the
+videos you render are yours.

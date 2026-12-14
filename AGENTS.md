@@ -214,6 +214,11 @@ What an agent must know:
   are skipped without one; CI runs them on the runner's Chrome with SwiftShader.
 - Comments say what the code does and why, in plain sentences.
 - Other tools are named only inside `bench/` and its results.
+- **License.** reel's code is AGPL-3.0-only plus a commercial license (`LICENSE`,
+  `COMMERCIAL-LICENSE.md`; copyright tv-stack). The videos it renders belong to their makers.
+  Templates (`packages/reel/templates/`) and `examples/` are MIT-0 and carry an
+  `SPDX-License-Identifier: MIT-0` line; a new template or example does too. Never write "MIT"
+  for reel's own code.
 - A change users can see adds a changeset (`pnpm changeset`). Releases follow semantic
   versioning and are published only by `.github/workflows/release.yml` (RELEASING.md); never
   run `npm publish` by hand. A new file Node loads at run time must be under `src/node` or

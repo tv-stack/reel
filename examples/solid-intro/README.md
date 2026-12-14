@@ -14,3 +14,9 @@ Outside this repository, install the adapter's peers next to the file:
 `npm i -D @js-stack/reel solid-js @solidjs/universal @solidjs/compiler`. In a `tsconfig.json`,
 set `"jsx": "preserve"` and `"jsxImportSource": "@js-stack/reel/solid"`. `useCurrentFrame()`
 returns a signal: call it (`frame()`) where you read it, so the prop updates every frame.
+
+## License
+
+This example is under MIT-0 (MIT No Attribution): copy it into your project, change it and keep it
+closed, with no notice to keep. reel itself is under the AGPL-3.0 (or a commercial license); the
+videos you render are yours.

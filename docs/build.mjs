@@ -44,7 +44,7 @@ const NAV = [
   ],
   ["Examples", [["Examples", "examples"]]],
   ["Reference", [["API", "reference/api"], ["CLI and codes", "reference/cli"]]],
-  ["Project", [["Benchmark", "benchmark"]]],
+  ["Project", [["Benchmark", "benchmark"], ["License", "license"]]],
 ];
 
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -132,7 +132,7 @@ function layout(page, title, body, headings) {
 <main id="main">
 ${toc ? `<details class="toc-mobile"><summary>On this page</summary>${toc}</details>` : ""}
 ${body}
-<footer><p>MIT licensed. <a href="${REPO}">Source on GitHub</a>. Something wrong on this page? <a href="${REPO}/issues/new/choose">Open an issue</a>.</p></footer>
+<footer><p>reel is under the AGPL-3.0 or a commercial license; the videos you render are yours (<a href="${up}license.html">license</a>). <a href="${REPO}">Source on GitHub</a>. Something wrong on this page? <a href="${REPO}/issues/new/choose">Open an issue</a>.</p></footer>
 </main>
 ${toc ? `<aside class="toc-wide">${toc}</aside>` : ""}
 </div>

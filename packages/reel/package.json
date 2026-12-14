@@ -26,7 +26,7 @@
     "url": "git+https://github.com/tv-stack/reel.git",
     "directory": "packages/reel"
   },
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "engines": {
     "node": ">=22.18"
@@ -89,7 +89,8 @@
     "skills",
     "types",
     "vendor",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "COMMERCIAL-LICENSE.md"
   ],
   "publishConfig": {
     "access": "public",

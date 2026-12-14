@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0 (copy, change and keep it closed; see the README)
 // A list showcase from data.json: a heading, then the cards slide in one after another and each
 // is lit in turn. Add or remove items in data.json: the length and layout follow. An item can
 // have "image": "/posters/x.jpg" (a file in public/) in place of its colors.

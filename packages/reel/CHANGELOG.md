@@ -3,6 +3,12 @@
 Versions follow semantic versioning. Before 1.0, a minor version may break a composition or a
 script, and its entry says how. New entries are written by changesets (`.changeset/README.md`).
 
+## License
+
+From the first published version, reel is dual licensed: the AGPL-3.0-only, or a commercial
+license from tv-stack (`COMMERCIAL-LICENSE.md`). It was MIT before it was published. The videos
+you render are yours; the templates of `reel init` and the examples are under MIT-0.
+
 ## 0.0.0
 
 Not published. The work before the first release, by phase:

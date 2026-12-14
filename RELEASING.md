@@ -6,9 +6,10 @@ provenance. Nobody publishes from a laptop.
 ## Once, before the first release
 
 1. **The renderer's license.** The package carries the source of `@tv-stack/renderer`
-   (`vendor/renderer`), because that package is not on npm. tv-stack/stack needs a license
-   that allows it (MIT, like reel) before the first publish, or `@tv-stack/renderer` must be
-   published first and `scripts/pack.mjs` changed to depend on it.
+   (`vendor/renderer`), because that package is not on npm. tv-stack/stack must be under the
+   same terms as reel (AGPL-3.0-only plus the commercial license) before the first publish, so
+   the vendored copy can ship in this package; or `@tv-stack/renderer` must be published first
+   and `scripts/pack.mjs` changed to depend on it.
 2. **npm.** Create the `@js-stack` organization on npm if it does not exist. Then either:
    - *trusted publishing* (preferred): on npmjs.com, in the package's settings, add this
      repository and the workflow `release.yml` (environment `npm`) as a trusted publisher; no

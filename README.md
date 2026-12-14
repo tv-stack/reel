@@ -1,6 +1,6 @@
 # @js-stack/reel
 
-Làm video bằng code. Mã nguồn mở, giấy phép MIT.
+Làm video bằng code. Mã nguồn mở: AGPL-3.0, hoặc giấy phép thương mại (xem [Giấy phép](#giấy-phép)).
 
 Mỗi khung hình là một hàm thuần của `frame`, vẽ trên GPU bằng `@tv-stack/renderer` (WebGL) trong
 Chromium headless, mã hoá H.264 (và AAC cho âm thanh) ngay trong trang bằng WebCodecs, rồi ghép
@@ -69,3 +69,17 @@ Có thêm: `Sequence`/`Series`, âm thanh (offset, cắt, âm lượng, fade), k
 blur có bán kính đổi theo khung (`stage.variableBlur`), viết cảnh bằng Solid
 (`@js-stack/reel/solid`, có `Loop`, `Freeze`, `useProgress`, `useFade`) và render ngay trong trình duyệt
 (`@js-stack/reel/browser`). Xem [packages/reel/README.md](packages/reel/README.md).
+
+## Giấy phép
+
+Mã của reel dùng hai giấy phép: [AGPL-3.0](LICENSE) (chỉ phiên bản 3), hoặc một giấy phép thương
+mại của tv-stack ([COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)). Copyright tv-stack.
+
+- **Video bạn render là của bạn.** Giấy phép áp lên mã của reel, không áp lên video, ảnh hay
+  sheet mà nó tạo ra.
+- **Template và ví dụ dùng MIT-0.** Các tệp `reel init` chép vào dự án của bạn và các ví dụ trong
+  `examples/` có thể sửa, phát hành, giữ kín, không cần giữ thông báo bản quyền.
+- **Công ty không đáp ứng được AGPL** (sản phẩm đóng, dịch vụ SaaS không công bố mã) xin giấy phép
+  thương mại bằng một issue hoặc discussion trên tv-stack/reel có tiêu đề "Commercial license".
+- Đóng góp được nhận theo AGPL-3.0, kèm quyền để tv-stack cấp chúng theo giấy phép thương mại
+  ([CONTRIBUTING.md](CONTRIBUTING.md)).

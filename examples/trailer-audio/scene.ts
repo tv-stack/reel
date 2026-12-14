@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0 (copy, change and keep it closed; see the README)
 // A 10-second trailer cut to music: public/music.wav (96 beats a minute, made by
 // tools/music.mjs) faded in and out, four words that cut in every three beats, a ring that pulses on every
 // beat, and an end card. The audio is mixed into an AAC track when the video renders.

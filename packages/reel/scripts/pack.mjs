@@ -3,7 +3,8 @@
 // In this repository reel runs from its TypeScript source (Node strips the types). A published
 // package cannot: Node does not strip types under node_modules, and @tv-stack/renderer is not on
 // npm. So the folder holds:
-//   - bin/, src/, templates/, skills/, README.md, LICENSE, CHANGELOG.md as they are; src/ keeps its
+//   - bin/, src/, templates/, skills/, README.md, LICENSE (AGPL-3.0), COMMERCIAL-LICENSE.md,
+//     CHANGELOG.md as they are; src/ keeps its
 //     .ts files because the page code (the runtime, the stage, the adapters) is bundled from them
 //     with rolldown for every composition, as in the repository;
 //   - a .js file next to every .ts file Node runs (src/node, src/shared), with `.ts` imports
@@ -36,6 +37,7 @@ mkdirSync(out, { recursive: true });
 // 1. The files as they are.
 for (const name of ["bin", "src", "templates", "skills", "README.md"]) cpSync(join(pkgRoot, name), join(out, name), { recursive: true });
 cpSync(join(repo, "LICENSE"), join(out, "LICENSE"));
+cpSync(join(repo, "COMMERCIAL-LICENSE.md"), join(out, "COMMERCIAL-LICENSE.md"));
 if (existsSync(join(pkgRoot, "CHANGELOG.md"))) cpSync(join(pkgRoot, "CHANGELOG.md"), join(out, "CHANGELOG.md"));
 cpSync(renderer, join(out, "vendor/renderer/src"), { recursive: true });
 

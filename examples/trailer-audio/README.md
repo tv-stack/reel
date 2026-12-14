@@ -14,3 +14,9 @@ pnpm reel render examples/trailer-audio/scene.ts -o out/trailer.mp4
 The music is made by the script (sine and triangle waves, nothing recorded), so the folder has
 no binary file. To use your own, put it in `public/` and change `audio` and `BEAT` (60 / bpm *
 fps frames).
+
+## License
+
+This example is under MIT-0 (MIT No Attribution): copy it into your project, change it and keep it
+closed, with no notice to keep. reel itself is under the AGPL-3.0 (or a commercial license); the
+videos you render are yours.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0 (copy, change and keep it closed; see the README)
 // A title card: the text is at the top, the timing in seconds. Edit TEXT and COLORS, then
 // `reel still scene.ts --frame 60`, `reel sheet scene.ts` and `reel check scene.ts`.
 import { defineComposition, Easing, interpolate, seconds, spring } from "@js-stack/reel";

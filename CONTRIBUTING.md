@@ -60,6 +60,19 @@ change can be split into pull requests that build on each other.
 reel follows semantic versioning. Before 1.0, a minor version may break a composition or a
 script, and its changelog entry says how. Releases are made by the maintainers: `RELEASING.md`.
 
+## License of contributions
+
+reel is under the AGPL-3.0-only, and tv-stack also offers it under a commercial license
+(`COMMERCIAL-LICENSE.md`). By opening a pull request you agree that:
+
+1. your contribution is your own work, or you have the right to submit it;
+2. it is licensed to everyone under the AGPL-3.0-only, like the rest of reel; and
+3. you grant tv-stack a perpetual, worldwide, royalty-free, irrevocable license to use, change
+   and relicense your contribution, including under the commercial license.
+
+You keep the copyright of what you wrote. The templates (`packages/reel/templates/`) and the
+examples (`examples/`) are under MIT-0, and so are contributions to them.
+
 ## Conduct
 
 Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md). Report security problems

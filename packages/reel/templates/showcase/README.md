@@ -29,3 +29,9 @@ reel render scene.ts
 An item shows `image` (a file in `public/`, cropped to fill) or else a gradient of its two
 `colors`. Add or remove items: the card width, the row and the length follow (up to about 6
 items in a row at this size). A long title shrinks to fit its card.
+
+## License
+
+This template is under MIT-0 (MIT No Attribution): the files `reel init` copied into your project
+are yours to change, ship and keep closed, with no notice to keep. The reel package itself is
+under the AGPL-3.0 (or a commercial license); the videos you render with it are yours.

@@ -20,3 +20,9 @@ is `seconds(5, FPS)`.
 shrinks until `stage.fit(title).fits`, so a longer title never wraps or gets cut; the line and the
 subtitle are placed from the title's measured height. The subtitle wraps to at most two lines.
 The fade to black is a `stage.cover`, not a parent's alpha.
+
+## License
+
+This template is under MIT-0 (MIT No Attribution): the files `reel init` copied into your project
+are yours to change, ship and keep closed, with no notice to keep. The reel package itself is
+under the AGPL-3.0 (or a commercial license); the videos you render with it are yours.

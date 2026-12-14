@@ -20,3 +20,9 @@ Put your own file in `public/` and change `audio` and `BEAT` (60 / bpm * fps fra
 **Change**: `PRODUCT` at the top of `scene.ts`. The shots are laid out with `series` (1, 2 and 1
 bars, overlapping by `FADE` frames for the cross-fades); the end card starts once the number has
 faded, so two texts never cross on top of each other.
+
+## License
+
+This template is under MIT-0 (MIT No Attribution): the files `reel init` copied into your project
+are yours to change, ship and keep closed, with no notice to keep. The reel package itself is
+under the AGPL-3.0 (or a commercial license); the videos you render with it are yours.

@@ -23,7 +23,7 @@ import type { RenderResult, VideoOptions } from "./render.ts";
 
 const usage = `reel: video as code, drawn on the GPU, encoded with WebCodecs.
 
-  reel render <entry.ts> [-o out.mp4] [--hw | --sw] [--bitrate 8M] [--segments 3] [--pages 1] [--frames 0:90]
+  reel render <entry.ts> [-o out.mp4] [--hw | --sw] [--bitrate 8M] [--concurrency auto] [--frames 0:90]
   reel still  <entry.ts> [--frame N] [-o out.png] [--watch]
   reel sheet  <entry.ts> [--count 12 | --every N | --frames 0,30,90 | --frames a:b] [--columns 4] [--guides] [-o sheet.jpg] [--watch]
   reel check  <entry.ts> [--step N] [--frames a:b] [--title-safe 90] [--min-font-size 24] [--min-contrast 4.5] [--strict] [--watch]
@@ -38,8 +38,10 @@ Options:
   --sw            Software H.264 encoder (the default: the fastest)
   --bitrate       Video bits per second, with k or M (default 8M)
   --audio-bitrate Audio bits per second (default 192k)
-  --segments      Encoders working at the same time, each on its own run of frames (default 3)
-  --pages         Browser pages (processes) sharing the frames, each with --segments encoders (default 1)
+  --concurrency   Runs of frames encoded at the same time, each in its own browser page, joined
+                  without encoding again (default auto: from the cores, the memory and the length)
+  --pages         Pages, in place of --concurrency (advanced)
+  --segments      Encoders per page (default 1; more is not deterministic, see the README)
   --frames        render, check: a:b is frames a to b-1; sheet: also a list, 0,30,90
   --frame         The frame of a still (default 0)
   --count         sheet: frames spread evenly over the video, first and last in (default 12)
@@ -74,8 +76,9 @@ const options = {
   sw: { type: "boolean" },
   bitrate: { type: "string", default: "8M" },
   "audio-bitrate": { type: "string", default: "192k" },
-  pages: { type: "string", default: "1" },
-  segments: { type: "string", default: "3" },
+  concurrency: { type: "string", default: "auto" },
+  pages: { type: "string" },
+  segments: { type: "string" },
   queue: { type: "string" },
   template: { type: "string" },
   list: { type: "boolean" },
@@ -123,8 +126,9 @@ async function run(argv: string[]): Promise<number> {
     sw?: boolean;
     bitrate: string;
     "audio-bitrate": string;
-    pages: string;
-    segments: string;
+    concurrency: string;
+    pages?: string;
+    segments?: string;
     queue?: string;
     template?: string;
     list?: boolean;
@@ -205,8 +209,9 @@ async function run(argv: string[]): Promise<number> {
     acceleration: values.hw ? "hardware" : "software",
     bitrate: bits(values.bitrate),
     audioBitrate: bits(values["audio-bitrate"]),
-    pages: count(values.pages, "pages"),
-    segments: count(values.segments, "segments"),
+    concurrency: values.concurrency === "auto" ? "auto" : count(values.concurrency, "concurrency"),
+    pages: values.pages ? count(values.pages, "pages") : undefined,
+    segments: values.segments ? count(values.segments, "segments") : undefined,
     from,
     to,
     queue: values.queue ? count(values.queue, "queue") : undefined,
@@ -228,7 +233,7 @@ async function run(argv: string[]): Promise<number> {
   print(
     { ...result, output: rel(result.output, cwd), fps },
     `${rel(result.output, cwd)}: ${result.report.frames} frames in ${(result.timings.total / 1000).toFixed(2)} s ` +
-      `(${fps.toFixed(1)} fps${result.daemon ? ", daemon" : ""}) ${JSON.stringify(result.timings)}`,
+      `(${fps.toFixed(1)} fps, ${result.report.concurrency} at once${result.daemon ? ", daemon" : ""}) ${JSON.stringify(result.timings)}`,
   );
   return 0;
 }

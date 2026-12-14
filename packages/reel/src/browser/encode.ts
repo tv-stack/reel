@@ -20,7 +20,6 @@ export interface VideoEncodeOptions {
   segments: Segment[];
   /** Encoded frames an encoder may hold before drawing waits. Default 4. */
   queue?: number;
-
 }
 
 /** One encoded frame. */
@@ -75,8 +74,9 @@ const bytesOf = (d: AllowSharedBufferSource) =>
   ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength).slice() : new Uint8Array(d).slice();
 
 /**
- * Encodes the segments of `o`: frames are drawn in turn for each segment, so the encoders work
- * at the same time. `emit` gets each segment's frames in order, in batches.
+ * Encodes the segments of `o`, each with its own encoder, all at the same time: each segment is
+ * its own loop, and the loops take turns on the one canvas (a frame is drawn and handed to its
+ * encoder before the next loop draws). `emit` gets each segment's frames in order, in batches.
  */
 export async function encodeVideo(
   stage: MountedStage,
@@ -90,23 +90,48 @@ export async function encodeVideo(
   const frameUs = 1e6 / fps;
   let failed: Error | null = null;
   const sends: Promise<void>[] = [];
-  const runs = o.segments.map((seg) => {
-    const run = {
-      seg,
-      description: null as Uint8Array | null,
-      batch: [] as EncodedFrame[],
-      flush() {
-        if (run.batch.length) sends.push(Promise.resolve(emit(run.batch)));
-        run.batch = [];
-      },
-      encoder: new VideoEncoder({
+  const descriptions: Uint8Array[] = [];
+  let drawMs = 0;
+  // The canvas is drawn by one loop at a time: a frame is posed, drawn and copied into a
+  // VideoFrame before the next loop draws.
+  let canvasFree: Promise<void> = Promise.resolve();
+  const drawFrame = (f: number): Promise<VideoFrame> => {
+    const turn = canvasFree.then(async () => {
+      const d0 = performance.now();
+      await stage.draw(f);
+      // The canvas goes to the encoder as it is: the browser reads it back once, as the encoder
+      // needs it. (Converting to I420 on the GPU and reading that back was slower here.)
+      const frame = new VideoFrame(canvas, { timestamp: Math.round((f - o.origin) * frameUs), duration: Math.round(frameUs) });
+      drawMs += performance.now() - d0;
+      return frame;
+    });
+    canvasFree = turn.then(
+      () => {},
+      () => {},
+    );
+    return turn;
+  };
+
+  async function encodeSegment(seg: Segment): Promise<void> {
+    let batch: EncodedFrame[] = [];
+    const flush = () => {
+      if (batch.length) sends.push(Promise.resolve(emit(batch)));
+      batch = [];
+    };
+    let first = true;
+    const encoder = new VideoEncoder({
         output(chunk, meta) {
           const d = meta?.decoderConfig?.description;
           let fresh: Uint8Array | undefined;
-          if (d && !run.description) fresh = run.description = bytesOf(d);
+          // The avcC record goes out once per segment, on its first frame.
+          if (d && first) {
+            fresh = bytesOf(d);
+            descriptions.push(fresh);
+            first = false;
+          }
           const data = new Uint8Array(chunk.byteLength);
           chunk.copyTo(data);
-          run.batch.push({
+          batch.push({
             segment: seg.index,
             data,
             key: chunk.type === "key",
@@ -114,53 +139,44 @@ export async function encodeVideo(
             duration: chunk.duration ?? Math.round(frameUs),
             description: fresh,
           });
-          if (run.batch.length >= 15) run.flush();
+          if (batch.length >= 15) flush();
         },
         error(e) {
           failed = e instanceof Error ? e : new Error(String(e));
         },
-      }),
-    };
-    run.encoder.configure(config);
-    return run;
-  });
-
-  let drawMs = 0;
-  const t0 = performance.now();
-  const longest = Math.max(0, ...o.segments.map((s) => s.to - s.from));
-  for (let i = 0; i < longest; i++) {
-    for (const run of runs) {
-      const f = run.seg.from + i;
-      if (f >= run.seg.to) continue;
+      });
+    encoder.configure(config);
+    for (let f = seg.from; f < seg.to; f++) {
       if (failed) throw failed;
-      const d0 = performance.now();
-      await stage.draw(f);
-      const timestamp = Math.round((f - o.origin) * frameUs);
-      const duration = Math.round(frameUs);
-      const keyFrame = i === 0 || (f - o.origin) % o.keyFrameInterval === 0;
-      // The canvas goes to the encoder as it is: the browser reads it back once, as the encoder
-      // needs it. (Converting to I420 on the GPU and reading that back was slower here.)
-      const frame = new VideoFrame(canvas, { timestamp, duration });
-      run.encoder.encode(frame, { keyFrame });
+      const frame = await drawFrame(f);
+      encoder.encode(frame, { keyFrame: f === seg.from || (f - o.origin) % o.keyFrameInterval === 0 });
       frame.close();
-      drawMs += performance.now() - d0;
       // Keep a few frames in flight, not the whole video.
-      while (run.encoder.encodeQueueSize > queue) {
-        await new Promise<void>((r) => run.encoder.addEventListener("dequeue", () => r(), { once: true }));
+      while (encoder.encodeQueueSize > queue) {
+        await new Promise<void>((r) => encoder.addEventListener("dequeue", () => r(), { once: true }));
       }
     }
+    await encoder.flush();
+    encoder.close();
+    flush();
   }
-  await Promise.all(runs.map((r) => r.encoder.flush()));
-  for (const run of runs) run.encoder.close();
+
+  const t0 = performance.now();
+  // The first failure stops every loop (each looks at `failed` before its next frame).
+  await Promise.all(
+    o.segments.map((s) =>
+      encodeSegment(s).catch((e: unknown) => {
+        failed ??= e instanceof Error ? e : new Error(String(e));
+      }),
+    ),
+  );
   if (failed) throw failed;
-  const description = runs[0]?.description ?? null;
-  const same = (a: Uint8Array | null, b: Uint8Array | null) =>
-    a === b || (!!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]));
-  if (runs.some((r) => !same(r.description, description))) {
-    throw new Error("reel: the parallel encoders wrote different stream headers; render with --segments 1 --pages 1");
-  }
-  for (const run of runs) run.flush();
   await Promise.all(sends);
+  const description = descriptions[0] ?? null;
+  const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
+  if (description && descriptions.some((d) => !same(d, description))) {
+    throw new Error("reel: the encoders wrote different stream headers (SPS/PPS); render with --concurrency 1");
+  }
   return {
     frames: o.segments.reduce((n, s) => n + s.to - s.from, 0),
     codec: config.codec,

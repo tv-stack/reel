@@ -31,7 +31,10 @@ export interface BrowserRenderOptions {
   /** Frames `from` to `to` (the frame after the last). Default the whole video. */
   from?: number;
   to?: number;
-  /** Encoders working at the same time on runs of frames. Default 2. */
+  /**
+   * Encoders working at the same time on runs of frames. Default 1: encoders that share a page
+   * do not give the same bits twice, so more than one is a little faster but not deterministic.
+   */
   segments?: number;
   /** A canvas to draw on (default a new one, not in the document). */
   canvas?: HTMLCanvasElement;
@@ -48,7 +51,7 @@ export async function renderToBlob(composition: Composition<Stage>, o: BrowserRe
   const from = o.from ?? 0;
   const to = Math.min(o.to ?? durationInFrames, durationInFrames);
   const keyFrameInterval = Math.round(fps * 2);
-  const segments = splitFrames(from, to, o.segments ?? 2, keyFrameInterval);
+  const segments = splitFrames(from, to, o.segments ?? 1, keyFrameInterval);
   const held = segments.map(() => [] as { data: Uint8Array; key: boolean; timestamp: number; duration: number }[]);
   let done = 0;
   const video = await encodeVideo(

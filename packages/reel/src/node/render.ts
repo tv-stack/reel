@@ -9,6 +9,8 @@ import { avcCodec } from "../shared/codec.ts";
 import { splitFrames, type Segment } from "../shared/segments.ts";
 import { createMuxer, loadMuxer, type Muxer } from "./mux.ts";
 import { stopwatch, type Project, type Timings } from "./session.ts";
+import { ReelError } from "./errors.js";
+import { sheetFrames } from "../shared/frames.ts";
 
 export interface VideoOptions {
   output: string;
@@ -54,7 +56,7 @@ export async function renderVideo(project: Project, o: VideoOptions, timings: Ti
   const config = opened[0]!.config;
   const from = Math.max(0, o.from ?? 0);
   const to = Math.min(o.to ?? config.durationInFrames, config.durationInFrames);
-  if (!(to > from)) throw new Error(`reel: no frames to render (${from} to ${to})`);
+  if (!(to > from)) throw new ReelError("usage", `no frames to render (${from} to ${to}; the video has ${config.durationInFrames})`);
   const keyFrameInterval = Math.round(config.fps * 2);
   // Segments are cut first, then dealt to the pages in order: page 0 gets the first ones.
   const segments = splitFrames(from, to, Math.max(1, o.pages) * Math.max(1, o.segments), keyFrameInterval);
@@ -119,9 +121,7 @@ export async function renderVideo(project: Project, o: VideoOptions, timings: Ti
   const audioJob: Promise<{ report: PageAudioReport | null; chunks: WireChunk[] }> = (async () => {
     if (!config.audio) return { report: null, chunks: [] };
     // Audio packets come through the same binding as video, marked segment -1.
-    const report = await tabs[0]!.page.evaluate<PageAudioReport | null>(
-      `window.__reel.audio(${from}, ${to}, ${o.audioBitrate ?? 192e3})`,
-    );
+    const report = await project.call<PageAudioReport | null>(tabs[0]!, `audio(${from}, ${to}, ${o.audioBitrate ?? 192e3})`);
     return { report, chunks: audioChunks.splice(0) };
   })();
 
@@ -137,7 +137,7 @@ export async function renderVideo(project: Project, o: VideoOptions, timings: Ti
           segments: perPage[p]!,
           queue: o.queue,
         };
-        const r = await tab.page.evaluate<PageVideoReport>(`window.__reel.render(${JSON.stringify(options)})`);
+        const r = await project.call<PageVideoReport>(tab, `render(${JSON.stringify(options)})`);
         for (const s of perPage[p]!) done[s.index] = true;
         advance();
         return r;
@@ -188,23 +188,79 @@ export interface StillResult {
 
 const imageTypes: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp" };
 
+function imageType(output: string, what: string): string {
+  const type = imageTypes[extname(output).toLowerCase()];
+  if (!type) throw new ReelError("output-invalid", `${what} is .png, .jpg or .webp (got ${output})`);
+  return type;
+}
+
 export async function renderStill(project: Project, o: StillOptions, timings: Timings = {}): Promise<StillResult> {
   const lap = stopwatch(timings);
   const [tab] = await project.tabs(1);
   lap("page ready");
   const frame = Math.max(0, Math.min(Math.round(o.frame), tab!.config.durationInFrames - 1));
-  const type = imageTypes[extname(o.output).toLowerCase()];
-  if (!type) throw new Error(`reel: a still is .png, .jpg or .webp (got ${o.output})`);
+  const type = imageType(o.output, "a still");
   const token = randomUUID();
   const file = project.server.expectUpload(token);
   const url = `${project.server.url}__reel/upload/${token}`;
-  const r = await tab!.page.evaluate<{ warnings: string[] }>(
-    `window.__reel.still(${frame}, ${JSON.stringify(type)}, 0.92, ${JSON.stringify(url)})`,
-  );
+  const r = await project.call<{ warnings: string[] }>(tab!, `still(${frame}, ${JSON.stringify(type)}, 0.92, ${JSON.stringify(url)})`);
   const data = await file;
   lap("draw");
   mkdirSync(dirname(resolve(o.output)), { recursive: true });
   writeFileSync(o.output, data);
   lap("write");
   return { output: o.output, frame, warnings: r.warnings, timings };
+}
+
+export interface SheetOptions {
+  output: string;
+  /** Frames `from` to `to - 1` (default the whole video). */
+  from?: number;
+  to?: number;
+  /** Tiles spread evenly over the range (default 12), or one every `every` frames. */
+  count?: number;
+  every?: number;
+  /** Exactly these frames (overrides the rest). */
+  frames?: number[];
+  columns?: number;
+  /** Width of a tile in pixels (default 480). */
+  tileWidth?: number;
+  /** Title-safe guides on each tile (share of the picture, 0 for none). */
+  guides?: number;
+}
+
+export interface SheetResult {
+  output: string;
+  frames: number[];
+  columns: number;
+  warnings: string[];
+  timings: Timings;
+}
+
+/** Renders a contact sheet: a grid of frames with their numbers, as one image. */
+export async function renderSheet(project: Project, o: SheetOptions, timings: Timings = {}): Promise<SheetResult> {
+  const lap = stopwatch(timings);
+  const [tab] = await project.tabs(1);
+  lap("page ready");
+  const total = tab!.config.durationInFrames;
+  const frames = o.frames?.length
+    ? o.frames.map((f) => Math.max(0, Math.min(total - 1, Math.round(f))))
+    : sheetFrames(Math.max(0, o.from ?? 0), Math.min(total, o.to ?? total), o);
+  if (!frames.length) throw new ReelError("usage", `no frames for the sheet (the video has ${total})`);
+  const columns = o.columns ?? (frames.length <= 4 ? frames.length : frames.length <= 9 ? 3 : 4);
+  const type = imageType(o.output, "a sheet");
+  const token = randomUUID();
+  const file = project.server.expectUpload(token);
+  const url = `${project.server.url}__reel/upload/${token}`;
+  const sheet = { frames, columns, tileWidth: o.tileWidth ?? 480, guides: o.guides ?? 0 };
+  const r = await project.call<{ warnings: string[] }>(
+    tab!,
+    `sheet(${JSON.stringify(sheet)}, ${JSON.stringify(type)}, 0.9, ${JSON.stringify(url)})`,
+  );
+  const data = await file;
+  lap("draw");
+  mkdirSync(dirname(resolve(o.output)), { recursive: true });
+  writeFileSync(o.output, data);
+  lap("write");
+  return { output: o.output, frames, columns, warnings: r.warnings, timings };
 }

@@ -1,5 +1,69 @@
-# Bench results (phase 1)
+# Bench results
 
+## Phase 2: the agent loop
+
+Phase 2 made reel easier for an agent to get right on the first try: `reel sheet` (many frames in
+one image), `reel check` (problems as JSON, with codes, frames, the element, `file:line` and a
+fix), JSON errors with stable codes on every command, a skill (`reel add-skills`) and three
+templates (`reel init`). Same machine as phase 1 (below).
+
+**Sheets and checks** on the bench scenes (1920x1080, 30 fps, 10 s = 300 frames), through the
+daemon. "Wall" is the whole command, from process start (Node's start is about 55 ms of it);
+"in the daemon" is the daemon's own time. Warm: median of 3, after the cold run started the
+daemon; cold: the daemon stopped and the bundle cache cleared first.
+
+| Scene | Sheet of 12 frames, warm: wall (in the daemon) | Sheet, cold | Check of 61 frames (every 5th and the last), warm: wall (in the daemon) |
+| --- | ---: | ---: | ---: |
+| title | 80 ms (22 ms) | 410 ms | 410 ms (351 ms) |
+| posters | 90 ms (30 ms) | 450 ms | 270 ms (212 ms) |
+| blur | 90 ms (31 ms) | 500 ms | 250 ms (194 ms) |
+
+A warm sheet costs about what a warm still did in phase 1: 12 frames are drawn and copied
+scaled into one canvas, and only that canvas is encoded (JPEG by default). A check draws each
+sampled frame, reads it back once (empty frames), and when texts are on screen draws it again
+without them and reads it back (the pixels behind each text, for contrast): title has texts on
+every frame, hence its higher time. The first check in a folder also starts the daemon, like a
+still (about 0.5 s).
+
+**Hardware and software encoders together** (phase 1 leftover): one segment on VideoToolbox and
+the others on OpenH264, on the title scene. Not kept:
+
+| Encoders (title scene) | Time to MP4, median of 3 |
+| --- | ---: |
+| 3 software (the default) | 0.82 s |
+| 4 software | 0.89 s |
+| 1 hardware + 2 software | 0.92 s |
+| 1 hardware + 3 software | 0.87 s |
+
+The mix is slower, because the segments advance together and the hardware encoder is the
+slowest of them (Chrome's VideoToolbox path tops out near 150 to 195 fps here). It also cannot
+make a valid file as is: the two encoders write different stream headers (SPS/PPS: VideoToolbox
+and OpenH264 set different constraint flags and parameters), and one MP4 track holds one `avcC`.
+
+<!-- agent2:start -->
+**Agent test, phase 2.** The phase 0 brief again ("10-second intro for a film: poster, title,
+rating, fade out", 1920x1080, 30 fps, the same poster), a fresh Claude agent, and only the docs:
+the skill that `reel add-skills` installs and the package README. It could not read reel's source
+or the bench scenes (phase 0's agent could). It logged every command in `LOG.md`.
+
+| Run | Wall time | Renders | Stills | Sheets | Checks | Fixes | What was fixed | Frame at 5 s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| reel, phase 2 | 67 s | 1 | 2 | 1 | 2 | 1 | a lone word on the tagline's last line (`text-orphan`, an info), fixed by a narrower `w` before the render | [reel-phase2.jpg](agent/reel-phase2.jpg) |
+| reel, phase 0 | 80 s | 2 | 2 | (none) | (none) | 2 | a title that wrapped over the tagline; a fade-out where a parent's alpha brightened the backdrop | [reel.jpg](agent/reel.jpg) |
+| Remotion, phase 0 (the best then) | 61 s | 1 | 1 | | | 0 | nothing | [remotion.jpg](agent/remotion.jpg) |
+
+The target was no more fixes than phase 0's best tool (0). It is missed by one, and that one is a
+typographic choice the check reported as info, found before the only render; the video had no
+error at any point. Phase 0's two real bugs (the wrapped title, the group fade) did not happen:
+the skill's fit-then-place pattern and its `stage.cover` rule were followed as written. The agent
+finished in 67 s with one render (phase 0: 80 s, two renders). One sample, so read it as a feel.
+What the agent missed in the docs, now added to the skill: the default scale pivot (the center),
+which font a text without `stage.font` gets (the browser's `sans-serif`), that symbols such as
+★ depend on that font, and that the render's output line gives the frame count. Source and log:
+`bench/agent/reel-phase2/`.
+<!-- agent2:end -->
+
+## Phase 1
 Phase 1 had two targets on this Mac: a warm still under 100 ms, and reel at least 1.3x faster than
 FFrames on scene (c) `blur`. Both hold:
 
@@ -77,7 +141,7 @@ Machine: Apple M2, 16 GB, macOS 27.2.1, Node v22.23.2.
 machine): reel sw 1.13 / 1.35 / 1.46 s and hw 2.13 / 2.16 / 2.26 s on title / posters / blur;
 stills 534 to 695 ms cold and 526 to 681 ms warm. The other tools' times moved by less than 5%.
 
-## Agent test
+## Agent test (phase 0)
 
 Run in phase 0. Each tool got a fresh Claude agent and the same brief: "10-second intro for a film: poster,
 title, rating, fade out" (1920x1080, 30 fps, the same poster image). Each worked in its own
@@ -100,7 +164,7 @@ not say (a parent's `alpha` fades each child on its own; text wraps silently), w
 now says. Each agent's source and log are in `bench/agent/` and `bench/<tool>/agent/`.
 <!-- agents:end -->
 
-## Method
+## Method (phases 0 and 1)
 
 - **Machine.** See the line under the table. Nothing else heavy ran during the render
   measurements. Disk was tight, which ruled out more runs and some setups (below).

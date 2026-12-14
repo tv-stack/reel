@@ -9,8 +9,43 @@ export interface StageNodeProps extends NodeProps {
    * line, and when it is wider it is cut with an ellipsis and reported (see `textOverflow`).
    */
   wrap?: boolean;
+  /** A name for the node in `reel check`'s problems and in errors (default: its text, image or id). */
+  name?: string;
 }
 
+/** What the stage knows of a node, for `reel check`. */
+export interface NodeMeta {
+  kind: "node" | "sequence" | "cover";
+  name?: string;
+  /** `wrap: true` was asked for. */
+  wrap: boolean;
+  /** The stack where the node was made (mapped to a source line by the CLI). */
+  at?: string;
+  /** A sequence's run, on its parent's timeline. */
+  run?: { from: number; end: number };
+}
+
+/** Something the composition needs that did not load, or a text that does not fit. */
+export interface StageFailure {
+  code: "asset-failed" | "text-overflow";
+  message: string;
+  /** The URL that failed. */
+  src?: string;
+  kind?: "image" | "font" | "audio";
+  /** The stack where the load was asked for. */
+  at?: string;
+}
+
+/** A blurred image whose radius can change per frame, from {@link Stage.variableBlur}. */
+export interface VariableBlur {
+  /** The group node: place and size it like an image node (its children follow its `w` and `h`). */
+  readonly node: Node;
+  /** The blur radius in pixels, 0 to `maxRadius`: set it in the `Draw` function. */
+  radius: number;
+  readonly maxRadius: number;
+  /** The radii of the blurred copies it cross-fades between. */
+  readonly levels: readonly number[];
+}
 /** How a text node's text sits in its box, from {@link Stage.fit}. */
 export interface TextFit {
   /** The lines as drawn. */
@@ -77,16 +112,42 @@ export interface Stage {
    * large radius is blurred at a lower size and scaled back up, which looks the same.
    */
   blur(src: string, radius: number): Promise<string>;
+  /**
+   * An image whose blur radius can change from frame to frame: blurred copies at a few radii
+   * (made once, at setup) are cross-faded, so any radius from 0 to `maxRadius` costs two image
+   * draws. `props` place the group (x, y, w, h, fit, radius, alpha).
+   */
+  variableBlur(src: string, maxRadius: number, props?: StageNodeProps, parent?: Node): Promise<VariableBlur>;
 }
 
 /** A stage on a canvas, and what the runtime needs to drive it. */
 export interface MountedStage extends Stage {
-  /** Poses the scene for `frame` and draws it, once every image it shows is on the GPU. */
-  draw(frame: number): Promise<void>;
+  /**
+   * Poses the scene for `frame` and draws it, once every image it shows is on the GPU. Throws
+   * when an asset failed or (with `textOverflow: "error"`) a text does not fit, unless `lenient`.
+   */
+  draw(frame: number, o?: { lenient?: boolean }): Promise<void>;
+  /** What `reel check` reads: every node made, what the stage knows of it, the failures so far. */
+  readonly debug: StageDebug;
   /** Warnings raised since the last call (texts that do not fit). */
   takeWarnings(): string[];
   /** Milliseconds of `setup` (with the loads it registered), and of loading every image. */
   readonly timings: { setup: number; load: number };
+}
+
+/** The inside of a mounted stage, for `reel check`. */
+export interface StageDebug {
+  nodes: readonly Node[];
+  meta(node: Node): NodeMeta | undefined;
+  failures(): readonly StageFailure[];
+  /** Draws again what is posed now (after a check hid some nodes). */
+  redraw(): Promise<void>;
+  gl: WebGLRenderingContext | null;
+}
+
+/** An error with a stable code (the CLI prints the code; see `reel check` and the error codes). */
+export function codedError(code: string, message: string, extra: Record<string, unknown> = {}): Error {
+  return Object.assign(new Error(message), { code, ...extra });
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -129,16 +190,17 @@ export async function mountStage(
   const pending: Promise<unknown>[] = [];
   const warnings: string[] = [];
   const reported = new Set<string>();
-  const failures: string[] = [];
+  const failures: StageFailure[] = [];
   const nodes: Node[] = [];
-  const wraps = new WeakMap<Node, boolean>();
+  const metas = new WeakMap<Node, NodeMeta>();
+  const wraps = { get: (n: Node) => metas.get(n)?.wrap };
   const seen = new WeakMap<Node, TextLayout | undefined>();
   const covers: Node[] = [];
 
   function warn(key: string, message: string): void {
     if (reported.has(key)) return;
     reported.add(key);
-    if (composition.textOverflow === "error") failures.push(message);
+    if (composition.textOverflow === "error") failures.push({ code: "text-overflow", message });
     else warnings.push(message);
   }
 
@@ -195,15 +257,23 @@ export async function mountStage(
       renderer,
       root,
       node(props = {}, parent = root) {
-        const { wrap, ...rest } = props;
+        const { wrap, name, ...rest } = props;
         if (rest.text != null && rest.w && !wrap && rest.maxLines === undefined) rest.maxLines = 1;
+        // Where the node is made, for `reel check` (the CLI maps it to a source line).
+        const at = new Error().stack;
         const userError = rest.onError;
         rest.onError = (node, error) => {
-          failures.push(`image ${JSON.stringify(node.src)} did not load: ${error.message}`);
+          failures.push({
+            code: "asset-failed",
+            kind: "image",
+            src: node.src ?? undefined,
+            at,
+            message: `image ${JSON.stringify(node.src)} did not load: ${error.message}`,
+          });
           userError?.(node, error);
         };
         const n = renderer.createNode(rest);
-        wraps.set(n, wrap === true);
+        metas.set(n, { kind: "node", name, wrap: wrap === true, at });
         nodes.push(n);
         parent.insert(n);
         return n;
@@ -211,6 +281,7 @@ export async function mountStage(
       sequence(timing, build) {
         const t = makeSequence(timing);
         const group = stage.node({ w: width, h: height, hidden: true });
+        metas.set(group, { ...metas.get(group)!, kind: "sequence", run: { from: t.from, end: t.end } });
         const child: Scope = { pose: null, children: [] };
         scope.children.push({ timing: t, group, scope: child });
         stage.ready(
@@ -222,6 +293,7 @@ export async function mountStage(
       },
       cover(color) {
         const n = stage.node({ w: width, h: height, color: color ?? background ?? "#000000", alpha: 0 }, renderer.root);
+        metas.get(n)!.kind = "cover";
         covers.push(n);
         return n;
       },
@@ -231,28 +303,86 @@ export async function mountStage(
         pending.push(work);
         return work;
       },
+      // A load that fails is recorded, not thrown: setup goes on (a font falls back, an image
+      // is empty), `reel check` lists every failure, and a still or render fails at its draw.
       font(family, src, descriptors) {
+        const at = new Error().stack;
         return stage.ready(
           (async () => {
-            const face = new FontFace(family, `url(${JSON.stringify(src)})`, descriptors);
-            await face.load();
-            (document.fonts as unknown as { add(f: FontFace): void }).add(face);
+            try {
+              const face = new FontFace(family, `url(${JSON.stringify(src)})`, descriptors);
+              await face.load();
+              (document.fonts as unknown as { add(f: FontFace): void }).add(face);
+            } catch (e) {
+              const why = e instanceof Error ? e.message : String(e);
+              failures.push({ code: "asset-failed", kind: "font", src, at, message: `font ${JSON.stringify(src)} (${family}) did not load: ${why}` });
+            }
           })(),
         );
       },
       image(src) {
+        const at = new Error().stack;
         return stage.ready(
           (async () => {
-            const res = await fetch(src);
-            if (!res.ok) throw new Error(`reel: could not load ${src} (${res.status})`);
-            const bitmap = await createImageBitmap(await res.blob());
-            const size = { width: bitmap.width, height: bitmap.height };
-            bitmap.close();
-            return size;
+            try {
+              const bitmap = await createImageBitmap(await fetchOk(src));
+              const size = { width: bitmap.width, height: bitmap.height };
+              bitmap.close();
+              return size;
+            } catch (e) {
+              failures.push({ code: "asset-failed", kind: "image", src, at, message: `image ${JSON.stringify(src)} did not load: ${(e as Error).message}` });
+              return { width: 0, height: 0 };
+            }
           })(),
         );
       },
-      blur: (src, radius) => stage.ready(blurImage(src, radius)),
+      blur(src, radius) {
+        const at = new Error().stack;
+        return stage.ready(
+          blurImage(src, radius).catch((e: Error) => {
+            failures.push({ code: "asset-failed", kind: "image", src, at, message: `image ${JSON.stringify(src)} did not load: ${e.message}` });
+            return "";
+          }),
+        );
+      },
+      async variableBlur(src, maxRadius, props = {}, parent = root) {
+        if (!(maxRadius > 0)) throw new Error(`reel: variableBlur needs a maxRadius > 0 (got ${maxRadius})`);
+        // Radii that double up to maxRadius (0, max/16, max/8, ... max): a blur's look changes
+        // about evenly with the log of its radius, so neighbours cross-fade without a visible step.
+        const levels = [0];
+        for (let r = maxRadius; r >= 2 && levels.length < 7; r /= 2) levels.splice(1, 0, r);
+        const urls = await Promise.all(levels.map((r) => (r ? stage.blur(src, r) : Promise.resolve(src))));
+        const { fit: fitMode, radius: corner, ...box } = props;
+        const group = stage.node(box, parent);
+        const copies = urls.map((u) => stage.node({ w: group.w, h: group.h, src: u, fit: fitMode, radius: corner, hidden: true }, group));
+        let current = 0;
+        const show = (r: number) => {
+          const v = Math.max(0, Math.min(maxRadius, r));
+          let k = 0;
+          while (k < levels.length - 2 && levels[k + 1]! <= v) k++;
+          const t = Math.min(1, (v - levels[k]!) / (levels[k + 1]! - levels[k]!));
+          copies.forEach((c, i) => {
+            c.w = group.w;
+            c.h = group.h;
+            // The lower level is opaque; the higher one is drawn over it at t, which blends the two.
+            c.hidden = !(i === k || (i === k + 1 && t > 0));
+            c.alpha = i === k + 1 ? t : 1;
+          });
+          current = v;
+        };
+        show(0);
+        return {
+          node: group,
+          maxRadius,
+          levels,
+          get radius() {
+            return current;
+          },
+          set radius(r: number) {
+            show(r);
+          },
+        };
+      },
     };
     return stage;
   }
@@ -260,7 +390,12 @@ export async function mountStage(
   const t0 = performance.now();
   const top: Scope = { pose: null, children: [] };
   const stage = makeStage(renderer.root, top);
-  top.pose = (await composition.setup(stage)) ?? null;
+  try {
+    top.pose = (await composition.setup(stage)) ?? null;
+  } catch (e) {
+    if (e && typeof e === "object" && !("code" in e)) Object.assign(e, { code: "setup-failed" });
+    throw e;
+  }
   // Wait for every registered load, including the ones registered while waiting.
   for (let done = 0; done < pending.length; ) {
     const batch = pending.slice(done);
@@ -280,37 +415,75 @@ export async function mountStage(
   c.addEventListener?.("webglcontextlost", () => console.warn("reel: WebGL context lost"));
   c.addEventListener?.("webglcontextrestored", () => console.warn("reel: WebGL context restored"));
 
-  async function settle(): Promise<void> {
+  /** Draws until no image is waiting; `all`: also after a failure, so every failure is known. */
+  async function settle(all = false): Promise<void> {
     renderer.flush();
+    // A failed image can stay counted as pending: once something failed, stop when the count
+    // has not moved for half a second.
+    let last = -1;
+    let still = 0;
     for (let i = 0; lost() || renderer.stats.pendingUploads > 0; i++) {
-      if (i > 5000) {
-        throw new Error(lost() ? "reel: the WebGL context was lost and not restored" : "reel: images did not load within 10 s");
+      if (failures.length) {
+        still = renderer.stats.pendingUploads === last ? still + 1 : 0;
+        last = renderer.stats.pendingUploads;
+        if (still > 250) break;
       }
-      if (failures.length) break;
+      if (i > 5000) {
+        if (lost()) throw codedError("browser-failed", "the WebGL context was lost and not restored");
+        failures.push({ code: "asset-failed", message: "images did not load within 10 s" });
+        break;
+      }
+      if (failures.length && !all) break;
       await sleep(2);
       renderer.requestFrame();
       renderer.flush();
     }
-    if (failures.length) throw new Error(`reel: ${failures.join("\n")}`);
+  }
+
+  function throwFailures(): void {
+    if (!failures.length) return;
+    const code = failures.some((f) => f.code === "asset-failed") ? "asset-failed" : "text-overflow";
+    const first = failures.find((f) => f.code === code)!;
+    throw codedError(code, failures.map((f) => f.message).join("\n"), { at: first.at, src: first.src });
   }
 
   // Sweep the timeline once so every image any frame shows starts loading now.
   const step = Math.max(1, Math.floor(composition.fps / 2));
   for (let f = 0; f < composition.durationInFrames; f += step) {
-    run(top, f);
+    poseFrame(f);
     renderer.flush();
   }
-  await settle();
+  await settle(true);
   const timings = { setup: Math.round(t1 - t0), load: Math.round(performance.now() - t1) };
+
+  function poseFrame(frame: number): void {
+    try {
+      run(top, frame);
+    } catch (e) {
+      // The composition's own code threw: the CLI maps the stack to its file and line.
+      if (e && typeof e === "object" && !("code" in e)) Object.assign(e, { code: "pose-failed", frame });
+      throw e;
+    }
+  }
 
   return {
     ...stage,
     timings,
-    async draw(frame) {
-      run(top, frame);
+    debug: {
+      nodes,
+      meta: (n) => metas.get(n),
+      failures: () => failures,
+      async redraw() {
+        renderer.requestFrame();
+        await settle();
+      },
+      gl,
+    },
+    async draw(frame, o = {}) {
+      poseFrame(frame);
       await settle();
       checkText();
-      if (failures.length) throw new Error(`reel: ${failures.join("\n")}`);
+      if (!o.lenient) throwFailures();
     },
     takeWarnings() {
       return warnings.splice(0);
@@ -329,10 +502,15 @@ function styleOf(node: Node, maxWidth: number): MeasureStyle {
   };
 }
 
-async function blurImage(src: string, radius: number): Promise<string> {
+/** The body of `src`, or an error with its HTTP status. */
+async function fetchOk(src: string): Promise<Blob> {
   const res = await fetch(src);
-  if (!res.ok) throw new Error(`reel: could not load ${src} (${res.status})`);
-  const bitmap = await createImageBitmap(await res.blob());
+  if (!res.ok) throw new Error(`could not load ${src} (${res.status})`);
+  return res.blob();
+}
+
+async function blurImage(src: string, radius: number): Promise<string> {
+  const bitmap = await createImageBitmap(await fetchOk(src));
   // A blur of radius r keeps no detail finer than about r / 3 pixels, so the image is blurred at
   // a lower size (up to 4x smaller, radius scaled with it) and drawn scaled up: the GPU's
   // bilinear filter rebuilds the same picture, and the blur costs up to 16x less.

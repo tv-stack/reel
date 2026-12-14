@@ -7,6 +7,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Readable, Writable } from "node:stream";
+import { ReelError } from "./errors.js";
 
 /** Flags: the GPU on (ANGLE on Metal on macOS) even when headless, nothing in the background. */
 const chromeArgs = [
@@ -40,7 +41,7 @@ const chromeArgs = [
 export function findChrome(explicit?: string): string {
   const given = explicit ?? process.env.REEL_CHROME;
   if (given) {
-    if (!existsSync(given)) throw new Error(`reel: no browser at ${given}`);
+    if (!existsSync(given)) throw new ReelError("chrome-not-found", `no browser at ${given}`);
     return given;
   }
   const cache =
@@ -74,8 +75,9 @@ export function findChrome(explicit?: string): string {
       if (existsSync(bin)) return bin;
     }
   }
-  throw new Error(
-    "reel: no Chrome found. Install one with `npx playwright install chromium-headless-shell`, " +
+  throw new ReelError(
+    "chrome-not-found",
+    "no Chrome found. Install one with `npx playwright install chromium-headless-shell`, " +
       "or pass --chrome <binary> (or set REEL_CHROME).",
   );
 }
@@ -145,8 +147,10 @@ export async function launchChrome(executablePath: string): Promise<CdpBrowser> 
     for (const c of calls.values()) c.reject(e);
     calls.clear();
   };
-  child.on("exit", (code) => fail(new Error(`reel: the browser exited (${code})${stderr ? `:\n${stderr.trim()}` : ""}`)));
-  child.on("error", (e) => fail(new Error(`reel: could not start ${executablePath}: ${e.message}`)));
+  child.on("exit", (code) =>
+    fail(new ReelError("browser-failed", `the browser exited (${code})${stderr ? `:\n${stderr.trim()}` : ""}`)),
+  );
+  child.on("error", (e) => fail(new ReelError("browser-failed", `could not start ${executablePath}: ${e.message}`)));
 
   function send<T = Record<string, unknown>>(method: string, params: object = {}, sessionId?: string): Promise<T> {
     if (closed) return Promise.reject(closed);

@@ -1,0 +1,9 @@
+{
+  "heading": "This week's picks",
+  "items": [
+    { "title": "Northern Tide", "meta": "Drama · 2026 · 1 h 52", "rating": 8.4, "colors": ["#1d4e89", "#00b2ca"] },
+    { "title": "Glass Garden", "meta": "Mystery · 2025 · 2 h 05", "rating": 7.9, "colors": ["#6a0572", "#e15a97"] },
+    { "title": "The Long Orbit", "meta": "Sci-fi · 2026 · 2 h 21", "rating": 8.8, "colors": ["#0b3d2e", "#7ae582"] },
+    { "title": "Saffron Streets", "meta": "Comedy · 2024 · 1 h 38", "rating": 7.2, "colors": ["#8c2f39", "#fcb07e"] }
+  ]
+}

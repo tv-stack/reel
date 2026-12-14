@@ -29,7 +29,15 @@ const types: Record<string, string> = {
   ".flac": "audio/flac",
 };
 
-const html = `<!doctype html><html><head><meta charset="utf-8"></head><body><script type="module" src="/app.js"></script></body></html>`;
+// The classic script runs first: an error while the bundle itself runs (a bad composition, a
+// throw at the top of a module) is kept for the CLI, which would otherwise wait for a page that
+// never starts.
+const html =
+  `<!doctype html><html><head><meta charset="utf-8"><script>addEventListener("error", (e) => {` +
+  `const x = e.error; if (!window.__reel && !window.__reelError) window.__reelError = ` +
+  `{ code: /^composition: /.test(x && x.message) ? "composition-invalid" : "setup-failed", ` +
+  `message: String(x && x.message || e.message), stack: x && x.stack }; });</script></head>` +
+  `<body><script type="module" src="/app.js"></script></body></html>`;
 
 export interface Server {
   url: string;

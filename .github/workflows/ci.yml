@@ -21,4 +21,8 @@ jobs:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
       - run: pnpm lint
       - run: pnpm typecheck
+      # The browser tests use the runner's Chrome (WebGL on SwiftShader, H.264 in software).
       - run: pnpm test
+        env:
+          REEL_CHROME: /usr/bin/google-chrome
+      - run: pnpm size

@@ -31,7 +31,9 @@ const chromeArgs = [
   "--disable-background-timer-throttling",
   "--disable-renderer-backgrounding",
   "--disable-backgrounding-occluded-windows",
-  ...(process.platform === "darwin" ? ["--use-angle=metal"] : []),
+  // Metal on macOS. Elsewhere a machine without a GPU (CI) falls back to SwiftShader, which
+  // Chrome only allows for WebGL when asked.
+  ...(process.platform === "darwin" ? ["--use-angle=metal"] : ["--enable-unsafe-swiftshader"]),
 ];
 
 /** The Chrome to use: `explicit`, else REEL_CHROME, else Playwright's headless shell or Chromium if installed. */

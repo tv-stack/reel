@@ -1,6 +1,8 @@
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
+    "jsx": "preserve",
+    "jsxImportSource": "@js-stack/reel/solid",
     "paths": {
       "@js-stack/reel": [
         "./packages/reel/src/index.ts"

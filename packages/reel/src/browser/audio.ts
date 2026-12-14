@@ -1,6 +1,7 @@
 // The soundtrack: the composition's audio tracks decoded, placed, trimmed, faded and mixed with an
 // OfflineAudioContext (exact and the same on every run), then encoded with WebCodecs.
-import { normalizeAudioTrack, type AudioTrack } from "../core/audio.ts";
+import { normalizeAudioTrack } from "../core/audio.ts";
+import type { StageAudioTrack } from "../draw/stage.ts";
 
 export const SAMPLE_RATE = 48000;
 const CHANNELS = 2;
@@ -10,7 +11,7 @@ const CHANNELS = 2;
  * (`fps`), or `null` when there is no track.
  */
 export async function mixAudio(
-  tracks: readonly AudioTrack[],
+  tracks: readonly StageAudioTrack[],
   fps: number,
   from: number,
   to: number,
@@ -34,25 +35,39 @@ export async function mixAudio(
   for (const raw of tracks) {
     const t = normalizeAudioTrack(raw);
     const buffer = await decode(t.src);
-    // Where the track starts in this render, and how much of the file it plays.
+    // Seconds of the file per second of the video (a clip played faster or slower).
+    const rate = raw.playbackRate && raw.playbackRate > 0 ? raw.playbackRate : 1;
+    const fileLeft = Math.max(0, buffer.duration - t.trimStart);
+    const loopLength = raw.loop ? Math.min(fileLeft, raw.loopLength ?? fileLeft) : 0;
+    // Where the track starts in this render and how long it plays, in seconds of the video.
     let start = (t.from - from) / fps;
-    let offset = t.trimStart;
-    let playable = Math.max(0, buffer.duration - t.trimStart);
-    if (t.duration !== null) playable = Math.min(playable, t.duration);
-    const trackLength = playable; // the track's own length, which the fades are counted on
+    let playLength = raw.loop && loopLength > 0 ? Infinity : fileLeft / rate;
+    if (t.duration !== null) playLength = Math.min(playLength, t.duration);
+    // A loop with no duration plays to the end of the render.
+    if (!Number.isFinite(playLength)) playLength = Math.max(0, (to - t.from) / fps);
+    const trackLength = playLength; // the track's own length, which the fades are counted on
+    // Seconds of the video skipped at the start of this render (a range or a later run).
+    let skipped = 0;
     if (start < 0) {
-      offset -= start;
-      playable += start;
+      skipped = -start;
       start = 0;
     }
-    playable = Math.min(playable, videoEnd - start);
+    const playable = Math.min(playLength - skipped, videoEnd - start);
     if (playable <= 0) continue;
     const source = ctx.createBufferSource();
     source.buffer = buffer;
+    source.playbackRate.value = rate;
+    let offset = t.trimStart + skipped * rate;
+    if (raw.loop && loopLength > 0) {
+      source.loop = true;
+      source.loopStart = t.trimStart;
+      source.loopEnd = t.trimStart + loopLength;
+      offset = t.trimStart + ((skipped * rate) % loopLength);
+    }
     const gain = ctx.createGain();
     // The fades are on the track's own timeline: a render of a part of the video hears the same
     // gain at the same frame as the whole video.
-    const at = (trackTime: number) => start + (trackTime - (offset - t.trimStart));
+    const at = (trackTime: number) => start + (trackTime - skipped);
     const g = gain.gain;
     g.setValueAtTime(t.volume, 0);
     if (t.fadeIn > 0) {
@@ -64,7 +79,14 @@ export async function mixAudio(
       g.linearRampToValueAtTime(0, Math.max(0, at(trackLength)));
     }
     source.connect(gain).connect(ctx.destination);
-    source.start(start, offset, playable);
+    if (source.loop) {
+      // A looping source ignores a duration: it is stopped by time.
+      source.start(start, offset);
+      source.stop(start + playable);
+    } else {
+      // The duration is in seconds of the file.
+      source.start(start, offset, playable * rate);
+    }
   }
   return ctx.startRendering();
 }

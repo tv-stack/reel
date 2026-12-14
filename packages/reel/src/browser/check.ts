@@ -105,7 +105,7 @@ export async function checkStage(
     });
   }
   // Audio files: fetched once (the mix itself is not made here).
-  for (const t of composition.audio ?? []) {
+  for (const t of stage.audioTracks) {
     const ok = await fetch(t.src).then((r) => r.ok).catch(() => false);
     if (!ok) {
       report(`asset:${t.src}`, {
@@ -153,6 +153,21 @@ export async function checkStage(
     };
   };
 
+  /** The part of a transition series the node is in: the series and the part's group. */
+  const partOf = (n: Node): { series: number; group: Node } | null => {
+    for (let p: Node | null = n; p && p !== renderer.root; p = p.parent) {
+      const series = meta(p)?.part;
+      if (series !== undefined) return { series, group: p };
+    }
+    return null;
+  };
+  /** Two nodes in different parts of one transition series: they meet only in a hand-over. */
+  const handOver = (a: Node, b: Node): boolean => {
+    const pa = partOf(a);
+    const pb = partOf(b);
+    return !!pa && !!pb && pa.series === pb.series && pa.group !== pb.group;
+  };
+
   /** Whether the node or one of its parents has `allowOverlap: true`. */
   const allowed = (n: Node): boolean => {
     for (let p: Node | null = n; p && p !== renderer.root; p = p.parent) if (meta(p)?.allowOverlap) return true;
@@ -177,6 +192,8 @@ export async function checkStage(
   const shown = new Map<Node, { frames: number[]; onScreen: boolean }>();
   const fonts = new Set<string>();
   const empty: number[] = [];
+  /** Frames a cover hid almost whole (the middle of a fade). */
+  const veiledFrames = new Set<number>();
 
   for (let s = 0; s < o.frames.length; s++) {
     const frame = o.frames[s]!;
@@ -208,6 +225,17 @@ export async function checkStage(
         }
         const box = entry.text ?? rect;
         entry.onScreen = intersects(box, screen);
+        // A clip shown after its last picture: it holds that picture, which reads as a freeze.
+        if (mm?.video && frame >= mm.video.end && n.wa > 0.01) {
+          const v = mm.video;
+          report(`video-ended:${n.id}`, {
+            code: "video-ended",
+            severity: "warning",
+            message: `video ${JSON.stringify(v.src)} has no picture after frame ${v.end - 1}, but its node is still shown: it holds its last picture`,
+            suggestion: "Hide or fade it out by then (a sequence that ends with the clip), give the clip loop: true, or play a longer part of the file (trimStart, duration, playbackRate).",
+            element: ref(n),
+          }, frame);
+        }
         seen.push(entry);
         if (n.wa > 0.01) {
           const sh = shown.get(n) ?? { frames: [], onScreen: false };
@@ -222,6 +250,7 @@ export async function checkStage(
 
     // An empty frame: every pixel the same color.
     if (read() && uniform(at, W, H)) empty.push(frame);
+    if (veiled > 0.9) veiledFrames.add(frame);
 
     // Contrast: the texts are hidden and the frame drawn again, so the pixels behind each text
     // are what it is drawn over. Not while a cover shows: a fade to black (or any color) lowers
@@ -254,7 +283,7 @@ export async function checkStage(
    * neither of the image's edges: placed by eye. Only nodes at rest count; the block takes in
    * the boxes and badges beside the image as well as the texts. A block that builds up (its
    * lines fade in one by one) is judged once it is whole: at the samples where it has the most
-   * parts.
+   * parts. Vector shapes (a ring, a chart's slices) are not such images.
    */
   const blocks = new Map<string, { parts: number; frames: number[]; problem: Omit<PageProblem, "frames"> | null }>();
   const offCenter = (seen: Seen[], resting: Seen[]): void => {
@@ -269,7 +298,7 @@ export async function checkStage(
       };
       return o.frames.length === 1 || same(history[e.sample - 1]) || same(history[e.sample + 1]);
     };
-    const images = seen.filter((e) => e.node.src && e.alpha > 0.3 && e.onScreen && settled(e) && !allowed(e.node));
+    const images = seen.filter((e) => e.node.src && !meta(e.node)?.shape && e.alpha > 0.3 && e.onScreen && settled(e) && !allowed(e.node));
     for (const img of images) {
       const r = img.rect;
       const ih = r.y1 - r.y0;
@@ -418,7 +447,7 @@ export async function checkStage(
       for (let j = i + 1; j < resting.length; j++) {
         const a = resting[i]!;
         const b = resting[j]!;
-        if (allowed(a.node) || allowed(b.node)) continue;
+        if (allowed(a.node) || allowed(b.node) || handOver(a.node, b.node)) continue;
         const ov = overlap(a.text!, b.text!);
         const line = Math.min(lineOf(a.node), lineOf(b.node));
         if (ov.w > 2 && ov.h > line * 0.25) {
@@ -455,7 +484,7 @@ export async function checkStage(
       // A box over the whole picture is a scene change or a fade (like a cover), not a layout slip.
       if (whole(c)) continue;
       for (const t of legible) {
-        if (t.order > c.order) continue;
+        if (t.order > c.order || handOver(n, t.node)) continue;
         const glyphs = emBox(t);
         const ov = overlap(glyphs, c.rect);
         if (ov.w <= 2 || ov.h <= 2) continue;
@@ -519,6 +548,8 @@ export async function checkStage(
     const atStart = first === o.frames[0];
     const atEnd = last === o.frames[o.frames.length - 1];
     if ((atStart || atEnd) && last - first < edge) continue;
+    // The middle of a fade through a color (a cover at full): short, and meant.
+    if (last - first < edge && run.every((f) => veiledFrames.has(f))) continue;
     report(`empty:${first}`, {
       code: "empty-frame",
       severity: "warning",

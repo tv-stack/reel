@@ -35,6 +35,50 @@ const entries = [
     budget: 1_200,
     forbid: [/solid/, /react/, /tv-stack|\.stack\//, /mediabunny/, /^node:/, /\/reel\/src\/(draw|browser|node)\//],
   },
+  // The opt-in content entries: each its own budget, none pulls in an adapter, and only the video
+  // entry loads the demuxer (mediabunny, a dependency, kept external here as in an app).
+  {
+    name: "@js-stack/reel/video",
+    input: src("video.ts"),
+    budget: 2_200,
+    external: [/^mediabunny/, /^@tv-stack\//],
+    forbid: [/solid/, /react/, /^node:/, /\/reel\/src\/(draw|browser|node)\//],
+  },
+  {
+    name: "@js-stack/reel/svg",
+    input: src("svg.ts"),
+    budget: 2_500,
+    external: [/^@tv-stack\//],
+    forbid: [/solid/, /react/, /mediabunny/, /^node:/, /\/reel\/src\/(draw|browser|node)\//],
+  },
+  {
+    name: "@js-stack/reel/charts",
+    input: src("charts.ts"),
+    budget: 5_000,
+    external: [/^@tv-stack\//],
+    forbid: [/solid/, /react/, /mediabunny/, /^node:/, /\/reel\/src\/(draw|browser|node)\//],
+  },
+  {
+    name: "@js-stack/reel/transitions",
+    input: src("transitions.ts"),
+    budget: 1_700,
+    external: [/^@tv-stack\//],
+    forbid: [/solid/, /react/, /mediabunny/, /^node:/, /\/reel\/src\/(draw|browser|node)\//],
+  },
+  {
+    name: "@js-stack/reel/solid/transitions",
+    input: src("solid/transitions.ts"),
+    budget: 2_000,
+    external: [/^solid-js/, /^@solidjs\//, /^@tv-stack\//],
+    forbid: [/react/, /mediabunny/, /^node:/, /\/reel\/src\/(draw|browser|node)\//],
+  },
+  {
+    name: "@js-stack/reel/react/transitions",
+    input: src("react/transitions.ts"),
+    budget: 2_200,
+    external: [/^react($|\/)/, /^react-reconciler/, /^@tv-stack\//],
+    forbid: [/solid/, /mediabunny/, /^node:/, /\/reel\/src\/(draw|browser|node)\//],
+  },
 ];
 
 let failed = false;

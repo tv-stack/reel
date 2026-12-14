@@ -18,6 +18,10 @@ from `docs/` in the repository); runnable examples are in `examples/`.
 - [Solid](#solid-js-stackreelsolid) (`@js-stack/reel/solid`)
 - [React](#react-js-stackreelreact) (`@js-stack/reel/react`)
 - [Layout](#layout-js-stackreellayout) (`@js-stack/reel/layout`)
+- [Video in video](#video-in-video-js-stackreelvideo) (`@js-stack/reel/video`)
+- [SVG and shapes](#svg-and-shapes-js-stackreelsvg) (`@js-stack/reel/svg`)
+- [Charts](#charts-js-stackreelcharts) (`@js-stack/reel/charts`)
+- [Transitions](#transitions-js-stackreeltransitions) (`@js-stack/reel/transitions`, `/solid/transitions`, `/react/transitions`)
 - [In a web page](#in-a-web-page-js-stackreelbrowser) (`@js-stack/reel/browser`)
 - [Error codes](#error-codes)
 - [Check codes](#check-codes)
@@ -111,6 +115,7 @@ anything it needs; a `package.json` and `tsconfig.json` when the folder has none
 | [`title`](templates/title/README.md) | A title card: kicker, a title shrunk to fit one line, a line, a subtitle, a fade to black (5 s) | ![title](templates/title/still.jpg) |
 | [`showcase`](templates/showcase/README.md) | Cards from `data.json` (poster or gradient, title, meta, rating) sliding in and lit in turn; the length follows the data | ![showcase](templates/showcase/still.jpg) |
 | [`trailer`](templates/trailer/README.md) | A product trailer cut on the beat of a music track it writes (`public/music.wav`): name, features, a number, a call to action (12 s) | ![trailer](templates/trailer/still.jpg) |
+| [`stats`](templates/stats/README.md) | A stats video from `data.json`: a title with an SVG logo and counters, a bar chart, a line chart and a donut, joined by a slide and a wipe (10.7 s) | ![stats](templates/stats/still.jpg) |
 
 ## The studio (`reel preview`)
 
@@ -158,7 +163,7 @@ reel sheet  <entry> [--count 12 | --every N | --frames 0,30,90 | --frames a:b] [
 reel check  <entry> [--sheet [-o sheet.jpg]] [--step N] [--frames a:b] [--title-safe 90]
                     [--min-font-size 24] [--min-contrast 4.5] [--strict] [--watch] [--json]
 reel preview [entry | dir ...] [--port 3700] [--no-check] [--open] [--public dir]
-reel init   [dir] [--template film|title|showcase|trailer] [--list] [--force] [--json]
+reel init   [dir] [--template film|title|showcase|trailer|stats] [--list] [--force] [--json]
 reel add-skills [dir] [--to .claude/skills,.agents/skills] [--json]
 reel daemon         # the daemon in the foreground
 reel stop           # stops this folder's daemon
@@ -371,6 +376,11 @@ at `t` seconds into it (the mix uses the same ramps).
 | `blur(src, radius)` | A blurred copy of an image (made once), as a URL for `src` |
 | `variableBlur(src, maxRadius, props?, parent?)` | An image whose blur radius can change per frame (below): resolves a `VariableBlur`, `{ node, radius, maxRadius, levels }` |
 | `config`, `renderer`, `root` | The composition's config, the renderer, and the node new nodes go under |
+| `offset`, `durationInFrames` | Frames from the video's start to this stage's frame 0 (a sequence's `from`), and how long its timeline lasts |
+| `onFrame(fn, late?)` | Calls `fn(frame)` (this stage's frame) after every pose of a frame in which the stage shows, before the draw (not during setup's sweep); `late` ones run after the others. For extensions that follow the timeline themselves |
+| `source(prefix, load)` | Serves the images whose `src` starts with `prefix` from `load(url)` (a bitmap or image data) instead of the network; the same URL must give the same pixels |
+| `audio(track)` | Adds an audio track (`from` on this stage's timeline; `playbackRate`, `loop`, `loopLength` too) |
+| `fail(failure)`, `annotate(node, meta)` | Records a failure (`asset-failed`) and tells `reel check` more about a node (a video's end, a transition part) |
 
 **Node props** (`StageNodeProps`, the renderer's `NodeProps` plus `wrap`, `name` and
 `allowOverlap`; `name` labels the node in `reel check`'s problems, and `allowOverlap: true` says
@@ -482,6 +492,7 @@ export default defineSolidComposition({
 | `<Freeze frame>` | Holds its children on one frame |
 | `useProgress()` | 0 at the first frame of the current sequence (or the video), 1 at its last, as a signal |
 | `useFade({ fadeIn?, fadeOut? })` | An alpha that fades in over the first `fadeIn` frames of the current sequence and out over its last `fadeOut`, as a signal |
+| `<StageNode node>` | Places a node made on the stage in `setup` (a chart, a clip, an SVG) at this place in the tree |
 | `ElementProps` | The props of `<view>` and `<text>`: the renderer's node props, `wrap` and `name` |
 
 Each frame sets the frame signal and flushes, so everything updates synchronously before the
@@ -539,6 +550,7 @@ export default defineReactComposition({
 | `<Series>`, `<Series.Sequence durationInFrames offset?>` | Parts one after the other; a negative `offset` overlaps the previous part. `<Series>` takes only `<Series.Sequence>` children |
 | `<Loop durationInFrames>`, `<Freeze frame>` | Repeats its children's first frames; holds them on one frame |
 | `useProgress()`, `useFade({ fadeIn?, fadeOut? })` | 0 to 1 through the current sequence; an alpha that fades in and out (numbers) |
+| `<StageNode node>` | Places a node made on the stage in `setup` (a chart, a clip, an SVG) at this place in the tree |
 | `ElementProps` | The props of `<view>` and `<text>` |
 
 Every frame renders the tree again with the new frame and commits it synchronously (a reconciler
@@ -600,6 +612,123 @@ Options of `stack` and `row` (`StackOptions`):
   (a node scales around its center, so its middle stays put).
 - **Frames.** The helpers only compute numbers in `setup` (or a component); a frame still
   depends on `frame` alone, and `--deterministic` renders are unchanged.
+
+## Video in video (`@js-stack/reel/video`)
+
+A video file played inside the video: each frame shows the clip's picture at the matching time,
+and its sound joins the soundtrack.
+
+```ts
+import { video } from "@js-stack/reel/video";
+
+const clip = await video(stage, "/clip.mp4", {
+  from: 30, trimStart: 2, duration: 4, playbackRate: 1, loop: false, volume: 0.8, fadeOut: 0.5,
+  x: 960, y: 200, w: 768, h: 432, radius: 24, fit: "cover",
+});
+return (frame) => { clip.node.alpha = interpolate(frame, [30, 45], [0, 1]); };
+```
+
+| Export | What |
+| --- | --- |
+| `video(stage, src, props?, parent?)` | Loads the clip and makes an image node that follows the stage's timeline by itself: hidden before `from`, then each frame's picture (looped, or held on its last picture). Resolves a `VideoNode`: the clip and its `node` |
+| `loadVideo(stage, src, timing?)` | Loads the clip only: `clip.at(n)` is the image URL of the picture `n` frames after its start, for a node's `src` (in a pose or in JSX) |
+| `VideoTiming` | `from` (frame, default 0), `trimStart` and `duration` (seconds of the file), `playbackRate` (1), `loop` (false), `volume` (1), `muted` (false), `fadeIn`, `fadeOut` (seconds of the sound) |
+| `VideoClip` | `src`, `width`, `height`, `fileDuration` (s), `durationInFrames` (Infinity when looped), `hasAudio`, `time(n)` (seconds into the file), `at(n)` |
+
+The file is demuxed with mediabunny and decoded with WebCodecs in software; each picture is
+converted to RGBA on the CPU. So a frame shows the same pixels however it is reached (stills,
+sheets, parallel runs, `--deterministic` renders keep their identical bytes). A frame shows the
+last picture of the file that starts at or before `trimStart + (frame - from) / fps *
+playbackRate`. The sound (when the file has one, unless `muted` or `volume: 0`) plays at the same
+speed and stops at the end of the stage's timeline (a sequence's end). Any file the browser
+decodes works (MP4/H.264, WebM/VP9, AV1...); one it cannot decode is an `asset-failed` with the
+codec. Rotation metadata is not applied. `reel check` reports `video-ended` for a clip's node
+still shown after its last picture.
+
+## SVG and shapes (`@js-stack/reel/svg`)
+
+```ts
+import { circle, line, path, svg } from "@js-stack/reel/svg";
+
+const logo = await svg(stage, "/logo.svg", { x: 200, y: 200, w: 240, h: 240 });   // or markup
+const ring = circle(stage, { cx: 320, cy: 320, r: 160, stroke: "#9ea7ff", strokeWidth: 10 });
+const wave = path(stage, { x: 0, y: 700, w: 1920, h: 160, d: "M0 80 C ...", stroke: "#fc0" });
+return (frame) => { logo.node.scale = 1 + frame / 300; ring.progress = frame / 40; };
+```
+
+| Export | What |
+| --- | --- |
+| `svg(stage, source, props?, parent?)` | An SVG (markup starting with `<`, or a file's URL) on an image node, default its own size. Resolves `{ node, markup, width, height, src(w, h) }` |
+| `loadSvg(stage, source)` | The SVG without a node: `src(w, h)` is the image URL of it rasterized at `w` x `h` |
+| `path(stage, props, parent?)` | A path `d` in the node's own pixels (`x y w h` place it) |
+| `circle(stage, props, parent?)` | A circle at `cx`, `cy` of radius `r` |
+| `line(stage, props, parent?)` | A line from `x1`, `y1` to `x2`, `y2` |
+| `ShapeStyle` | `fill`, `stroke`, `strokeWidth` (2 with a stroke), `lineCap`, `lineJoin`, `progress` (0 to 1 of the stroke drawn from its start) |
+| `Shape` | `{ node, d, fill, stroke, strokeWidth, progress }`: set them in a pose and it is drawn again |
+| `arcPath(cx, cy, r, start, end, inner?)` | The path of an arc, a pie slice, or with `inner` a ring segment (shares of a turn from the top) |
+
+An SVG is rasterized at the size its node is drawn (`w`, `h`, its scale and its parents'),
+rounded up to steps of 2^(1/4), so it stays sharp when it zooms and is rasterized a few times, not
+every frame. Rasterizing uses a canvas kept on the CPU: the same pixels in every process. Text in
+an SVG uses system fonts (not `stage.font`); external files it references are not loaded.
+
+## Charts (`@js-stack/reel/charts`)
+
+```ts
+import { barChart, lineChart, pieChart } from "@js-stack/reel/charts";
+import data from "./data.json";
+
+barChart(stage, { x: 192, y: 140, w: 760, h: 400, title: "By region", data: data.regions });
+lineChart(stage, { x: 192, y: 620, w: 1536, h: 380, labels: data.months, series: data.series, from: 60 });
+pieChart(stage, { x: 1040, y: 140, w: 688, h: 400, data: data.devices, donut: 0.6, from: 30 });
+```
+
+| Export | What |
+| --- | --- |
+| `barChart(stage, props, parent?)` | Columns (or bars, `horizontal: true`) that grow one after the other, labels below (or left), values counting up; `data: { label, value, color? }[]`, `max`, `values`, `radius` |
+| `lineChart(stage, props, parent?)` | Series that draw themselves left to right, dots as the line reaches them, a y axis at round steps; `labels`, `series: { label, values, color? }[]`, `min`, `max`, `gridLines` (4), `lineWidth`, `dots` |
+| `pieChart(stage, props, parent?)` | Slices that sweep in clockwise from the top, a legend with each share; `data`, `donut` (hole, 0 to 0.95), `legend`, `formatShare` |
+| `ChartProps` | `x y w h` (the whole chart), `title`, `from` (frame), `durationInFrames` (30), `stagger` (4), `easing`, `colors`, `textColor`, `lineColor`, `fontFamily`, `fontSize` (from the size, at least 24 px at 1080p), `format`, `name` |
+| `Chart` | `{ node, texts, progress(frame, i?) }` |
+| `CHART_COLORS`, `niceMax(v)`, `niceStep(range, count)` | The default palette; the round numbers the axes use |
+
+Every bar, label, value and legend is an ordinary node named after the chart (`bar chart label
+North`), so `reel check` reads every text: a label too long for its place is a `text-overflow`.
+A chart follows the timeline of the stage it is made on (`from` counts from a sequence's start).
+
+## Transitions (`@js-stack/reel/transitions`)
+
+```ts
+import { crossfade, fade, slide, transitionSeries, wipe } from "@js-stack/reel/transitions";
+
+transitionSeries(stage, [
+  { durationInFrames: 80, build: intro, transition: fade({ durationInFrames: 20 }) },
+  { durationInFrames: 80, build: facts, transition: slide({ push: true }) },
+  { durationInFrames: 80, build: chart, transition: wipe({ direction: "left" }) },
+  { durationInFrames: 60, build: outro },
+]);
+```
+
+| Export | What |
+| --- | --- |
+| `transitionSeries(stage, items, { from? })` | Parts one after the other, each a sequence (`build` as in `stage.sequence`), each handing over to the next with its `transition`; returns `{ parts, durationInFrames }` |
+| `fade(o?)`, `crossfade(o?)`, `slide(o?)`, `wipe(o?)` | A `Transition`: `durationInFrames` (20), `easing` (ease in and out), `direction` (`slide`: `left`, from the right; `wipe`: `right`), `push` (`slide`), `color` (`fade`: black) |
+| `transitionTimings(parts, start?)`, `partStyle(part, frame, w, h)`, `fadeCover(timings, frame)`, `transitionProgress(t, local)` | The pure arithmetic, shared by the stage and the JSX components |
+
+A transition of `n` frames overlaps the two parts by `n` frames. `fade` goes out to its color and
+in from it; `crossfade` fades the next part in over this one (its `alpha` multiplies into each of
+its nodes: give a part a full background); `slide` moves the next part in (`push` moves this one
+out); `wipe` uncovers it behind a moving edge. No zoom or scale defaults. `reel check` does not
+report texts of two parts of one series against each other, and the middle of a fade is not an
+`empty-frame`.
+
+In JSX: `<TransitionSeries from?>` with `<TransitionSeries.Sequence durationInFrames transition?>`
+children, from `@js-stack/reel/solid/transitions` or `@js-stack/reel/react/transitions` (they
+also export `fade`, `crossfade`, `slide`, `wipe`). They give the same pixels as the stage.
+
+**Charts, clips and SVG in JSX.** Make them in `setup` (it gets the stage) and place their nodes
+with `<StageNode node={chart.node} />`, or show `clip.at(frame)` / `logo.src(w, h)` as a
+`<view>`'s `src`.
 
 ## In a web page (`@js-stack/reel/browser`)
 
@@ -690,12 +819,13 @@ with its own `file` and `line`).
 | `low-contrast` | warning | A text at rest has less contrast than `--min-contrast` (4.5:1; 3:1 at 40 px and up) against the pixels behind it (its tenth worst); not judged while a `stage.cover` shows (a fade) |
 | `font-missing` | warning | A font family that is not loaded: its texts use a fallback |
 | `offscreen` | warning | An element is shown but outside the picture in every checked frame |
-| `empty-frame` | warning | A run of frames shows one flat color (a run under half a second at the start or end is a fade, not reported) |
-| `asset-failed` | error | An image, font or audio file did not load in the page |
+| `empty-frame` | warning | A run of frames shows one flat color (a run under half a second at the start or end is a fade, and so is the middle of a transition's `fade`: not reported) |
+| `asset-failed` | error | An image, font, audio, video or SVG file did not load in the page (or a video the browser cannot decode) |
 | `asset-missing` | error | A path like `"/name.jpg"` in the source (or a JSON file it imports) has no file in the public folder |
 | `nondeterministic` | error | `Math.random()`, `Date.now()`, `new Date()` or `performance.now()` in the source |
-| `off-center` | info | Two or more texts beside an image (a title block next to a poster, in one column) whose middle is visibly above or below the image's middle (more than 12 px and 4% of its height), lined up with neither its top nor its bottom. Judged at rest, once the block is whole; an image that slowly scales counts. `element` is the block's top text, `other` the image; the message says how many pixels to move it. Place it with `stack(..., { centerOn })` from [`@js-stack/reel/layout`](#layout-js-stackreellayout) |
+| `off-center` | info | Two or more texts beside an image (a title block next to a poster, in one column; not a vector shape or a chart's parts) whose middle is visibly above or below the image's middle (more than 12 px and 4% of its height), lined up with neither its top nor its bottom. Judged at rest, once the block is whole; an image that slowly scales counts. `element` is the block's top text, `other` the image; the message says how many pixels to move it. Place it with `stack(..., { centerOn })` from [`@js-stack/reel/layout`](#layout-js-stackreellayout) |
 | `audio-out-of-range` | warning | An audio track starts after the last frame |
+| `video-ended` | warning | A clip's node (`@js-stack/reel/video`) is still shown after the clip's last picture: it holds that picture. Fade it out by then, end its sequence, `loop` it or play a longer part |
 | `bundle-failed`, `composition-invalid`, `setup-failed`, `pose-failed` | error | The composition did not build or start: one problem with its `file:line` |
 
 ## License

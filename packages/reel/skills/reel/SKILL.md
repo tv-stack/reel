@@ -23,6 +23,7 @@ when a problem's code or an API you need is not here.
    | `title` | Title card: kicker, title, line, subtitle, fade to black. 5 s |
    | `showcase` | A list from `data.json`: cards with poster, title, meta, rating, one after another |
    | `trailer` | Product trailer cut on the beat of a music track it writes. 12 s |
+   | `stats` | Numbers from `data.json`: bar, donut and line charts, parts joined by transitions. 12 s |
 
    Edit the constants at the top of `scene.ts` (text, colors, length). Rename the file if the
    brief names one (`mv scene.ts intro.ts`).
@@ -113,6 +114,8 @@ off its middle (`off-center`, with the pixels to move).
 - Text in depth (fit, measure, fonts, wrapping): [reference/text.md](reference/text.md).
 - Every check code and its fix: [reference/check-codes.md](reference/check-codes.md).
 - Mistakes agents made, and the fix: [reference/mistakes.md](reference/mistakes.md).
+- A video clip, SVG and shapes, charts, transitions between parts (`@js-stack/reel/video`,
+  `/svg`, `/charts`, `/transitions`): [reference/content.md](reference/content.md).
 - For a person watching: `reel preview .` (a studio that reloads on save).
 - Renders: `--deterministic` gives the same bytes every time (software only); `--hw` hardware.
 

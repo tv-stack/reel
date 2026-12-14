@@ -78,7 +78,7 @@ describe("sheet frames", () => {
 describe("templates and skills", () => {
   it("lists four templates, each with a README and a still", () => {
     const list = templates();
-    expect(list.map((t) => t.name).toSorted()).toEqual(["film", "showcase", "title", "trailer"]);
+    expect(list.map((t) => t.name).toSorted()).toEqual(["film", "showcase", "stats", "title", "trailer"]);
     for (const t of list) {
       const root = new URL(`../templates/${t.name}/`, import.meta.url);
       expect(existsSync(new URL("README.md", root)), t.name).toBe(true);

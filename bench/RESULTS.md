@@ -54,6 +54,25 @@ are: the template's comments name `scene.ts` after the agent renames it, and the
 prints as JSON are not explained. Sources and logs: `bench/agent/reel-phase5-{1,2,3}/`.
 <!-- agent5:end -->
 
+## More kinds of content: clips and charts (reel only)
+
+Same machine (Apple M2, 8 cores, 16 GB), Chrome's headless shell. Two more 10 s scenes at
+1080p30 in `reel/scenes/content/`, rendered by `bench/content.mjs` (median of 3, wall time,
+`--no-daemon`). No other tool is measured on them.
+
+| Scene | What it draws | Default | `--deterministic` |
+| --- | --- | ---: | ---: |
+| video | a 6 s clip full size, looped, with its sound, plus two copies at 2x and 0.5x (three decoders, software) | 1.76 s (170 fps) | 1.56 s (192 fps) |
+| chart | a bar chart, a donut and a two-line chart growing in, values counting up | **1.06 s** (283 fps) | 1.17 s (257 fps) |
+
+The chart scene costs about what the title scene does: its labels are text nodes and its
+lines and arcs SVG rasterized as they grow. The video scene first took 3.72 s by default: the
+runs of a parallel render share one page and ask for pictures in turn, and the clip's one
+decoder went back to a key frame at every turn. Each clip now keeps up to 8 decoders and walks
+on with the one just before the picture asked, which brought it to 1.76 s. `--deterministic` is
+faster on this scene because its pages decode in separate processes at once; in one page the
+decoding of three clips (and the copy of each picture to the CPU) takes turns.
+
 ## Phase 4: speed back for short videos, deterministic for any concurrency
 
 Same machine (Apple M2, 8 cores, 16 GB), Chrome's headless shell 1259 (Chrome for Testing 160).

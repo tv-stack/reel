@@ -69,7 +69,7 @@ export async function renderToBlob(composition: Composition<Stage>, o: BrowserRe
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target });
   const videoSource = new EncodedVideoPacketSource("avc");
   output.addVideoTrack(videoSource, { frameRate: fps });
-  const mixed = await mixAudio(composition.audio ?? [], fps, from, to);
+  const mixed = await mixAudio(stage.audioTracks, fps, from, to);
   const audioPackets: { data: Uint8Array; key: boolean; timestamp: number; duration: number }[] = [];
   const audio = mixed ? await encodeAudio(mixed, o.audioBitrate ?? 192e3, (p) => void audioPackets.push(...p)) : null;
   const audioSource = audio ? new EncodedAudioPacketSource(audio.codec) : null;

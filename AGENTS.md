@@ -19,13 +19,17 @@ task-shaped skill). Numbers: `bench/RESULTS.md`. Full API reference:
 | --- | --- |
 | `packages/reel/src/index.ts` | The core entry (`@js-stack/reel`): imports no renderer, Solid or muxer |
 | `packages/reel/src/core` | Framework-agnostic: composition, `interpolate`, `Easing`, `spring`, seeded `random`, `sequence`/`series`, audio tracks |
-| `packages/reel/src/draw/stage.ts` | The stage `setup` gets: nodes, sequences, covers, text checks, loads (`ready`, `font`, `image`, `blur`) |
+| `packages/reel/src/draw/stage.ts` | The stage `setup` gets: nodes, sequences, covers, text checks, loads (`ready`, `font`, `image`, `blur`), and the hooks the content entries use (`source`, `onFrame`, `audio`, `annotate`, `fail`) |
 | `packages/reel/src/browser/runtime.ts` | The page the CLI drives: stills, sheets, checks, video segments, audio; every call returns its value or a coded error |
 | `packages/reel/src/browser/check.ts`, `sheet.ts` | The rendered half of `reel check` (text boxes, safe area, sizes, contrast from pixels, off-screen, empty frames); the contact sheet |
 | `packages/reel/src/browser/encode.ts`, `audio.ts` | `VideoEncoder` on runs of frames; the audio mix (`OfflineAudioContext`) and `AudioEncoder` |
 | `packages/reel/src/browser/index.ts` | `@js-stack/reel/browser`: `mount`, `renderToBlob` (MP4 in any page) |
 | `packages/reel/src/layout.ts` | `@js-stack/reel/layout`: `stack`, `row`, `centerIn`, `boxOf` (place nodes or props objects by measured sizes; no renderer import) |
-| `packages/reel/src/solid.ts` | `@js-stack/reel/solid`: `defineSolidComposition`, `useCurrentFrame`, `Sequence`, `Series` |
+| `packages/reel/src/solid.ts` | `@js-stack/reel/solid`: `defineSolidComposition`, `useCurrentFrame`, `Sequence`, `Series`, `StageNode` |
+| `packages/reel/src/video.ts` | `@js-stack/reel/video`: `video`, `loadVideo` (a clip inside the video: mediabunny demux, WebCodecs software decode, RGBA on the CPU, its sound into the mix) |
+| `packages/reel/src/svg.ts` | `@js-stack/reel/svg`: `svg`, `loadSvg` (rasterized at the drawn size on a CPU canvas), `path`, `circle`, `line`, `arcPath` |
+| `packages/reel/src/charts.ts` | `@js-stack/reel/charts`: `barChart`, `lineChart`, `pieChart` (reel nodes and svg shapes, grow-in by frame) |
+| `packages/reel/src/transitions.ts`, `src/solid/transitions.ts`, `src/react/transitions.ts` | `@js-stack/reel/transitions` (`transitionSeries`, `fade`, `crossfade`, `slide`, `wipe`, the pure arithmetic) and `<TransitionSeries>` for Solid and React |
 | `packages/reel/src/react.ts`, `src/react/` | `@js-stack/reel/react`: `defineReactComposition` (a react-reconciler host), the same hooks and components as Solid; its JSX runtime |
 | `packages/reel/src/studio/ui.ts`, `frame.ts` | The studio page of `reel preview` (player, timeline, problems, data editor) and the page each composition plays in (an iframe) |
 | `packages/reel/src/shared` | Code both sides use: codec string, `splitFrames`, `sheetFrames` |
@@ -37,7 +41,7 @@ task-shaped skill). Numbers: `bench/RESULTS.md`. Full API reference:
 | `packages/reel/src/node/errors.js` | `ReelError` and the error codes (plain JS, like client.js); printed as text or `--json` |
 | `packages/reel/src/node/check.ts`, `sourcemap.ts` | `reel check`: static checks, merging the page's problems into frame ranges, mapping stacks to `file:line` |
 | `packages/reel/src/node/init.ts` | `reel init` (templates) and `reel add-skills` |
-| `packages/reel/templates/` | The templates of `reel init`: `film` (poster intro, uses `public/poster.jpg`), `title`, `showcase` (data.json), `trailer` (music); each with a README and a still |
+| `packages/reel/templates/` | The templates of `reel init`: `film` (poster intro, uses `public/poster.jpg`), `title`, `showcase` (data.json), `trailer` (music), `stats` (data.json: charts, transitions, SVG); each with a README and a still |
 | `packages/reel/skills/reel/` | The agent skill (`SKILL.md` and `reference/`) that `reel add-skills` installs |
 | `packages/reel/test` | vitest: core units, and browser tests through the CLI (skipped without a Chrome) |
 | `packages/reel/scripts/size.mjs` | The size check (`pnpm size`) |
@@ -45,9 +49,9 @@ task-shaped skill). Numbers: `bench/RESULTS.md`. Full API reference:
 | `.changeset/`, `packages/reel/CHANGELOG.md`, `RELEASING.md` | Changesets, the changelog and how a release is published (`.github/workflows/release.yml`, by hand or by tag only) |
 | `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `.github/ISSUE_TEMPLATE/` | For contributors |
 | `bench/agent/` | The agent test: `brief.md` (the brief every run gets), `run.mjs` (three fresh agents at once, each in its own folder with the docs and the skill), each run's source, `LOG.md` and a frame |
-| `bench/` | The benchmark: the three scenes in reel and in the other tools, `run.mjs`, results; `encode.mjs` (parallel, hardware, quality), `preview.mjs` (reload time), `reel/scenes/long/` (60 s scenes) |
+| `bench/` | The benchmark: the three scenes in reel and in the other tools, `run.mjs`, results; `encode.mjs` (parallel, hardware, quality), `preview.mjs` (reload time), `reel/scenes/long/` (60 s scenes), `content.mjs` (reel only: the video-in-video and chart scenes in `reel/scenes/content/`) |
 | `docs/` | The docs site: Markdown pages, `build.mjs` (pages, API and CLI references generated from the source and README, the benchmark page from `bench/results.json`, examples; `--media` renders their videos), `overflow.ts` (no element on any page wider than the screen, 320 to 1920 px), `style.css`; output in `docs/dist` |
-| `examples/` | Runnable examples, each with a README: `title-intro`, `poster-list` (data.json), `trailer-audio`, `react-intro`, `solid-intro`, `demo`; generated `public/` files are ignored and made by their `tools/*.mjs` |
+| `examples/` | Runnable examples, each with a README: `title-intro`, `poster-list` (data.json), `trailer-audio`, `react-intro`, `solid-intro`, `demo`, `video-in-video` (its clip rendered by `tools/clip.mjs`), `svg-shapes`, `charts` (data.json), `transitions`; generated `public/` files are ignored and made by their `tools/*.mjs` |
 | `scripts/stack.mjs` | Puts tv-stack/stack (the renderer's source) in `.stack/` at a pinned commit |
 
 ## The renderer
@@ -62,7 +66,7 @@ tv-stack/stack at the commit pinned in that file into `.stack/` (gitignored); th
 
 ```sh
 pnpm install
-pnpm reel init my-video --template film                                # a starting point (film, title, showcase, trailer); keeps public/ files
+pnpm reel init my-video --template film                                # a starting point (film, title, showcase, trailer, stats); keeps public/ files
 pnpm reel sheet bench/reel/scenes/title.ts                             # 12 labelled frames in one image (~0.09 s warm)
 pnpm reel still bench/reel/scenes/title.ts --frame 120 -o frame.png    # one PNG (.jpg, .webp too)
 pnpm reel check bench/reel/scenes/title.ts                             # problems with code, frames, file:line, fix
@@ -199,6 +203,17 @@ What an agent must know:
   text wraps is a `text-wrapped` problem in `reel check`, as on the stage.
 - **In a page.** `renderToBlob(composition)` from `@js-stack/reel/browser` makes the MP4 in the
   page; `mount` previews frames.
+- **Clips, SVG, charts, transitions.** Opt-in entries, each made in `setup` with the stage and
+  following its timeline: `video(stage, src, { from, trimStart, duration, playbackRate, loop,
+  volume, ...nodeProps })` from `@js-stack/reel/video` (frame-accurate, software decode, sound
+  mixed; `reel check` says `video-ended` for a clip shown past its last picture); `svg`, `path`,
+  `circle`, `line` from `@js-stack/reel/svg` (re-rasterized when scaled; `progress` draws a
+  stroke); `barChart`, `lineChart`, `pieChart` from `@js-stack/reel/charts` (labels and values
+  are text nodes `reel check` reads); `transitionSeries` with `fade`, `crossfade`, `slide`, `wipe`
+  from `@js-stack/reel/transitions` (`<TransitionSeries>` in `/solid/transitions` and
+  `/react/transitions`). In JSX, `<StageNode node>` places a node made in `setup`. They build on
+  the stage's `source` (images from a function, by URL), `onFrame` and `audio`; a new kind of
+  content should too, in its own entry with a size budget in `scripts/size.mjs`.
 
 ## Rules
 

@@ -13,6 +13,8 @@ runner that measures them. Results and method: [RESULTS.md](RESULTS.md).
 | `agent/` | The agent test: `brief.md` (the brief), `run.mjs` (three fresh Claude agents at once: `node bench/agent/run.mjs --label phase5 --claude <binary>`), and each agent's source, log and a frame of its video |
 | `run.mjs` | The runner; writes `results.json` and the table of `RESULTS.md` |
 | `reel/scenes/long/` | 60 s versions of posters and blur (1800 frames), for the parallel render |
+| `reel/scenes/content/` | reel only: `video.ts` (three clips of one file, looped, at three speeds), `chart.ts` (bar, donut and line charts), and `clip.ts`, the clip `video.ts` plays |
+| `content.mjs` | Renders the content scenes (making the clip first, in `out/content`) by default and `--deterministic`, 3 times each; writes `content` in `results.json` |
 | `encode.mjs` | reel's encoders: `--parallel` (60 s scenes at several concurrencies, software and hardware) and `--quality` (software against hardware at 2, 4 and 8 Mbit/s: PSNR and SSIM against lossless stills, with FFmpeg); writes `encode.json` |
 | `preview.mjs` | The studio's reload time: edits a scene 7 times while `reel preview` shows frame 150, and reads how long each save took to show the new frame |
 

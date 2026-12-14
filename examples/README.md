@@ -18,6 +18,10 @@ pnpm reel render examples/title-intro/scene.ts -o out/title-intro.mp4
 | [react-intro](react-intro/) | The same intro written in React (`@js-stack/reel/react`) |
 | [solid-intro](solid-intro/) | The same intro written in Solid (`@js-stack/reel/solid`) |
 | [demo](demo/) | A 27 s showcase in Vietnamese: carousel, variable blur, facts, music |
+| [video-in-video](video-in-video/) | A clip inside the video (`@js-stack/reel/video`): trimmed, faster, looped, with its sound (8 s) |
+| [svg-shapes](svg-shapes/) | An SVG logo that zooms and stays sharp, and shapes that draw themselves (`@js-stack/reel/svg`, 6 s) |
+| [charts](charts/) | Bar, line and donut charts from `data.json` growing in (`@js-stack/reel/charts`, 7 s) |
+| [transitions](transitions/) | Five parts joined by a fade, a crossfade, a slide and a wipe (`@js-stack/reel/transitions`, 9 s) |
 
 Examples with music or images make them with a script in `tools/` (nothing is downloaded); the
 `public/` folders they write are not committed. A browser test runs `reel check` on every

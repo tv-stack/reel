@@ -78,11 +78,17 @@ const entries = {
   index: "src/index.ts",
   browser: "src/browser/index.ts",
   layout: "src/layout.ts",
+  video: "src/video.ts",
+  svg: "src/svg.ts",
+  charts: "src/charts.ts",
+  transitions: "src/transitions.ts",
   solid: "src/solid.ts",
   "solid/jsx-runtime": "src/solid/jsx-runtime.ts",
+  "solid/transitions": "src/solid/transitions.ts",
   react: "src/react.ts",
   "react/jsx-runtime": "src/react/jsx-runtime.ts",
   "react/jsx-dev-runtime": "src/react/jsx-dev-runtime.ts",
+  "react/transitions": "src/react/transitions.ts",
 };
 const peers = ["solid-js", "@solidjs/universal", "react", "react-reconciler", "scheduler", "mediabunny"];
 await build({

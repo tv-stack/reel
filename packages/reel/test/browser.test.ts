@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { inflateSync } from "node:zlib";
 import { ALL_FORMATS, BufferSource, EncodedPacketSink, FilePathSource, Input } from "mediabunny";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { bundleModule } from "../src/node/bundle.ts";
@@ -17,6 +18,53 @@ import { serve } from "../src/node/server.ts";
 const run = promisify(execFile);
 const bin = fileURLToPath(new URL("../bin/reel.js", import.meta.url));
 const fixtures = fileURLToPath(new URL("./fixtures/", import.meta.url));
+
+/** The pixels of a PNG as reel writes it (8 bits, RGB or RGBA, not interlaced). */
+function pngPixels(png: Buffer): { width: number; height: number; channels: number; data: Uint8Array } {
+  const width = png.readUInt32BE(16);
+  const height = png.readUInt32BE(20);
+  const channels = png[25] === 6 ? 4 : 3;
+  const chunks: Buffer[] = [];
+  for (let at = 8; at < png.length; ) {
+    const length = png.readUInt32BE(at);
+    if (png.toString("latin1", at + 4, at + 8) === "IDAT") chunks.push(png.subarray(at + 8, at + 8 + length));
+    at += length + 12;
+  }
+  const raw = inflateSync(Buffer.concat(chunks));
+  const stride = width * channels;
+  const data = new Uint8Array(stride * height);
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (stride + 1)]!;
+    const row = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+    for (let x = 0; x < stride; x++) {
+      const a = x >= channels ? data[y * stride + x - channels]! : 0;
+      const b = y > 0 ? data[(y - 1) * stride + x]! : 0;
+      const c = x >= channels && y > 0 ? data[(y - 1) * stride + x - channels]! : 0;
+      const p = a + b - c;
+      const pa = Math.abs(p - a);
+      const pb = Math.abs(p - b);
+      const pc = Math.abs(p - c);
+      const pred = [0, a, b, (a + b) >> 1, pa <= pb && pa <= pc ? a : pb <= pc ? b : c][filter]!;
+      data[y * stride + x] = (row[x]! + pred) & 255;
+    }
+  }
+  return { width, height, channels, data };
+}
+
+/** How two PNGs of one size differ: the share of pixels that differ and the largest channel step. */
+function pngDiff(a: Buffer, b: Buffer): { share: number; max: number } {
+  const x = pngPixels(a);
+  const y = pngPixels(b);
+  let pixels = 0;
+  let max = 0;
+  for (let i = 0; i < x.data.length; i += x.channels) {
+    let d = 0;
+    for (let k = 0; k < x.channels; k++) d = Math.max(d, Math.abs(x.data[i + k]! - y.data[i + k]!));
+    if (d) pixels++;
+    max = Math.max(max, d);
+  }
+  return { share: pixels / (x.width * x.height), max };
+}
 
 function hasChrome(): boolean {
   try {
@@ -53,8 +101,16 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     dir = mkdtempSync(join(tmpdir(), "reel-test-"));
     copyFileSync(join(fixtures, "scene.ts"), join(dir, "scene.ts"));
     for (const f of ["solid.tsx", "solid-helpers.tsx", "solid-text.tsx", "react.tsx", "react-helpers.tsx", "react-text.tsx", "problems.ts", "blur.ts", "long.ts", "fade.ts", "layout.ts", "solid-layout.tsx", "react-layout.tsx"]) copyFileSync(join(fixtures, f), join(dir, f));
+    for (const f of ["clip.ts", "video.ts", "video-a.ts", "video-b.ts", "svg.ts", "charts.ts", "transitions.ts", "solid-transitions.tsx", "react-transitions.tsx", "content.ts", "solid-content.tsx", "react-content.tsx"]) {
+      copyFileSync(join(fixtures, f), join(dir, f));
+    }
     cpSync(join(fixtures, "public"), join(dir, "public"), { recursive: true });
   });
+
+  // The clip the video tests play: rendered by reel itself (videos are not kept in the repository).
+  beforeAll(async () => {
+    await reel("render", "clip.ts", "-o", "public/clip.mp4", "--no-daemon");
+  }, 60_000);
 
   afterAll(async () => {
     await reel("stop").catch(() => {});
@@ -225,7 +281,7 @@ describe.skipIf(!hasChrome())("in the browser", () => {
       if (!statSync(folder).isDirectory()) continue;
       // Music and images are made by the example's own scripts.
       const tools = join(folder, "tools");
-      if (existsSync(tools)) for (const t of readdirSync(tools)) await run(process.execPath, [join(tools, t)]);
+      if (existsSync(tools)) for (const t of readdirSync(tools)) await run(process.execPath, [join(tools, t)], { env: { ...process.env, REEL_BIN: bin } });
       const entry = ["scene.ts", "scene.tsx"].find((f) => existsSync(join(folder, f)));
       if (entry) entries.push(`examples/${name}/${entry}`);
     }
@@ -272,6 +328,7 @@ describe.skipIf(!hasChrome())("in the browser", () => {
       "line-height-small",
       "text-covered",
       "off-center",
+      "video-ended",
     ]) {
       expect(codes, c).toContain(c);
     }
@@ -283,13 +340,13 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     const cut = body.problems.find((p: { code: string }) => p.code === "text-overflow");
     expect(cut.element.path).toBe("all > cut");
     expect(cut.file).toBe("problems.ts");
-    expect(cut.calledFrom).toEqual(["problems.ts:18"]);
+    expect(cut.calledFrom).toEqual(["problems.ts:19"]);
     expect(cut.frames).toEqual([0, 59]);
     expect(cut.ranges).toEqual([[0, 15], [40, 59]]);
     const empty = body.problems.find((p: { code: string }) => p.code === "empty-frame");
     expect(empty.frames).toEqual([20, 35]);
     const clock = body.problems.find((p: { code: string }) => p.code === "nondeterministic");
-    expect(clock.line).toBe(38);
+    expect(clock.line).toBe(39);
     // The card covers the heading only once it has grown: from a later frame, both named.
     const covered = body.problems.filter((p: { code: string }) => p.code === "text-covered");
     expect(covered.length).toBe(1);
@@ -300,6 +357,10 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     expect(covered[0].frames[1]).toBe(59);
     // The sticker over "badge" has allowOverlap: not reported.
     expect(JSON.stringify(body.problems)).not.toContain("sticker");
+    // The clip at twice its speed ends at frame 29 and is shown after it.
+    const ended = body.problems.find((p: { code: string }) => p.code === "video-ended");
+    expect(ended).toMatchObject({ severity: "warning", element: { path: "all > ended clip" }, file: "problems.ts" });
+    expect(ended.frames[0]).toBeGreaterThanOrEqual(30);
     const squashed = body.problems.find((p: { code: string }) => p.code === "line-height-small");
     expect(squashed).toMatchObject({ severity: "error", element: { path: "all > squashed" } });
     expect(squashed.suggestion).toContain("lineHeight: 18");
@@ -342,6 +403,120 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     const plain = await reelRaw("still", "throws.ts");
     expect(plain.stderr).toContain("reel: error [setup-failed] (throws.ts:4:11): no luck");
     expect(plain.stderr).toContain("hint: ");
+  }, 60_000);
+
+  it("plays a clip inside the video on the frame that matches, the same however it is reached", async () => {
+    // Frame 45 of the clip from its start and frame 15 of it from 0.5 s at twice its speed: the
+    // same picture (1.5 s into the file). Another frame differs.
+    const a = await still("video-a.ts", 45, "va45.png");
+    const b = await still("video-b.ts", 15, "vb15.png");
+    expect(b.equals(a)).toBe(true);
+    expect((await still("video-a.ts", 20, "va20.png")).equals(a)).toBe(false);
+    // In a fresh page and after other frames in the daemon's page: the same pixels.
+    const fresh = await still("video.ts", 40, "v40a.png", "--no-daemon");
+    await still("video.ts", 10, "v10.png");
+    await still("video.ts", 55, "v55.png");
+    const warm = await still("video.ts", 40, "v40b.png");
+    expect(warm.equals(fresh)).toBe(true);
+  }, 90_000);
+
+  it("renders a video with clips in it to the same bytes every time, with their sound", async () => {
+    const one = join(dir, "clips1.mp4");
+    const two = join(dir, "clips2.mp4");
+    const r = await json("render", "video.ts", "-o", one, "--deterministic", "--no-daemon");
+    expect(r.body.report).toMatchObject({ frames: 60, deterministic: true });
+    expect(r.body.report.audio).toBeTruthy();
+    await reel("render", "video.ts", "-o", two, "--deterministic", "--concurrency", "1");
+    const sha = (f: string) => createHash("sha1").update(readFileSync(f)).digest("hex");
+    expect(sha(two)).toBe(sha(one));
+    // The default (encoders at once in one page): every frame.
+    const fast = join(dir, "clips3.mp4");
+    await reel("render", "video.ts", "-o", fast, "--concurrency", "2");
+    expect((await packets(fast)).length).toBe(60);
+    const input = new Input({ formats: ALL_FORMATS, source: new FilePathSource(one) });
+    expect(await input.getPrimaryAudioTrack()).not.toBeNull();
+    input.dispose?.();
+    for (const f of [one, two, fast]) rmSync(f);
+  }, 120_000);
+
+  it("draws SVG and vector shapes, rasterized the same in every page", async () => {
+    const fresh = await still("svg.ts", 30, "svg30a.png", "--no-daemon");
+    await still("svg.ts", 59, "svg59.png");
+    const warm = await still("svg.ts", 30, "svg30b.png");
+    expect(warm.equals(fresh)).toBe(true);
+    expect((await still("svg.ts", 10, "svg10.png")).equals(fresh)).toBe(false);
+    const { body } = await json("check", "svg.ts");
+    expect(body.problems).toEqual([]);
+  }, 60_000);
+
+  it("grows charts in, with every label and value seen by reel check", async () => {
+    const { body } = await json("check", "charts.ts");
+    expect(body.problems).toEqual([]);
+    const start = await still("charts.ts", 0, "chart0.png");
+    const end = await still("charts.ts", 59, "chart59.png");
+    expect(end.equals(start)).toBe(false);
+    // Two new pages draw the same bytes. The daemon's page reached frame 59 after the frames of
+    // `reel check`, so the chart's rasters sit elsewhere in its atlas: on a GPU still the same
+    // bytes, while SwiftShader (CI) may round a few sampled edges by a step or two.
+    const fresh = await still("charts.ts", 59, "chart59b.png", "--no-daemon");
+    expect((await still("charts.ts", 59, "chart59c.png", "--no-daemon")).equals(fresh)).toBe(true);
+    if (!fresh.equals(end)) {
+      const diff = pngDiff(fresh, end);
+      expect(diff.share, JSON.stringify(diff)).toBeLessThan(0.002);
+      expect(diff.max, JSON.stringify(diff)).toBeLessThanOrEqual(8);
+    }
+    // A text that does not fit in a chart is reported like any other.
+    writeFileSync(
+      join(dir, "chart-tight.ts"),
+      readFileSync(join(dir, "charts.ts"), "utf8").replace('{ label: "North", value: 120 }', '{ label: "North and the far north", value: 120 }'),
+    );
+    const tight = await json("check", "chart-tight.ts");
+    expect(tight.body.problems.map((p: { element?: { name?: string } }) => p.element?.name)).toContain("bar chart label North and the far north");
+  }, 60_000);
+
+  it("hands over between parts with each transition, the same on the stage, in Solid and in React", async () => {
+    for (const f of ["transitions.ts", "solid-transitions.tsx", "react-transitions.tsx"]) {
+      const { body } = await json("check", f);
+      expect(body.problems, f).toEqual([]);
+    }
+    // The middle of a fade, a crossfade, a pushing slide and a wipe.
+    for (const frame of [35, 55, 75, 95]) {
+      const stage = await still("transitions.ts", frame, "tr-stage.png");
+      const solid = await still("solid-transitions.tsx", frame, "tr-solid.png");
+      const react = await still("react-transitions.tsx", frame, "tr-react.png");
+      expect(solid.equals(stage), `solid ${frame}`).toBe(true);
+      expect(react.equals(stage), `react ${frame}`).toBe(true);
+    }
+  }, 90_000);
+
+  it("places charts, clips and SVG in Solid and React with <StageNode>, as on the stage", async () => {
+    for (const frame of [5, 30, 59]) {
+      const stage = await still("content.ts", frame, "ct-stage.png");
+      const solid = await still("solid-content.tsx", frame, "ct-solid.png");
+      const react = await still("react-content.tsx", frame, "ct-react.png");
+      expect(solid.equals(stage), `solid ${frame}`).toBe(true);
+      expect(react.equals(stage), `react ${frame}`).toBe(true);
+    }
+  }, 90_000);
+
+  it("renders charts, clips and SVG inside a web page with @js-stack/reel/browser", async () => {
+    const { code } = await bundleModule(join(fixtures, "page-content.ts"), fixtures);
+    const server = await serve(code, join(dir, "public"));
+    const browser = await launchChrome(findChrome());
+    try {
+      const page = await browser.newPage();
+      const upload = server.expectUpload("content");
+      await page.navigate(`${server.url}?token=content`);
+      let done: string | undefined;
+      while (!(done = await page.evaluate<string | undefined>("window.reelDone"))) await new Promise((r) => setTimeout(r, 100));
+      expect(done).toBe("ok");
+      const input = new Input({ formats: ALL_FORMATS, source: new BufferSource(await upload) });
+      const track = await input.getPrimaryVideoTrack();
+      expect((await track!.computePacketStats()).packetCount).toBe(60);
+    } finally {
+      await browser.close();
+      await server.close();
+    }
   }, 60_000);
 
   it("blurs an image with a radius that changes per frame", async () => {
@@ -439,8 +614,8 @@ describe.skipIf(!hasChrome())("in the browser", () => {
 
   it("makes a project from each template that checks clean and renders", async () => {
     const list = await json("init", "--list");
-    expect(list.body.templates.map((t: { name: string }) => t.name).toSorted()).toEqual(["film", "showcase", "title", "trailer"]);
-    for (const t of ["title", "film", "showcase", "trailer"]) {
+    expect(list.body.templates.map((t: { name: string }) => t.name).toSorted()).toEqual(["film", "showcase", "stats", "title", "trailer"]);
+    for (const t of ["title", "film", "showcase", "trailer", "stats"]) {
       const made = await json("init", `tpl-${t}`, "--template", t);
       expect(made.code).toBe(0);
       expect(made.body.files).toContain("scene.ts");

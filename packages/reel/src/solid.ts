@@ -199,6 +199,14 @@ Series.Sequence = function SeriesSequence(props: SeriesSequenceProps): Element {
   });
 };
 
+/**
+ * Puts a node made on the stage (a chart, a video, an SVG from `@js-stack/reel/charts`,
+ * `/video`, `/svg`, made in `setup`) at this place in the JSX tree. `node` is read once.
+ */
+export function StageNode(props: { node: Node }): Element {
+  return untrack(() => props.node) as unknown as Element;
+}
+
 /** A composition whose scene is a Solid component. */
 export interface SolidComposition extends CompositionConfig {
   /** The scene: JSX of `<view>` and `<text>` (the renderer's node props). */

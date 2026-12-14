@@ -1,7 +1,7 @@
 # Templates
 
 ```sh
-reel init my-video --template film     # or title, showcase, trailer
+reel init my-video --template film     # or title, showcase, trailer, stats
 reel init --list
 ```
 
@@ -16,6 +16,7 @@ anything it needs. When the folder has none, it also writes a `package.json` and
 | `title` | A title card: a kicker, a title shrunk to fit one line, a line, a subtitle, a fade to black (5 s) |
 | `showcase` | Cards from `data.json` (poster or gradient, title, meta, rating) sliding in and lit in turn. The length follows the data |
 | `trailer` | A product trailer cut on the beat of a music track it writes (`public/music.wav`): name, features, a number, a call to action (12 s) |
+| `stats` | A stats video from `data.json`: a title with an SVG logo and counters, a bar chart, a line chart and a donut, joined by a slide and a wipe (10.7 s) |
 
 <!-- media:templates -->
 

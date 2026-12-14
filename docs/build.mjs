@@ -36,6 +36,10 @@ const NAV = [
       ["Text", "guides/text"],
       ["Layout", "guides/layout"],
       ["Audio", "guides/audio"],
+      ["Video in video", "guides/video"],
+      ["SVG and shapes", "guides/svg"],
+      ["Charts", "guides/charts"],
+      ["Transitions", "guides/transitions"],
       ["Templates", "guides/templates"],
       ["The studio", "guides/preview"],
       ["Rendering", "guides/rendering"],
@@ -175,7 +179,7 @@ function exampleDirs() {
     .map((n) => ({ name: n, dir: join(dir, n), entry: ["scene.ts", "scene.tsx"].find((f) => existsSync(join(dir, n, f))) }))
     .filter((e) => e.entry);
 }
-const STILL_FRAME = { "title-intro": 75, "poster-list": 120, "trailer-audio": 70, "react-intro": 100, "solid-intro": 100, demo: 180 };
+const STILL_FRAME = { "title-intro": 75, "poster-list": 120, "trailer-audio": 70, "react-intro": 100, "solid-intro": 100, demo: 180, "video-in-video": 100, "svg-shapes": 150, charts: 180, transitions: 90 };
 
 function renderMedia() {
   const dir = join(out, "media");
@@ -192,7 +196,7 @@ function renderMedia() {
       cwd: root,
     });
   }
-  for (const t of ["title", "film", "showcase", "trailer"]) cpSync(join(pkg, "templates", t, "still.jpg"), join(dir, `template-${t}.jpg`));
+  for (const t of ["title", "film", "showcase", "trailer", "stats"]) cpSync(join(pkg, "templates", t, "still.jpg"), join(dir, `template-${t}.jpg`));
 }
 
 /** The HTML of an example's media: the video with its still as poster, or a note on how to make it. */
@@ -213,6 +217,12 @@ const ENTRIES = [
   ["@js-stack/reel/react", "src/react.ts", "Write a composition as React 19 JSX."],
   ["@js-stack/reel/browser", "src/browser/index.ts", "Preview and render to an MP4 inside a web page."],
   ["@js-stack/reel/layout", "src/layout.ts", "Place nodes by their measured sizes: a text block centered on a poster, items side by side, a label in a badge."],
+  ["@js-stack/reel/video", "src/video.ts", "A video clip inside the video, frame-accurate, with its sound."],
+  ["@js-stack/reel/svg", "src/svg.ts", "SVG files and strings as images, and vector shapes (path, circle, line)."],
+  ["@js-stack/reel/charts", "src/charts.ts", "Bar, line and pie charts that grow in."],
+  ["@js-stack/reel/transitions", "src/transitions.ts", "Fades, crossfades, slides and wipes between parts, on the stage."],
+  ["@js-stack/reel/solid/transitions", "src/solid/transitions.ts", "`<TransitionSeries>` for Solid."],
+  ["@js-stack/reel/react/transitions", "src/react/transitions.ts", "`<TransitionSeries>` for React."],
 ];
 
 function apiPage() {
@@ -353,6 +363,12 @@ function benchmarkPage() {
     }
     md += "\n";
   }
+  const content = Object.values(r.content ?? {});
+  if (content.length) {
+    md += "## Clips and charts (reel only)\n\nTwo more 10 s videos at 1080p30 that only reel renders here: `video`, a clip played full size and looped with its sound, and two smaller copies of it at twice and half the speed (each picture decoded in software); `chart`, a bar chart, a donut and a two-line chart growing in (`bench/content.mjs`).\n\n| Scene | Setup | Time | fps | File | Measured |\n| --- | --- | ---: | ---: | ---: | --- |\n";
+    for (const x of content) md += `| ${esc(x.scene)} | ${x.mode === "deterministic" ? "`--deterministic`" : "default"} | ${(x.medianMs / 1000).toFixed(2)} s | ${x.fps} | ${x.sizeMB} MB | ${x.date ?? ""} |\n`;
+    md += "\n";
+  }
   md += "## Notes\n\n- reel's default render shares one browser page between several encoders; `--deterministic` gives each fixed run a fresh page, so the same command writes the same bytes. Both are listed.\n- The encoders differ (OpenH264 or VideoToolbox in reel, x264 or VideoToolbox in the others), so file sizes and quality differ too; RESULTS.md has a quality comparison of reel's two encoders.\n- Numbers from one laptop: run the benchmark on yours.\n";
   return md;
 }
@@ -368,6 +384,8 @@ function examplesPage() {
     const body = readme
       .replace(/^#\s+.+\n/, "")
       .replace(/\]\(\.\.\/([a-z-]+)\/\)/g, "](#$1)")
+      // A README's link to a guide (from the example's folder) goes to the guide's page.
+      .replace(/\]\(\.\.\/\.\.\/docs\/guides\//g, "](guides/")
       .trim();
     md += `## ${title} {#${e.name}}\n\n<!-- media:${e.name} -->\n\n${body}\n\nSource: [examples/${e.name}/${e.entry}](${REPO}/blob/main/examples/${e.name}/${e.entry}).\n\n`;
   }
@@ -407,7 +425,7 @@ for (const page of [...sources, ...Object.keys(generated)]) {
   md = md.replace(/<!-- media:([a-z-]+) -->/g, (_, name) => {
     if (name === "templates") {
       if (!existsSync(join(out, "media", "template-title.jpg"))) return "";
-      return `<div class="stills">${["title", "film", "showcase", "trailer"].map((t) => `<figure><img src="${up}media/template-${t}.jpg" alt="A frame of the ${t} template" loading="lazy"><figcaption>${t}</figcaption></figure>`).join("")}</div>`;
+      return `<div class="stills">${["title", "film", "showcase", "trailer", "stats"].map((t) => `<figure><img src="${up}media/template-${t}.jpg" alt="A frame of the ${t} template" loading="lazy"><figcaption>${t}</figcaption></figure>`).join("")}</div>`;
     }
     return mediaHtml(name, up, name === "demo" ? "The demo in examples/demo: 27 s, made with reel (sound on)." : `A render of examples/${name}.`);
   });

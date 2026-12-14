@@ -67,10 +67,23 @@ pragma). Needs `react` and `react-reconciler`.
 In both, a `<text>` with a `w` wraps; set `wrap` if it should, or `maxLines={1}` if it should not
 (else `text-wrapped`).
 
+In both, `<StageNode node={n} />` places a node made in `setup` (a chart, a clip, an SVG).
+
+## `/video`, `/svg`, `/charts`, `/transitions`
+
+| Entry | Main exports |
+| --- | --- |
+| `@js-stack/reel/video` | `await video(stage, "/clip.mp4", { from, trimStart, duration, playbackRate, loop, volume, muted, ...nodeProps })` |
+| `@js-stack/reel/svg` | `await svg(stage, "/logo.svg" or markup, props)`, `path`, `circle`, `line` (`stroke`, `strokeWidth`, `progress`) |
+| `@js-stack/reel/charts` | `barChart`, `lineChart`, `pieChart` (`x y w h`, `data` or `labels` + `series`, `from`, `title`) |
+| `@js-stack/reel/transitions` | `transitionSeries(stage, [{ durationInFrames, build, transition }])` with `fade()`, `crossfade()`, `slide()`, `wipe()`; `<TransitionSeries>` in `/solid/transitions`, `/react/transitions` |
+
+Details and rules: [content.md](content.md).
+
 ## CLI
 
 ```
-reel init [dir] --template film|title|showcase|trailer   # keeps the folder's public/ files
+reel init [dir] --template film|title|showcase|trailer|stats   # keeps the folder's public/ files
 reel sheet scene.ts [--count 12 | --every N | --frames 0,30,90] [--guides] [-o sheet.jpg] [--watch]
 reel still scene.ts --frame N [-o frame.png] [--watch]
 reel check scene.ts [--sheet [-o sheet.jpg]] [--json] [--strict] [--watch]   # --sheet: the sheet too, one call

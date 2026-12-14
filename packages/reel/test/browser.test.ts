@@ -7,9 +7,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { ALL_FORMATS, FilePathSource, Input } from "mediabunny";
+import { ALL_FORMATS, BufferSource, FilePathSource, Input } from "mediabunny";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { findChrome } from "../src/node/cdp.ts";
+import { bundleModule } from "../src/node/bundle.ts";
+import { findChrome, launchChrome } from "../src/node/cdp.ts";
+import { serve } from "../src/node/server.ts";
 
 const run = promisify(execFile);
 const bin = fileURLToPath(new URL("../bin/reel.js", import.meta.url));
@@ -75,5 +77,30 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     expect(track!.displayWidth).toBe(320);
     expect(await input.computeDuration()).toBeCloseTo(2, 1);
     input.dispose?.();
+  }, 60_000);
+
+  it("renders an MP4 inside a web page with @js-stack/reel/browser", async () => {
+    const { code } = await bundleModule(join(fixtures, "page.ts"), fixtures);
+    const server = await serve(code, null);
+    const browser = await launchChrome(findChrome());
+    try {
+      const page = await browser.newPage();
+      const upload = server.expectUpload("mp4");
+      await page.navigate(`${server.url}?token=mp4`);
+      // The page sets `reelDone` to "ok" or to its error: wait for it, so a failure does not hang.
+      let done: string | undefined;
+      while (!(done = await page.evaluate<string | undefined>("window.reelDone"))) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      expect(done).toBe("ok");
+      const file = await upload;
+      const input = new Input({ formats: ALL_FORMATS, source: new BufferSource(file) });
+      const track = await input.getPrimaryVideoTrack();
+      expect((await track!.computePacketStats()).packetCount).toBe(60);
+      expect(await input.computeDuration()).toBeCloseTo(2, 1);
+    } finally {
+      await browser.close();
+      await server.close();
+    }
   }, 60_000);
 });

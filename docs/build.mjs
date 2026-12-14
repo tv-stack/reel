@@ -369,7 +369,7 @@ function benchmarkPage() {
     for (const x of content) md += `| ${esc(x.scene)} | ${x.mode === "deterministic" ? "`--deterministic`" : "default"} | ${(x.medianMs / 1000).toFixed(2)} s | ${x.fps} | ${x.sizeMB} MB | ${x.date ?? ""} |\n`;
     md += "\n";
   }
-  md += "## Notes\n\n- reel's default render shares one browser page between several encoders; `--deterministic` gives each fixed run a fresh page, so the same command writes the same bytes. Both are listed.\n- The encoders differ (OpenH264 or VideoToolbox in reel, x264 or VideoToolbox in the others), so file sizes and quality differ too; RESULTS.md has a quality comparison of reel's two encoders.\n- Numbers from one laptop: run the benchmark on yours.\n";
+  md += "## Notes\n\n- reel's default render shares one browser page between several encoders; `--deterministic` gives each fixed run a fresh page, so the same command writes the same bytes. Both are listed.\n- reel's rows start a new process and browser for every render (`--no-daemon`), as the other tools do, except the warm daemon row: the render after a render in the same folder, which goes to reel's daemon (browser, page and images kept), as when working on a video. Its peak memory includes the daemon's.\n- The encoders differ (OpenH264 or VideoToolbox in reel, x264 or VideoToolbox in the others), so file sizes and quality differ too; RESULTS.md has a quality comparison of reel's two encoders.\n- Numbers from one laptop: run the benchmark on yours.\n";
   return md;
 }
 

@@ -101,7 +101,7 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     dir = mkdtempSync(join(tmpdir(), "reel-test-"));
     copyFileSync(join(fixtures, "scene.ts"), join(dir, "scene.ts"));
     for (const f of ["solid.tsx", "solid-helpers.tsx", "solid-text.tsx", "react.tsx", "react-helpers.tsx", "react-text.tsx", "problems.ts", "blur.ts", "long.ts", "fade.ts", "layout.ts", "solid-layout.tsx", "react-layout.tsx"]) copyFileSync(join(fixtures, f), join(dir, f));
-    for (const f of ["clip.ts", "video.ts", "video-a.ts", "video-b.ts", "svg.ts", "charts.ts", "transitions.ts", "solid-transitions.tsx", "react-transitions.tsx", "content.ts", "solid-content.tsx", "react-content.tsx"]) {
+    for (const f of ["clip.ts", "video.ts", "video-a.ts", "video-b.ts", "svg.ts", "charts.ts", "transitions.ts", "solid-transitions.tsx", "react-transitions.tsx", "content.ts", "solid-content.tsx", "react-content.tsx", "long-detail.ts"]) {
       copyFileSync(join(fixtures, f), join(dir, f));
     }
     cpSync(join(fixtures, "public"), join(dir, "public"), { recursive: true });
@@ -141,6 +141,22 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     return out;
   };
 
+  /** The GPU's renderer name as WebGL reports it (SwiftShader on machines without a GPU). */
+  let gpuName: string | undefined;
+  const gpu = async (): Promise<string> => {
+    if (gpuName !== undefined) return gpuName;
+    const browser = await launchChrome(findChrome());
+    try {
+      const page = await browser.newPage();
+      gpuName = await page.evaluate<string>(
+        `(() => { const gl = document.createElement("canvas").getContext("webgl"); const x = gl.getExtension("WEBGL_debug_renderer_info"); return String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); })()`,
+      );
+    } finally {
+      await browser.close();
+    }
+    return gpuName;
+  };
+
   it("joins runs encoded in parallel pages into one file that plays, without encoding again", async () => {
     const out = join(dir, "long3.mp4");
     const r = await json("render", "long.ts", "-o", out, "--deterministic", "--concurrency", "3", "--no-daemon");
@@ -158,11 +174,11 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     const { code } = await bundleModule(join(fixtures, "decode.ts"), fixtures);
     const server = await serve(code, dir);
     const browser = await launchChrome(findChrome());
-    let gpu = "";
+    let renderer = "";
     try {
       const page = await browser.newPage();
       await page.navigate(`${server.url}?src=/long3.mp4`);
-      gpu = await page.evaluate<string>(
+      renderer = await page.evaluate<string>(
         `(() => { const gl = document.createElement("canvas").getContext("webgl"); const x = gl.getExtension("WEBGL_debug_renderer_info"); return String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); })()`,
       );
       let decoded: { frames: number; timestamps: number[]; width: number } | string | undefined;
@@ -172,6 +188,7 @@ describe.skipIf(!hasChrome())("in the browser", () => {
       expect(d.frames).toBe(300);
       expect(d.width).toBe(320);
       expect(d.timestamps).toEqual(list.map((p) => p.t));
+      gpuName = renderer;
     } finally {
       await browser.close();
       await server.close();
@@ -181,7 +198,7 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     // of this scene's gradient differently on one frame (frame 122, from the same GL calls: the
     // per-frame pixel hashes were compared). That frame's group of pictures then differs. On a GPU
     // the files must be the same bytes; on SwiftShader, everything but that one group must be.
-    const software = /swiftshader/i.test(gpu);
+    const software = /swiftshader/i.test(renderer);
     const same = async (file: string) => {
       if (!software) return expect(sha(file)).toBe(sha(out));
       const a = await packets(file);
@@ -214,6 +231,43 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     expect(fastList.map((p) => p.t)).toEqual(list.map((p) => p.t));
     expect(fastList.map((p) => p.key)).toEqual(list.map((p) => p.key));
     for (const f of [out, again, one, daemon, fast, join(dir, "warm.mp4")]) rmSync(f);
+  }, 180_000);
+
+  it("tunes the encoder for detail (--content or the composition's content) and stays deterministic", async () => {
+    const sha = (f: string) => createHash("sha1").update(readFileSync(f)).digest("hex");
+    const software = /swiftshader/i.test(await gpu());
+    const out = join(dir, "detail2.mp4");
+    const r = await json("render", "long-detail.ts", "-o", out, "--deterministic", "--concurrency", "2", "--no-daemon");
+    expect(r.body.report).toMatchObject({ frames: 300, deterministic: true, content: "detail" });
+    const list = await packets(out);
+    expect(list.length).toBe(300);
+    // As in the test above: on SwiftShader one group of pictures may differ now and then.
+    const same = async (file: string) => {
+      if (!software) return expect(sha(file)).toBe(sha(out));
+      const a = await packets(file);
+      expect(a.map((p) => [p.t, p.key])).toEqual(list.map((p) => [p.t, p.key]));
+      const groups = new Set(a.flatMap((p, i) => (p.hash === list[i]!.hash ? [] : [Math.floor(i / 60)])));
+      expect(groups.size).toBeLessThanOrEqual(1);
+    };
+    // The flag on a composition without `content`, one page at a time: the same file.
+    const flag = join(dir, "detail1.mp4");
+    const byFlag = await json("render", "long.ts", "-o", flag, "--content", "detail", "--deterministic", "--concurrency", "1", "--no-daemon");
+    expect(byFlag.body.report).toMatchObject({ content: "detail", pages: 2 });
+    await same(flag);
+    // Through the daemon: the same file.
+    const daemon = join(dir, "detail-daemon.mp4");
+    const viaDaemon = await json("render", "long-detail.ts", "-o", daemon, "--deterministic");
+    expect(viaDaemon.body).toMatchObject({ daemon: true, report: { content: "detail" } });
+    await same(daemon);
+    // The flag wins over the composition: --content default encodes as without it.
+    const plain = join(dir, "detail-default.mp4");
+    const byDefault = await json("render", "long-detail.ts", "-o", plain, "--content", "default", "--deterministic", "--no-daemon");
+    expect(byDefault.body.report.content).toBe("default");
+    expect(sha(plain)).not.toBe(sha(out));
+    const bad = await json("render", "long.ts", "--content", "sharp", "--no-daemon");
+    expect(bad.code).toBe(2);
+    expect(bad.body.error.code).toBe("usage");
+    for (const f of [out, flag, daemon, plain]) rmSync(f);
   }, 180_000);
 
   it("renders every frame of a video in parallel segments", async () => {

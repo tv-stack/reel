@@ -1,9 +1,11 @@
-# Rendering: fast, deterministic, hardware
+# Rendering: fast, deterministic, small, hardware
 
 ```sh
 reel render scene.ts -o out/video.mp4                # fast (the default)
 reel render scene.ts --deterministic                 # the same bytes on every run
+reel render scene.ts --content detail               # tuned for graphics and text: smaller files
 reel render scene.ts --hw                            # hardware encoder (VideoToolbox on macOS)
+reel render scene.ts --no-daemon                     # in this process, without the daemon
 reel render scene.ts --frames 60:120                 # frames 60 to 119
 reel render scene.ts --bitrate 4M --audio-bitrate 128k
 ```
@@ -21,8 +23,20 @@ frame of a joined file with the browser's own decoder.
 
 The runs share one browser page, and their encoders take turns on its canvas. `--concurrency N`
 sets the number of runs. `auto` picks three quarters of the logical cores, at most 8, and at
-most one run per 2 s of video. A 10 s 1080p video takes 0.8 to 1.1 s on an M2, from the command
-to the file ([benchmark](../benchmark.md)).
+most one run per 2 s of video; from 20 s of video on, at most 4, which is as fast there and
+holds less memory. A 10 s 1080p video takes about 0.6 to 0.85 s on an M2 through the daemon,
+and 0.85 to 1.1 s in a new process (`--no-daemon`), from the command to the file
+([benchmark](../benchmark.md)).
+
+## The daemon
+
+`reel render` goes to the folder's daemon, like a still, and starts it if none runs. The daemon
+keeps Chrome, the page with the composition set up, its images and the bundle, so the next
+render starts encoding at once. The first render in a folder takes a little longer (it starts
+the daemon, some 30 to 80 ms more); every later one saves the browser's start, about 0.25 s.
+`--no-daemon` renders in the command's own process, which starts Chrome before it loads the rest
+of the command. A deterministic render gives the same bytes either way: its runs are encoded in
+fresh pages.
 
 The catch: encoders that share a renderer process do not give the same bytes twice. Two renders
 of the same frames look the same but differ in a few bits.
@@ -44,6 +58,28 @@ tests, caches and CI, where a file must not change unless its frames do. It work
 never depend on how they were reached, and images and blurs reach the GPU in a fixed order, so
 every page draws the same pixels.
 
+## Small files: `--content detail`
+
+`--content detail` (or `content: "detail"` in the composition) tunes the software encoder for
+graphics and text, with Chrome's screen-content mode of OpenH264, instead of camera-like motion.
+Against a 60 Mbit/s reference, on an M2:
+
+| 10 s scene | `default` | `detail` | `default` at `detail`'s size |
+| --- | --- | --- | --- |
+| Title (text, flat colors) | 3.5 MB, 55.8 dB | 1.2 MB, 49.2 dB | 1.2 MB, 45.2 dB |
+| Posters (images moving) | 9.8 MB, 51.1 dB | 3.4 MB, 46.1 dB | 3.3 MB, 45.7 dB |
+| Blur (full-screen blurred photos) | 7.9 MB, 36.9 dB | 5.3 MB, 40.5 dB | 6.1 MB, 34.4 dB |
+
+- Files about a third of the size on titles and moving images, and sharper at the same size.
+- `--bitrate` is mostly ignored on simple scenes: the encoder holds a quality there, not a
+  bitrate. Busy scenes still follow it.
+- Moving images encode at the same speed, titles about 10% slower, full-screen blurs and photos
+  30 to 40% slower.
+- `--deterministic` still gives the same bytes on every run.
+
+Use it for motion graphics, titles, charts and slides when the file size matters. Keep the
+default for videos made mostly of footage.
+
 ## Software or hardware
 
 | | Software (default) | Hardware (`--hw`) |
@@ -61,7 +97,7 @@ the GPU's media engine is shared, so more encoders only queue on it.
 ## Reading the result
 
 `reel render` prints the frames, the time and how many runs were encoded at once. `--json` adds
-the report (`frames`, `width`, `height`, `codec`, `audio`, `pages`, `deterministic`) and the time
+the report (`frames`, `width`, `height`, `codec`, `audio`, `pages`, `deterministic`, `content`) and the time
 of each step.
 
 ## Caches

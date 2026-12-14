@@ -82,7 +82,9 @@ folder changes. `--json` on any command prints the result with `"ok": true`, or
 
 ## The daemon
 
-Stills, sheets and checks go to a daemon for the current folder over a Unix socket. It keeps the
-browser, the page, the GL context, the decoded images and the bundle. It rebundles when a source
-file changes and exits after 10 idle minutes (`--idle`). If a still looks stale, run `reel stop`
-and try again. `--no-daemon` renders in the process. The daemon's log is `.reel/daemon.log`.
+Stills, sheets, checks and renders go to a daemon for the current folder over a Unix socket; the
+first one starts it. It keeps the browser, the page, the GL context, the decoded images and the
+bundle, so a render skips the browser's start (a 10 s video at 1080p: about 0.6 s, against
+0.85 s in a new process). It rebundles when a source file changes and exits after 10 idle
+minutes (`--idle`). If a still looks stale, run `reel stop` and try again. `--no-daemon` runs
+the command in its own process. The daemon's log is `.reel/daemon.log`.

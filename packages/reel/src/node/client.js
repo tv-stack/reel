@@ -77,11 +77,11 @@ export async function startDaemon(socket, cwd, args, logFile) {
     env: process.env,
   });
   child.unref();
-  for (let i = 0; i < 1500; i++) {
+  for (let i = 0; i < 3000; i++) {
     const r = await request(socket, { cmd: "ping" }).catch(() => null);
     if (r?.ok) return;
     if (child.exitCode !== null) break;
-    await new Promise((wake) => setTimeout(wake, 20));
+    await new Promise((wake) => setTimeout(wake, 10));
   }
   throw new ReelError("daemon-failed", `the daemon did not start; see ${rel(logFile)}`);
 }
@@ -96,7 +96,7 @@ const common = {
   watch: { type: "boolean" },
 };
 
-/** The options of `reel still`, `reel sheet` and `reel check`, for `parseArgs`. */
+/** The options of `reel still`, `reel sheet`, `reel check` and `reel render`, for `parseArgs`. */
 export const fastOptions = {
   still: { ...common, output: { type: "string", short: "o" }, frame: { type: "string", default: "0" } },
   sheet: {
@@ -125,7 +125,31 @@ export const fastOptions = {
     "tile-width": { type: "string" },
     guides: { type: "boolean" },
   },
+  render: {
+    ...common,
+    output: { type: "string", short: "o" },
+    frames: { type: "string" },
+    hw: { type: "boolean" },
+    sw: { type: "boolean" },
+    bitrate: { type: "string", default: "8M" },
+    "audio-bitrate": { type: "string", default: "192k" },
+    concurrency: { type: "string", default: "auto" },
+    deterministic: { type: "boolean" },
+    content: { type: "string" },
+    pages: { type: "string" },
+    segments: { type: "string" },
+    queue: { type: "string" },
+  },
 };
+
+/** Bits per second from `8M`, `192k` or a number. */
+function bits(v, flag) {
+  const m = /^(\d+(?:\.\d+)?)([kKmM]?)$/.exec(v);
+  if (!m) throw new ReelError("usage", `bad --${flag} ${v} (a number with k or M, e.g. 8M)`);
+  const n = Number(m[1]);
+  const unit = m[2].toLowerCase();
+  return Math.round(unit === "m" ? n * 1e6 : unit === "k" ? n * 1e3 : n);
+}
 
 /** The composition's public folder: `--public`, else `<entry dir>/public`, else `./public`. */
 export function publicDirOf(entryAbs, flag) {
@@ -175,6 +199,7 @@ function sheetLayout(sheet, values) {
 export function fastRequest(command, entry, values) {
   const { entryAbs, name } = entryOf(entry);
   const base = { entry: entryAbs, publicDir: publicDirOf(entryAbs, values.public) };
+  if (command === "render") return renderRequest(base, name, values);
   if (command === "still") {
     const frame = int(values.frame ?? "0", "frame");
     return { cmd: "still", ...base, still: { frame, output: resolve(values.output ?? `out/${name}-${frame}.png`) } };
@@ -198,10 +223,36 @@ export function fastRequest(command, entry, values) {
   return { cmd: "check", ...base, check };
 }
 
-/** Prints the result of a still, sheet or check as the CLI does; returns the exit code. */
+/** The daemon request of `reel render <entry>`. */
+function renderRequest(base, name, values) {
+  if (values.hw && values.sw) throw new ReelError("usage", "--hw or --sw, not both");
+  if (values.content !== undefined && values.content !== "default" && values.content !== "detail") {
+    throw new ReelError("usage", `--content is default or detail (got ${values.content})`);
+  }
+  const output = resolve(values.output ?? `out/${name}.mp4`);
+  if (!/\.mp4$/i.test(output)) throw new ReelError("output-invalid", `a render writes an .mp4 file (got ${values.output})`);
+  const concurrency = values.concurrency ?? "auto";
+  const video = {
+    output,
+    acceleration: values.hw ? "hardware" : "software",
+    bitrate: bits(values.bitrate ?? "8M", "bitrate"),
+    audioBitrate: bits(values["audio-bitrate"] ?? "192k", "audio-bitrate"),
+    concurrency: concurrency === "auto" ? "auto" : int(concurrency, "concurrency", 1),
+    deterministic: values.deterministic,
+    content: values.content,
+    pages: values.pages ? int(values.pages, "pages", 1) : undefined,
+    segments: values.segments ? int(values.segments, "segments", 1) : undefined,
+    queue: values.queue ? int(values.queue, "queue", 1) : undefined,
+    ...frameRange(values.frames),
+  };
+  return { cmd: "render", ...base, video };
+}
+
+/** Prints the result of a still, sheet, check or render as the CLI does; returns the exit code. */
 export function printResult(command, result, values, cwd) {
   for (const w of result.warnings ?? []) process.stderr.write(`reel: warning: ${w}\n`);
   if (command === "check") return printCheck(result, values, cwd);
+  if (command === "render") return printRender(result, values, cwd);
   if (values.json) {
     process.stdout.write(JSON.stringify({ ok: true, ...result, output: rel(result.output, cwd) }) + "\n");
     return 0;
@@ -212,6 +263,19 @@ export function printResult(command, result, values, cwd) {
       : `frame ${result.frame}`;
   process.stdout.write(
     `${rel(result.output, cwd)}: ${what} in ${result.timings.total} ms${result.daemon ? " (daemon)" : ""} ${JSON.stringify(result.timings)}\n`,
+  );
+  return 0;
+}
+
+function printRender(result, values, cwd) {
+  const fps = (result.report.frames / result.timings.total) * 1000;
+  if (values.json) {
+    process.stdout.write(JSON.stringify({ ok: true, ...result, output: rel(result.output, cwd), fps }) + "\n");
+    return 0;
+  }
+  process.stdout.write(
+    `${rel(result.output, cwd)}: ${result.report.frames} frames in ${(result.timings.total / 1000).toFixed(2)} s ` +
+      `(${fps.toFixed(1)} fps, ${result.report.concurrency} at once${result.daemon ? ", daemon" : ""}) ${JSON.stringify(result.timings)}\n`,
   );
   return 0;
 }

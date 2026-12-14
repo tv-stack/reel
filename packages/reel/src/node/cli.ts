@@ -1,13 +1,12 @@
 // The `reel` command. Only Node's own modules and the daemon client load up front: a still served
 // by a warm daemon never loads the browser driver or the bundler. Every command takes --json:
 // the result, or `{ ok: false, error: { code, message, hint, file, line } }`, on stdout.
-import { existsSync, watch as watchFiles } from "node:fs";
+import { watch as watchFiles } from "node:fs";
 import { dirname, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import {
   fastOptions,
   fastRequest,
-  frameRange,
   printResult,
   publicDirOf,
   replyError,
@@ -19,18 +18,17 @@ import {
 } from "./client.js";
 import type { DaemonRequest } from "./daemon.ts";
 import { ReelError, printError, rel } from "./errors.js";
-import type { RenderResult, VideoOptions } from "./render.ts";
 
 const usage = `reel: video as code, drawn on the GPU, encoded with WebCodecs.
 
-  reel render <entry.ts> [-o out.mp4] [--hw | --sw] [--bitrate 8M] [--concurrency auto] [--deterministic] [--frames 0:90]
+  reel render <entry.ts> [-o out.mp4] [--hw | --sw] [--bitrate 8M] [--concurrency auto] [--deterministic] [--content detail] [--frames 0:90]
   reel still  <entry.ts> [--frame N] [-o out.png] [--watch]
   reel sheet  <entry.ts> [--count 12 | --every N | --frames 0,30,90 | --frames a:b] [--columns 4] [--guides] [-o sheet.jpg] [--watch]
   reel check  <entry.ts> [--sheet [-o sheet.jpg]] [--step N] [--frames a:b] [--title-safe 90] [--min-font-size 24] [--min-contrast 4.5] [--strict] [--watch]
   reel preview [entry.ts | dir ...] [--port 3700] [--no-check] [--open]
   reel init   [dir] [--template title|film|showcase|trailer|stats] [--list] [--force]
   reel add-skills [dir] [--to .claude/skills,.agents/skills]
-  reel daemon            Runs the daemon in the foreground (a still, sheet or check starts one in the background)
+  reel daemon            Runs the daemon in the foreground (a still, sheet, check or render starts one in the background)
   reel stop              Stops this folder's daemon
 
 Options:
@@ -44,6 +42,9 @@ Options:
                   (default auto: from the cores, the memory and the length)
   --deterministic The same bytes on every run and for any --concurrency (software only): each run
                   in its own page, a new encoder every key frame; slower on short videos
+  --content       What the encoder is tuned for: default, or detail (graphics and text: files a
+                  third the size or sharper at the same size; --bitrate mostly ignored on simple
+                  scenes; titles ~10% and blurs 30-40% slower). Overrides the composition's content
   --pages         Pages, in place of --concurrency (advanced; with --segments, encoders per page)
   --segments      Encoders per page, with --pages (more than 1 is not deterministic)
   --frames        render, check: a:b is frames a to b-1; sheet: also a list, 0,30,90
@@ -69,7 +70,8 @@ Options:
   --to            add-skills: comma-separated skill folders (default .claude/skills,.agents/skills)
   --public        Folder served at / for images, fonts and audio (default <entry dir>/public, else ./public)
   --chrome        A Chrome or Chromium binary (default REEL_CHROME, else Playwright's Chromium)
-  --no-daemon     Renders in this process (still, sheet and check otherwise go to the folder's daemon)
+  --no-daemon     Renders in this process (still, sheet, check and render otherwise go to the
+                  folder's daemon, started if none runs)
   --idle          Seconds a daemon waits for work before it exits (default 600)
   --json          Prints the result, or the error ({ code, message, hint, file, line }), as JSON on stdout
 
@@ -81,15 +83,7 @@ const options = {
   ...fastOptions.still,
   ...fastOptions.sheet,
   ...fastOptions.check,
-  hw: { type: "boolean" },
-  sw: { type: "boolean" },
-  bitrate: { type: "string", default: "8M" },
-  "audio-bitrate": { type: "string", default: "192k" },
-  concurrency: { type: "string", default: "auto" },
-  deterministic: { type: "boolean" },
-  pages: { type: "string" },
-  segments: { type: "string" },
-  queue: { type: "string" },
+  ...fastOptions.render,
   template: { type: "string" },
   port: { type: "string", default: "3700" },
   "no-check": { type: "boolean" },
@@ -99,20 +93,6 @@ const options = {
   to: { type: "string" },
   help: { type: "boolean", short: "h" },
 } as const;
-
-function bits(v: string): number {
-  const m = /^(\d+(?:\.\d+)?)([kKmM]?)$/.exec(v);
-  if (!m) throw new ReelError("usage", `bad bitrate ${v} (a number with k or M, e.g. 8M)`);
-  const n = Number(m[1]);
-  const unit = m[2]!.toLowerCase();
-  return Math.round(unit === "m" ? n * 1e6 : unit === "k" ? n * 1e3 : n);
-}
-
-function count(v: string, name: string): number {
-  const n = Number(v);
-  if (!Number.isInteger(n) || n < 1) throw new ReelError("usage", `--${name} must be a whole number >= 1 (got ${v})`);
-  return n;
-}
 
 export async function main(argv: string[]): Promise<number> {
   const json = argv.includes("--json");
@@ -135,15 +115,6 @@ async function run(argv: string[]): Promise<number> {
   // The options above, typed (the fast commands' come from client.js, which has no types of its own).
   const values = parsed.values as FastValues & {
     idle: string;
-    hw?: boolean;
-    sw?: boolean;
-    bitrate: string;
-    "audio-bitrate": string;
-    concurrency: string;
-    deterministic?: boolean;
-    pages?: string;
-    segments?: string;
-    queue?: string;
     template?: string;
     port: string;
     "no-check"?: boolean;
@@ -232,55 +203,11 @@ async function run(argv: string[]): Promise<number> {
     case "still":
     case "sheet":
     case "check":
-      return fast(command, entry, values, { socket, cwd, cacheDir, chrome, daemonArgs });
     case "render":
-      break;
+      return fast(command, entry, values, { socket, cwd, cacheDir, chrome, daemonArgs });
     default:
       throw new ReelError("usage", `unknown command ${JSON.stringify(command)}`);
   }
-
-  if (!entry) throw new ReelError("usage", "which composition? (reel render <entry.ts>)");
-  const entryAbs = resolve(entry);
-  if (!existsSync(entryAbs)) throw new ReelError("entry-not-found", `${entry} not found`, { file: entryAbs });
-  const name = entryAbs.replace(/^.*[\\/]/, "").replace(/\.[^.]+$/, "");
-  const publicDir = publicDirOf(entryAbs, values.public);
-  if (values.hw && values.sw) throw new ReelError("usage", "--hw or --sw, not both");
-  const output = resolve(values.output ?? `out/${name}.mp4`);
-  if (!/\.mp4$/i.test(output)) throw new ReelError("output-invalid", `a render writes an .mp4 file (got ${values.output})`);
-  const { from, to } = frameRange(values.frames);
-  const video: VideoOptions = {
-    output,
-    acceleration: values.hw ? "hardware" : "software",
-    bitrate: bits(values.bitrate),
-    audioBitrate: bits(values["audio-bitrate"]),
-    concurrency: values.concurrency === "auto" ? "auto" : count(values.concurrency, "concurrency"),
-    deterministic: values.deterministic,
-    pages: values.pages ? count(values.pages, "pages") : undefined,
-    segments: values.segments ? count(values.segments, "segments") : undefined,
-    from,
-    to,
-    queue: values.queue ? count(values.queue, "queue") : undefined,
-  };
-  const t0 = performance.now();
-  const req: DaemonRequest = { cmd: "render", entry: entryAbs, publicDir, video };
-  // A render goes to a running daemon, but never starts one.
-  const reply = values["no-daemon"] ? null : await request(socket, req);
-  let result: RenderResult & { daemon?: boolean };
-  if (reply) {
-    if (!reply.ok) throw replyError(reply);
-    result = { ...(reply.result as RenderResult), daemon: true };
-  } else {
-    result = { ...(await inProcess(req, cacheDir, chrome)), daemon: false } as RenderResult & { daemon: boolean };
-  }
-  result.timings.total = Math.round(performance.now() - t0);
-  for (const w of result.warnings) process.stderr.write(`reel: warning: ${w}\n`);
-  const fps = (result.report.frames / result.timings.total) * 1000;
-  print(
-    { ...result, output: rel(result.output, cwd), fps },
-    `${rel(result.output, cwd)}: ${result.report.frames} frames in ${(result.timings.total / 1000).toFixed(2)} s ` +
-      `(${fps.toFixed(1)} fps, ${result.report.concurrency} at once${result.daemon ? ", daemon" : ""}) ${JSON.stringify(result.timings)}`,
-  );
-  return 0;
 }
 
 interface Context {
@@ -291,7 +218,10 @@ interface Context {
   daemonArgs: string[];
 }
 
-/** A still, sheet or check: to the folder's daemon (started if needed), or in this process. */
+/**
+ * A still, sheet, check or render: to the folder's daemon (started if needed: the next command
+ * then finds the browser, the page and the bundle ready), or in this process with --no-daemon.
+ */
 async function fast(command: FastCommand, entry: string | undefined, values: FastValues, c: Context): Promise<number> {
   const once = async (): Promise<number> => {
     const t0 = performance.now();
@@ -311,7 +241,8 @@ async function fast(command: FastCommand, entry: string | undefined, values: Fas
     result.timings.total = Math.round(performance.now() - t0);
     return printResult(command, result, values, c.cwd);
   };
-  if (!values.watch) return once();
+  // --watch is for looking at frames while writing; a render runs once.
+  if (!values.watch || command === "render") return once();
   return watchLoop(entry, values, once);
 }
 

@@ -156,7 +156,8 @@ holds its state (the frame, the last reload and its time, the problems) for test
 
 ```
 reel render <entry> [-o out.mp4] [--hw | --sw] [--bitrate 8M] [--audio-bitrate 192k]
-                    [--concurrency auto | N] [--deterministic] [--frames a:b] [--json]
+                    [--concurrency auto | N] [--deterministic] [--content detail] [--frames a:b]
+                    [--no-daemon] [--json]
 reel still  <entry> [--frame N] [-o out.png|.jpg|.webp] [--watch] [--no-daemon] [--json]
 reel sheet  <entry> [--count 12 | --every N | --frames 0,30,90 | --frames a:b] [--columns 4]
                     [--tile-width 480] [--guides] [-o sheet.jpg|.png|.webp] [--watch] [--json]
@@ -177,6 +178,7 @@ reel stop           # stops this folder's daemon
 | `--audio-bitrate` | Audio bits per second | `192k` |
 | `--concurrency` | Runs of frames encoded at once (one encoder each), joined into one file without encoding again | `auto` (see [Rendering](#rendering-parallel-software-or-hardware)) |
 | `--deterministic` | The same bytes on every run, whatever `--concurrency` (software only): each run in a fresh page | off |
+| `--content` | What the encoder is tuned for: `default`, or `detail` for graphics and text (much smaller files, or sharper at the same size; see [Content](#content-default-or-detail)). Overrides the composition's `content` | the composition's, else `default` |
 | `--pages`, `--segments` | Advanced, in place of `--concurrency`: pages, and encoders per page | |
 | `--frames` | render, check: `a:b` renders frames `a` to `b - 1`; sheet: also a list, `0,30,90` | all |
 | `--frame` | The frame of a still | `0` |
@@ -199,19 +201,24 @@ reel stop           # stops this folder's daemon
 | `--open` | preview: opens the studio in the default browser | off |
 | `--public` | Folder served at `/` (images, fonts, audio) | `<entry dir>/public`, else `./public` |
 | `--chrome` | Chrome or Chromium binary | `REEL_CHROME`, else Playwright's |
-| `--no-daemon` | still, sheet, check: render in this process | off |
+| `--no-daemon` | still, sheet, check, render: run in this process (no daemon is used or started) | off |
 | `--idle` | Seconds an idle daemon waits before it exits | `600` |
 | `--json` | Print the result (and the time of each step), or the error, as JSON | off |
 
 Exit codes: `0` done; `1` failed, or `reel check` found an error (`--strict`: or a warning); `2`
 bad usage.
 
-**The daemon.** `reel still`, `reel sheet` and `reel check` go to a daemon for the current
-folder (a Unix socket), and start one in the background the first time. The daemon keeps the
-browser, the page, the GL context, the decoded images and the bundle, so a warm still only
-poses, draws and encodes one frame. It rebuilds the bundle when a file of the composition
-changes. `reel render` uses a running daemon too, but never starts one. Its log is
-`.reel/daemon.log`.
+**The daemon.** `reel still`, `reel sheet`, `reel check` and `reel render` go to a daemon for
+the current folder (a Unix socket), and start one in the background the first time. The daemon
+keeps the browser, the page, the GL context, the decoded images and the bundle, so a warm still
+only poses, draws and encodes one frame, and a warm render skips the browser's start: on an M2
+a 10 s render takes about 0.6 s through the daemon against 0.85 s in a new process. The first
+command in a folder pays for starting the daemon (a render then takes some 30 to 80 ms more than
+with `--no-daemon`); later ones do not. A command that a running daemon answers loads no
+TypeScript and no bundler, only the plain JavaScript client. It rebuilds the bundle when a file
+of the composition changes, and exits after `--idle` seconds without work (`reel stop` stops it
+now). Its log is `.reel/daemon.log`. With `--no-daemon` the command runs in its own process,
+which starts Chrome before it loads the rest of the CLI.
 
 **Bundles.** The entry is bundled with rolldown into `.reel/cache/` (kept until a file changes),
 with a source map: errors and check problems name the source `file:line`. A `.tsx`/`.jsx` file
@@ -230,7 +237,9 @@ frame of a joined file with the browser's own decoder.
 
 **Fast (the default).** The runs share one browser page: their encoders take turns on its
 canvas. `--concurrency N` sets the number of runs; `auto` picks three quarters of the logical
-cores, at most 8, and at most one run per 2 s of video (a 10 s video gets 5 on 8 cores). Hardware: 1 (the GPU's media engine is shared: more
+cores, at most 8, and at most one run per 2 s of video (a 10 s video gets 5 on 8 cores); from
+20 s of video on, at most 4 (on 8 cores 4 encoders are as fast as 6 there, or faster, and each
+encoder holds some 20 to 30 MB). Hardware: 1 (the GPU's media engine is shared: more
 encoders queue on it at the same speed). This is the fastest way: one page to start, and on a
 10 s 1080p video 0.8 to 1.2 s from command to MP4 on an M2 (`bench/RESULTS.md`). But encoders
 that share a renderer process do not give the same bytes twice: two renders of the same frames
@@ -267,6 +276,32 @@ Use the software encoder (the default) for speed, and with `--deterministic` for
 must be the same every time (tests, caches). Use `--hw` when quality per byte matters more than time (a file to upload
 at a low bitrate), when the CPU is needed for something else, or on a machine with few cores.
 
+### Content: default or detail
+
+`content: "detail"` on the composition, or `--content detail` on the command line, tunes the
+software encoder for graphics and text (Chrome's screen-content mode of OpenH264) instead of
+camera-like motion. Measured on an M2 against a reference at 60 Mbit/s (`bench/RESULTS.md`):
+
+| 10 s scene | `default` (8M) | `detail` (8M) | `default` at `detail`'s size |
+| --- | --- | --- | --- |
+| title (text, flat colors) | 3.5 MB, 55.8 dB PSNR | 1.2 MB, 49.2 dB | 1.2 MB, 45.2 dB |
+| posters (images moving) | 9.8 MB, 51.1 dB | 3.4 MB, 46.1 dB | 3.3 MB, 45.7 dB |
+| blur (full-screen blurred photos) | 7.9 MB, 36.9 dB | 5.3 MB, 40.5 dB | 6.1 MB, 34.4 dB |
+
+- **Smaller files, or better ones at the same size.** On titles and moving images the file is
+  about a third of the size; at the same size, `detail` is sharper, by 4 to 7 dB on text and
+  blurs.
+- **`--bitrate` is mostly ignored on simple scenes.** The encoder holds a quality there, not
+  the bitrate: a higher `--bitrate` does not make a title larger. On busy scenes (blurs,
+  photos) it still follows `--bitrate`.
+- **Slower on busy scenes.** Moving images encode at the same speed, titles about 10% slower,
+  full-screen blurs and photos 30 to 40% slower.
+- **Deterministic as the default is.** `--deterministic` gives the same bytes with `detail`
+  too (a browser test checks it).
+
+Use `detail` for motion graphics, titles, charts and slides, where file size matters (uploads,
+pages); keep `default` for videos made mostly of footage and photos.
+
 **Environment.** `REEL_CHROME` (browser binary), `REEL_DEBUG=1` (print the page's console).
 
 ## Core API (`@js-stack/reel`)
@@ -286,9 +321,10 @@ Checks a composition and returns it.
 | `background?` | `#rrggbb`, `#rrggbbaa` or `0xRRGGBBAA`. Default black |
 | `audio?` | `AudioTrack[]`, mixed into the video's soundtrack |
 | `textOverflow?` | `"warn"` (default) or `"error"`: what a text that does not fit does to a render |
+| `content?` | `"default"` or `"detail"`: what the H.264 encoder is tuned for (see [Content](#content-default-or-detail)); `--content` overrides it |
 | `setup(stage)` | Runs once (may be async): builds nodes, loads images and fonts, and returns a `Draw`, `(frame) => void`, that poses the scene for any frame. May return nothing when sequences pose everything |
 
-Types: `Composition<Ctx>`, `CompositionConfig` (every field but `setup`), `Draw`.
+Types: `Composition<Ctx>`, `CompositionConfig` (every field but `setup`), `Draw`, `VideoContent`.
 
 ### `interpolate(input, inputRange, outputRange, options?)`
 
@@ -745,7 +781,8 @@ await preview.draw(42);                                                        /
 
 - `renderToBlob(composition, options?)` resolves an MP4 `Blob` (with the audio tracks). Options
   (`BrowserRenderOptions`): `acceleration` (`"software"`, `"hardware"` or `"auto"`, default
-  `"auto"`), `bitrate` (8e6), `audioBitrate` (192e3), `from`, `to`, `segments` (1: encoders that
+  `"auto"`), `bitrate` (8e6), `audioBitrate` (192e3), `content` (the composition's, else
+  `"default"`), `from`, `to`, `segments` (1: encoders that
   share a page do not give the same bits twice), `canvas`, `onProgress(share)`.
 - `mount(composition, canvas?)` runs `setup` on a canvas and returns a `MountedStage`: the stage,
   plus `draw(frame)` (poses and draws once every image is on the GPU), `takeWarnings()`,
@@ -766,7 +803,7 @@ the bundle's source map) when the error comes from it. A code never changes mean
 | `usage` | Unknown command or option, a bad value (exit code 2) | `reel help` |
 | `entry-not-found` | The composition file does not exist | Check the path |
 | `bundle-failed` | A syntax error or an import that does not resolve (`file:line` of it) | Fix the file |
-| `composition-invalid` | `defineComposition` refused the config (odd size, fps, length, no setup) | Fix the config |
+| `composition-invalid` | `defineComposition` refused the config (odd size, fps, length, no setup), or a render found a `content` other than `"default"` or `"detail"` | Fix the config |
 | `setup-failed` | `setup` threw (`file:line` of the throw; `details.stack`) | Fix setup |
 | `pose-failed` | The function setup returned threw for a frame (the message says which) | Fix the pose |
 | `asset-failed` | An image, font or audio file did not load | Put it in `public/`, use `"/name"` |

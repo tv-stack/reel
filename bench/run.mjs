@@ -15,6 +15,7 @@ import { availableParallelism, cpus, homedir, platform, release, totalmem } from
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { request, socketPath } from "../packages/reel/src/node/client.js";
 
 const bench = dirname(fileURLToPath(import.meta.url));
 const root = join(bench, "..");
@@ -51,7 +52,9 @@ const ffBin = join(bench, "fframes/bin/bench-fframes");
 /** Every configuration: how to render a scene to `file`, and how to clear its caches. */
 function configs(chrome) {
   // reel's default (software: one page, an encoder per run, 5 runs for 10 s on 8 cores), the
-  // same with --deterministic (fixed runs, each in a fresh page: 2 for 10 s), and hardware.
+  // same with --deterministic (fixed runs, each in a fresh page: 2 for 10 s), and hardware. Each
+  // in a process of its own (--no-daemon: a new browser every time, as the other tools), and the
+  // default once more through a warm daemon (a render after a render, as while working).
   const reel = (accel, deterministic = false) => ({
     tool: "reel",
     mode:
@@ -64,9 +67,24 @@ function configs(chrome) {
     cwd: join(bench, "reel"),
     render: (s, file) => [
       "node",
-      [reelBin, "render", `scenes/${s}.ts`, "-o", file, `--${accel}`, "--chrome", chrome, ...(deterministic ? ["--deterministic"] : [])],
+      [reelBin, "render", `scenes/${s}.ts`, "-o", file, `--${accel}`, "--chrome", chrome, "--no-daemon", ...(deterministic ? ["--deterministic"] : [])],
     ],
   });
+  const reelCwd = join(bench, "reel");
+  const daemonPid = async () => (await request(socketPath(reelCwd, chrome), { cmd: "ping" }).catch(() => null))?.result?.pid;
+  const reelWarm = {
+    tool: "reel",
+    mode: "sw, warm daemon (the render after a render: browser, page and images kept)",
+    encode: "sw-warm",
+    warm: true,
+    cwd: reelCwd,
+    render: (s, file) => ["node", [reelBin, "render", `scenes/${s}.ts`, "-o", file, "--chrome", chrome]],
+    // One render first, not measured: it starts the daemon and sets the scene up in its page.
+    prepare: (s, file) => execFileSync("node", [reelBin, "render", `scenes/${s}.ts`, "-o", file, "--chrome", chrome], { cwd: reelCwd }),
+    // The daemon is not a child of the command: its memory is added to the command's.
+    extraPids: async () => [await daemonPid()].filter(Boolean),
+    done: () => execFileSync("node", [reelBin, "stop", "--chrome", chrome], { cwd: reelCwd }),
+  };
   const remotion = (hw) => ({
     tool: "remotion",
     mode: hw ? "hw (VideoToolbox)" : "sw (x264, CRF 18)",
@@ -89,6 +107,7 @@ function configs(chrome) {
     reel("hw"),
     reel("sw"),
     reel("sw", true),
+    reelWarm,
     remotion(false),
     remotion(true),
     {
@@ -105,8 +124,8 @@ function configs(chrome) {
   ];
 }
 
-/** Runs a command, sampling the RSS of its process tree; resolves wall ms and peak MB. */
-function measure(cmd, args, { cwd, env }) {
+/** Runs a command, sampling the RSS of its process tree (and of `extra` trees); resolves wall ms and peak MB. */
+function measure(cmd, args, { cwd, env, extra = [] }) {
   return new Promise((resolve, reject) => {
     const t0 = performance.now();
     const child = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
@@ -130,7 +149,7 @@ function measure(cmd, args, { cwd, env }) {
         kids.get(ppid).push(pid);
       }
       let sum = 0;
-      const stack = [child.pid];
+      const stack = [child.pid, ...extra];
       while (stack.length) {
         const p = stack.pop();
         sum += rss.get(p) ?? 0;
@@ -203,7 +222,9 @@ async function renders(results, chrome) {
       for (let i = 0; i < runs; i++) {
         const file = join(out, `${c.tool}-${s}-${c.encode}.mp4`);
         const [cmd, args] = c.render(s, file);
-        const r = await measure(cmd, args, { cwd: c.cwd, env: c.env?.(s) });
+        if (i === 0) c.prepare?.(s, file);
+        const extra = (await c.extraPids?.()) ?? [];
+        const r = await measure(cmd, args, { cwd: c.cwd, env: c.env?.(s), extra });
         size = statSync(file).size;
         times.push(r.ms);
         peaks.push(r.peakMB);
@@ -219,9 +240,12 @@ async function renders(results, chrome) {
         fps: Math.round((FRAMES / median(times)) * 1000 * 10) / 10,
         peakMB: median(peaks),
         sizeMB: Math.round(size / 1e5) / 10,
+        ...(c.warm ? { warm: true } : {}),
         date: new Date().toISOString().slice(0, 10),
       };
       save(results);
+      // A daemon keeps every composition it opened: stop it, so each scene's memory is its own.
+      c.done?.();
     }
   }
 }
@@ -288,8 +312,9 @@ function table(results) {
   const rows = Object.values(results.renders);
   const order = ["reel", "remotion", "revideo", "fframes"];
   rows.sort((a, b) => SCENES.indexOf(a.scene) - SCENES.indexOf(b.scene) || order.indexOf(a.tool) - order.indexOf(b.tool));
+  // Against reel's best from a cold start (a new process), as the other tools are measured.
   const best = (tool, scene) =>
-    Math.min(...rows.filter((r) => r.tool === tool && r.scene === scene).map((r) => r.medianMs));
+    Math.min(...rows.filter((r) => r.tool === tool && r.scene === scene && !r.warm).map((r) => r.medianMs));
   const lines = [
     "| Scene | Tool | Encode / backend | Time to MP4 (median of the runs) | fps | Peak memory | File size | reel's best is |",
     "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |",

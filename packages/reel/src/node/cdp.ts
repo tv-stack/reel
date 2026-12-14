@@ -2,85 +2,11 @@
 // drives pages in their own browser contexts. Only what reel needs: evaluate, a binding for the
 // page's chunks, console and errors. It loads in about a millisecond (a full browser driver
 // takes some 200 ms to import), and Chrome starts while the bundle is built.
-import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
 import type { Readable, Writable } from "node:stream";
+import { findChrome, removeProfile, spawnChrome, type SpawnedChrome } from "./chrome.js";
 import { ReelError } from "./errors.js";
 
-/** Flags: the GPU on (ANGLE on Metal on macOS) even when headless, nothing in the background. */
-const chromeArgs = [
-  "--headless",
-  "--no-first-run",
-  "--no-default-browser-check",
-  "--disable-background-networking",
-  "--disable-component-update",
-  "--disable-default-apps",
-  "--disable-extensions",
-  "--disable-sync",
-  "--disable-breakpad",
-  "--disable-features=Translate,MediaRouter,OptimizationHints",
-  "--metrics-recording-only",
-  "--password-store=basic",
-  "--use-mock-keychain",
-  "--mute-audio",
-  "--hide-scrollbars",
-  "--enable-gpu",
-  "--ignore-gpu-blocklist",
-  "--enable-gpu-rasterization",
-  "--disable-background-timer-throttling",
-  "--disable-renderer-backgrounding",
-  "--disable-backgrounding-occluded-windows",
-  // Metal on macOS. Elsewhere a machine without a GPU (CI) falls back to SwiftShader, which
-  // Chrome only allows for WebGL when asked.
-  ...(process.platform === "darwin" ? ["--use-angle=metal"] : ["--enable-unsafe-swiftshader"]),
-];
-
-/** The Chrome to use: `explicit`, else REEL_CHROME, else Playwright's headless shell or Chromium if installed. */
-export function findChrome(explicit?: string): string {
-  const given = explicit ?? process.env.REEL_CHROME;
-  if (given) {
-    if (!existsSync(given)) throw new ReelError("chrome-not-found", `no browser at ${given}`);
-    return given;
-  }
-  const cache =
-    process.env.PLAYWRIGHT_BROWSERS_PATH ??
-    (process.platform === "darwin"
-      ? join(homedir(), "Library/Caches/ms-playwright")
-      : process.platform === "win32"
-        ? join(homedir(), "AppData/Local/ms-playwright")
-        : join(homedir(), ".cache/ms-playwright"));
-  const dirs = existsSync(cache) ? readdirSync(cache) : [];
-  const newest = (prefix: string) =>
-    dirs
-      .filter((d) => d.startsWith(prefix))
-      .toSorted((a, b) => Number(b.split("-").pop()) - Number(a.split("-").pop()));
-  for (const d of newest("chromium_headless_shell-")) {
-    for (const sub of readdirSync(join(cache, d))) {
-      const bin = join(cache, d, sub, process.platform === "win32" ? "chrome-headless-shell.exe" : "chrome-headless-shell");
-      if (existsSync(bin)) return bin;
-    }
-  }
-  for (const d of newest("chromium-")) {
-    for (const rel of [
-      "chrome-mac-arm64/Chromium.app/Contents/MacOS/Chromium",
-      "chrome-mac/Chromium.app/Contents/MacOS/Chromium",
-      "chrome-linux64/chrome",
-      "chrome-linux/chrome",
-      "chrome-win64/chrome.exe",
-      "chrome-win/chrome.exe",
-    ]) {
-      const bin = join(cache, d, rel);
-      if (existsSync(bin)) return bin;
-    }
-  }
-  throw new ReelError(
-    "chrome-not-found",
-    "no Chrome found. Install one with `npx playwright install chromium-headless-shell`, " +
-      "or pass --chrome <binary> (or set REEL_CHROME).",
-  );
-}
+export { findChrome };
 
 type Handler = (params: Record<string, unknown>) => void;
 
@@ -105,11 +31,9 @@ export interface CdpBrowser {
   close(): Promise<void>;
 }
 
-export async function launchChrome(executablePath: string): Promise<CdpBrowser> {
-  const profile = mkdtempSync(join(tmpdir(), "reel-chrome-"));
-  const child: ChildProcess = spawn(executablePath, [...chromeArgs, `--user-data-dir=${profile}`, "--remote-debugging-pipe", "about:blank"], {
-    stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"],
-  });
+/** Starts Chrome (or attaches to one `spawnChrome` started) and resolves once it answers. */
+export async function launchChrome(chrome: string | SpawnedChrome): Promise<CdpBrowser> {
+  const { child, profile, executablePath } = typeof chrome === "string" ? spawnChrome(chrome) : chrome;
   let stderr = "";
   child.stderr!.on("data", (d) => {
     if (stderr.length < 4000) stderr += d;
@@ -155,6 +79,10 @@ export async function launchChrome(executablePath: string): Promise<CdpBrowser> 
     fail(new ReelError("browser-failed", `the browser exited (${code})${stderr ? `:\n${stderr.trim()}` : ""}`)),
   );
   child.on("error", (e) => fail(new ReelError("browser-failed", `could not start ${executablePath}: ${e.message}`)));
+  // A process started early may already be gone by the time this attaches.
+  if (child.exitCode !== null || child.signalCode !== null) {
+    fail(new ReelError("browser-failed", `the browser exited (${child.exitCode ?? child.signalCode})${stderr ? `:\n${stderr.trim()}` : ""}`));
+  }
 
   function send<T = Record<string, unknown>>(method: string, params: object = {}, sessionId?: string): Promise<T> {
     if (closed) return Promise.reject(closed);
@@ -269,9 +197,7 @@ export async function launchChrome(executablePath: string): Promise<CdpBrowser> 
       }
       // Chrome's helper processes can still be writing to the profile for a moment after the
       // browser exits: retry, and never fail a command over a temporary folder.
-      try {
-        rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-      } catch {}
+      removeProfile(profile);
     },
   };
 }

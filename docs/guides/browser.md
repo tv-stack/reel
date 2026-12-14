@@ -13,7 +13,8 @@ await preview.draw(42);                                                        /
 
 - `renderToBlob(composition, options?)` resolves an MP4 `Blob` with the audio tracks. Options:
   `acceleration` (`"software"`, `"hardware"` or `"auto"`, the default), `bitrate` (8e6),
-  `audioBitrate` (192e3), `from`, `to`, `segments` (more than 1 is faster, but its encoders do
+  `audioBitrate` (192e3), `content` (the composition's `content`, else `"default"`; `"detail"`
+  for graphics and text), `from`, `to`, `segments` (more than 1 is faster, but its encoders do
   not give the same bytes twice), `canvas`, `onProgress(share)`.
 - `mount(composition, canvas?)` runs `setup` on a canvas and returns a `MountedStage`: the stage,
   plus `draw(frame)`, `takeWarnings()`, `timings` and `canvas`.

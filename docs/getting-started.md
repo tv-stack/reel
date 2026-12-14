@@ -79,7 +79,8 @@ reel sheet intro.ts --every 15         # another set of frames
 reel preview intro.ts                  # for a person: a player and a timeline that reload on save
 ```
 
-`reel render` uses a running daemon but never starts one; `reel stop` stops it.
+`reel render` goes to the daemon too (about 0.6 s for this video once it runs); `reel stop`
+stops it, and `--no-daemon` renders in a process of its own.
 [Still, sheet and check](guides/loop.md) has the details.
 
 ## Agents

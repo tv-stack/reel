@@ -1,8 +1,12 @@
+import { availableParallelism, totalmem } from "node:os";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { audioGain, normalizeAudioTrack } from "../src/core/audio.ts";
 import { defineComposition } from "../src/core/composition.ts";
 import { sequence, series } from "../src/core/sequence.ts";
 import { fixedRuns, splitFrames } from "../src/shared/segments.ts";
+import { autoConcurrency, LONG_VIDEO_ENCODERS, LONG_VIDEO_SECONDS } from "../src/node/render.ts";
+import { fastRequest } from "../src/node/client.js";
 
 describe("sequence", () => {
   it("covers from to from + durationInFrames - 1 and counts from 0", () => {
@@ -117,5 +121,37 @@ describe("fixedRuns", () => {
     expect(long.length).toBe(8);
     for (const r of long) expect(r.from % 60).toBe(0);
     expect(long[long.length - 1]!.to).toBe(1800);
+  });
+});
+
+describe("autoConcurrency", () => {
+  const cores = availableParallelism();
+  it("keeps three quarters of the cores for a short video in one page", () => {
+    expect(autoConcurrency("software", 300, 30, false)).toBe(Math.max(1, Math.min(Math.round((cores * 3) / 4), 8, 5)));
+  });
+  it("caps the encoders of one page from 20 s on", () => {
+    expect(autoConcurrency("software", 30 * LONG_VIDEO_SECONDS, 30, false)).toBeLessThanOrEqual(LONG_VIDEO_ENCODERS);
+    expect(autoConcurrency("software", 1800, 30, false)).toBe(Math.max(1, Math.min(Math.round((cores * 3) / 4), LONG_VIDEO_ENCODERS)));
+    expect(autoConcurrency("hardware", 1800, 30, false)).toBe(1);
+  });
+  it("leaves deterministic pages as they were", () => {
+    expect(autoConcurrency("software", 1800, 30)).toBe(Math.max(1, Math.min(Math.floor(cores / 2), Math.floor(totalmem() / 1.5e9), 8)));
+  });
+});
+
+describe("render request", () => {
+  const entry = fileURLToPath(new URL("./fixtures/long.ts", import.meta.url));
+  it("reads the render flags in plain JavaScript (the fast path)", () => {
+    const r = fastRequest("render", entry, { bitrate: "4M", content: "detail", concurrency: "3", frames: "0:60", deterministic: true });
+    expect(r.cmd).toBe("render");
+    if (r.cmd !== "render") return;
+    expect(r.video).toMatchObject({ bitrate: 4e6, audioBitrate: 192e3, content: "detail", concurrency: 3, from: 0, to: 60, deterministic: true, acceleration: "software" });
+    expect(r.video.output.endsWith("out/long.mp4")).toBe(true);
+  });
+  it("refuses bad flags with a usage error", () => {
+    expect(() => fastRequest("render", entry, { content: "sharp" })).toThrow(/--content/);
+    expect(() => fastRequest("render", entry, { hw: true, sw: true })).toThrow(/not both/);
+    expect(() => fastRequest("render", entry, { bitrate: "fast" })).toThrow(/--bitrate/);
+    expect(() => fastRequest("render", entry, { output: "a.mov" })).toThrow(/mp4/);
   });
 });

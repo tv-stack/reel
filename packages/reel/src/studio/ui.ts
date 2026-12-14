@@ -298,7 +298,7 @@ async function main(): Promise<void> {
           `<div>${esc(p.message)}</div><div class="where">${esc(p.element?.path ?? "")}${p.file ? ` · ${esc(p.file)}${p.line ? `:${p.line}` : ""}` : ""}</div>` +
           `<div class="note">fix: ${esc(p.suggestion)}</div></div>`,
       );
-      item.onclick = () => jump(p, item);
+      item.addEventListener("click", () => jump(p, item));
       box.append(item);
       if (!c) return;
       const span = Math.max(1, c.durationInFrames - 1);
@@ -306,10 +306,10 @@ async function main(): Promise<void> {
         const mark = $<HTMLDivElement>(`<div class="mark ${p.severity}" title="${esc(`${p.code}: ${p.message}`)}"></div>`);
         mark.style.left = `${(a / span) * 100}%`;
         mark.style.width = `${((b - a) / span) * 100}%`;
-        mark.onpointerdown = (e) => {
+        mark.addEventListener("pointerdown", (e) => {
           e.stopPropagation();
           jump(p, item);
-        };
+        });
         track.append(mark);
       }
     });
@@ -396,13 +396,18 @@ async function main(): Promise<void> {
     const r = track.getBoundingClientRect();
     show(((e.clientX - r.left) / r.width) * (state.config.durationInFrames - 1));
   };
-  track.onpointerdown = (e) => {
+  // Scrubbing follows the pointer from a press on the track until it is let go.
+  let scrubbing = false;
+  track.addEventListener("pointerdown", (e) => {
     pause();
     track.setPointerCapture(e.pointerId);
+    scrubbing = true;
     scrub(e);
-    track.onpointermove = scrub;
-  };
-  track.onpointerup = () => (track.onpointermove = null);
+  });
+  track.addEventListener("pointermove", (e) => {
+    if (scrubbing) scrub(e);
+  });
+  track.addEventListener("pointerup", () => (scrubbing = false));
 
   // ---- The JSON files the composition imports ----
   async function loadData(): Promise<void> {
@@ -420,19 +425,19 @@ async function main(): Promise<void> {
     dirty = false;
   }
   el("data").addEventListener("input", () => (dirty = true));
-  el<HTMLSelectElement>("datafile").onchange = (e) => void openData((e.target as HTMLSelectElement).value);
-  el("save").onclick = async () => {
+  el<HTMLSelectElement>("datafile").addEventListener("change", (e) => void openData((e.target as HTMLSelectElement).value));
+  el("save").addEventListener("click", async () => {
     const path = el<HTMLSelectElement>("datafile").value;
     const r = await (
       await fetch(`/api/data?id=${current.id}&path=${encodeURIComponent(path)}`, { method: "POST", body: el<HTMLTextAreaElement>("data").value })
     ).json();
     el("datanote").textContent = r.ok ? `Saved ${path}.` : r.error.message;
     if (r.ok) dirty = false;
-  };
+  });
 
   // ---- Changes from the server ----
   const events = new EventSource("/events");
-  events.onmessage = (e) => {
+  events.addEventListener("message", (e) => {
     const m = JSON.parse(e.data as string) as
       | { type: "reload"; id: string; version: number; changedAt: number; url: string }
       | { type: "error"; id: string; error: ErrorJson }
@@ -452,7 +457,7 @@ async function main(): Promise<void> {
       state.problems = m.report;
       drawMarks();
     }
-  };
+  });
 
   function open(c: Info): void {
     current = c;
@@ -470,7 +475,7 @@ async function main(): Promise<void> {
     load(c.version, 0);
     void loadData();
   }
-  pick.onchange = () => open(list.find((c) => c.id === pick.value)!);
+  pick.addEventListener("change", () => open(list.find((c) => c.id === pick.value)!));
   open(current);
 }
 

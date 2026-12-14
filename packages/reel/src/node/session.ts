@@ -51,6 +51,9 @@ export interface Project {
   refresh(): Promise<boolean>;
   /** `n` ready pages (made as needed, in parallel); kept in the pool. */
   tabs(n: number): Promise<ReelTab[]>;
+  /** Starts making pages up to `n` and returns them each as its own promise, so that work can
+   * start on the first ready page while the others still load. */
+  startTabs(n: number): Promise<ReelTab>[];
   close(): Promise<void>;
 }
 
@@ -169,7 +172,7 @@ async function openProject(
       await dropPages();
       return true;
     },
-    async tabs(n) {
+    startTabs(n) {
       while (pool.length < n) {
         const p = newTab();
         // A page that failed to start leaves the pool, so the next call tries again.
@@ -178,7 +181,10 @@ async function openProject(
         });
         pool.push(p);
       }
-      return Promise.all(pool.slice(0, n));
+      return pool.slice(0, n);
+    },
+    async tabs(n) {
+      return Promise.all(project.startTabs(n));
     },
     async close() {
       await dropPages();

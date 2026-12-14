@@ -29,6 +29,8 @@ export async function createMuxer(path: string, video: MuxVideo, audio: PageAudi
     format: new Mp4OutputFormat({ fastStart: false }),
     target: new FilePathTarget(path),
   });
+  // No creation time: the same frames make the same file, byte for byte.
+  output.setMetadataTags({ creationTime: null });
   const videoSource = new EncodedVideoPacketSource("avc");
   output.addVideoTrack(videoSource, { frameRate: video.fps });
   const audioSource = audio ? new EncodedAudioPacketSource(audio.codec) : null;

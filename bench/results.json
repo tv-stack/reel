@@ -252,88 +252,88 @@
       "peakMB": 142,
       "sizeMB": 8.1
     },
-    "reel|hw (WebCodecs, VideoToolbox, 3 encoders)|title": {
+    "reel|hw (WebCodecs, VideoToolbox, 1 page)|title": {
       "tool": "reel",
-      "mode": "hw (WebCodecs, VideoToolbox, 3 encoders)",
+      "mode": "hw (WebCodecs, VideoToolbox, 1 page)",
       "scene": "title",
       "runs": [
-        1951,
-        1902,
-        1895
+        1941,
+        1907,
+        1897
       ],
-      "medianMs": 1902,
-      "fps": 157.7,
-      "peakMB": 520,
-      "sizeMB": 2.1
+      "medianMs": 1907,
+      "fps": 157.3,
+      "peakMB": 531,
+      "sizeMB": 2.6
     },
-    "reel|hw (WebCodecs, VideoToolbox, 3 encoders)|posters": {
+    "reel|hw (WebCodecs, VideoToolbox, 1 page)|posters": {
       "tool": "reel",
-      "mode": "hw (WebCodecs, VideoToolbox, 3 encoders)",
+      "mode": "hw (WebCodecs, VideoToolbox, 1 page)",
       "scene": "posters",
       "runs": [
-        1952,
-        1960,
-        1923
+        1940,
+        1941,
+        1943
       ],
-      "medianMs": 1952,
-      "fps": 153.7,
-      "peakMB": 612,
-      "sizeMB": 6.3
+      "medianMs": 1941,
+      "fps": 154.6,
+      "peakMB": 640,
+      "sizeMB": 8
     },
-    "reel|hw (WebCodecs, VideoToolbox, 3 encoders)|blur": {
+    "reel|hw (WebCodecs, VideoToolbox, 1 page)|blur": {
       "tool": "reel",
-      "mode": "hw (WebCodecs, VideoToolbox, 3 encoders)",
+      "mode": "hw (WebCodecs, VideoToolbox, 1 page)",
       "scene": "blur",
       "runs": [
-        1991,
-        1992,
-        2045
+        2120,
+        2143,
+        2120
       ],
-      "medianMs": 1992,
-      "fps": 150.6,
-      "peakMB": 651,
-      "sizeMB": 8.6
+      "medianMs": 2120,
+      "fps": 141.5,
+      "peakMB": 668,
+      "sizeMB": 8.9
     },
-    "reel|sw (WebCodecs, OpenH264, 3 encoders)|title": {
+    "reel|sw (WebCodecs, OpenH264, 2 pages)|title": {
       "tool": "reel",
-      "mode": "sw (WebCodecs, OpenH264, 3 encoders)",
+      "mode": "sw (WebCodecs, OpenH264, 2 pages)",
       "scene": "title",
       "runs": [
-        839,
-        833,
-        834
+        946,
+        1652,
+        1004
       ],
-      "medianMs": 834,
-      "fps": 359.8,
-      "peakMB": 611,
+      "medianMs": 1004,
+      "fps": 298.8,
+      "peakMB": 698,
       "sizeMB": 3.5
     },
-    "reel|sw (WebCodecs, OpenH264, 3 encoders)|posters": {
+    "reel|sw (WebCodecs, OpenH264, 2 pages)|posters": {
       "tool": "reel",
-      "mode": "sw (WebCodecs, OpenH264, 3 encoders)",
+      "mode": "sw (WebCodecs, OpenH264, 2 pages)",
       "scene": "posters",
       "runs": [
-        1114,
-        1098,
-        1102
+        1253,
+        1345,
+        1245
       ],
-      "medianMs": 1102,
-      "fps": 272.3,
-      "peakMB": 720,
+      "medianMs": 1253,
+      "fps": 239.5,
+      "peakMB": 828,
       "sizeMB": 9.8
     },
-    "reel|sw (WebCodecs, OpenH264, 3 encoders)|blur": {
+    "reel|sw (WebCodecs, OpenH264, 2 pages)|blur": {
       "tool": "reel",
-      "mode": "sw (WebCodecs, OpenH264, 3 encoders)",
+      "mode": "sw (WebCodecs, OpenH264, 2 pages)",
       "scene": "blur",
       "runs": [
-        1166,
-        1147,
-        1137
+        1409,
+        1493,
+        1471
       ],
-      "medianMs": 1147,
-      "fps": 261.6,
-      "peakMB": 737,
+      "medianMs": 1471,
+      "fps": 203.9,
+      "peakMB": 851,
       "sizeMB": 7.9
     }
   },
@@ -341,19 +341,19 @@
     "reel|title": {
       "tool": "reel",
       "scene": "title",
-      "coldMs": 529,
-      "warmMs": 79
+      "coldMs": 446,
+      "warmMs": 80
     },
     "reel|posters": {
       "tool": "reel",
       "scene": "posters",
-      "coldMs": 451,
-      "warmMs": 87
+      "coldMs": 464,
+      "warmMs": 91
     },
     "reel|blur": {
       "tool": "reel",
       "scene": "blur",
-      "coldMs": 492,
+      "coldMs": 652,
       "warmMs": 91
     },
     "fframes|title": {

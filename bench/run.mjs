@@ -52,7 +52,8 @@ const ffBin = join(bench, "fframes/bin/bench-fframes");
 function configs(chrome) {
   const reel = (accel) => ({
     tool: "reel",
-    mode: `${accel} (WebCodecs, ${accel === "hw" ? "VideoToolbox" : "OpenH264"}, 3 encoders)`,
+    // The default concurrency: on 8 cores a 10 s video gets 2 pages in software, 1 in hardware.
+    mode: `${accel} (WebCodecs, ${accel === "hw" ? "VideoToolbox, 1 page" : "OpenH264, 2 pages"})`,
     encode: accel,
     cwd: join(bench, "reel"),
     render: (s, file) => ["node", [reelBin, "render", `scenes/${s}.ts`, "-o", file, `--${accel}`, "--chrome", chrome]],

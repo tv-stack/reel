@@ -589,7 +589,25 @@ async function fetchOk(src: string): Promise<Blob> {
   return res.blob();
 }
 
+/**
+ * A blur made once for every page of the CLI's server: the first page to ask makes it and sends it
+ * back, the others (and the studio's reloads) get its bytes. The blur gives the same bytes in
+ * every page, so which page made it does not matter. Off outside the CLI's pages, which have no
+ * such server.
+ */
 async function blurImage(src: string, radius: number): Promise<string> {
+  const shared = (globalThis as { __reelBlurCache?: boolean }).__reelBlurCache === true && src.startsWith("/");
+  const key = `/__reel/blur?src=${encodeURIComponent(src)}&r=${radius}`;
+  if (shared) {
+    const res = await fetch(key).catch(() => null);
+    if (res?.ok) return URL.createObjectURL(await res.blob());
+  }
+  const blob = await makeBlur(src, radius);
+  if (shared) await fetch(key, { method: "PUT", body: blob }).catch(() => null);
+  return URL.createObjectURL(blob);
+}
+
+async function makeBlur(src: string, radius: number): Promise<Blob> {
   const bitmap = await createImageBitmap(await fetchOk(src), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
   // A blur of radius r keeps no detail finer than about r / 3 pixels, so the image is blurred at
   // a lower size (up to 4x smaller, radius scaled with it) and drawn scaled up: the GPU's
@@ -609,7 +627,7 @@ async function blurImage(src: string, radius: number): Promise<string> {
   const canvas = new OffscreenCanvas(small.width, small.height);
   canvas.getContext("2d")!.putImageData(new ImageData(small.data, small.width, small.height), 0, 0);
   // JPEG: fast to write and to read back, and a blurred picture has nothing JPEG would harm.
-  return URL.createObjectURL(await canvas.convertToBlob({ type: "image/jpeg", quality: 0.92 }));
+  return canvas.convertToBlob({ type: "image/jpeg", quality: 0.92 });
 }
 
 /** RGBA pixels made `factor` times smaller, each pixel the mean of a `factor` x `factor` block. */

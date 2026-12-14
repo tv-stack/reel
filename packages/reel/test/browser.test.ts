@@ -119,6 +119,8 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     const again = join(dir, "long3b.mp4");
     await reel("render", "long.ts", "-o", again, "--concurrency", "3", "--no-daemon");
     expect((await packets(again)).map((p) => p.hash)).toEqual(list.map((p) => p.hash));
+    const sha = (f: string) => createHash("sha1").update(readFileSync(f)).digest("hex");
+    expect(sha(again)).toBe(sha(out));
     // One run at a time: the same frames and times.
     const one = join(dir, "long1.mp4");
     const single = await json("render", "long.ts", "-o", one, "--concurrency", "1", "--no-daemon");

@@ -9,7 +9,7 @@ import type { PageAudioReport, PageVideoReport, WireChunk } from "../browser/run
 import { avcCodec } from "../shared/codec.ts";
 import { splitFrames, type Segment } from "../shared/segments.ts";
 import { createMuxer, loadMuxer, type Muxer } from "./mux.ts";
-import { stopwatch, type Project, type Timings } from "./session.ts";
+import { stopwatch, type Project, type ReelTab, type Timings } from "./session.ts";
 import { ReelError } from "./errors.js";
 import { sheetFrames } from "../shared/frames.ts";
 
@@ -63,15 +63,15 @@ export interface RenderResult {
 /**
  * How many runs to encode at once when none is asked for. Software: half the logical cores (the
  * encoders, not the drawing, are the limit; on 8 cores 4 is as fast as more), at most 8 and one
- * per 1.5 GB of memory (a page holds the composition's images). Hardware: 2 (the media engine of
- * the GPU is shared; more only queue on it). Never more than one run per 2 seconds of video (a
- * run starts on a key frame), nor more than one per 5 s for a short video, where starting a
- * page costs more than it saves.
+ * per 1.5 GB of memory (a page holds the composition's images). Hardware: 1 (the GPU's media
+ * engine is shared: more encoders only queue on it, at the same frames per second). Never more
+ * than one run per 2 seconds of video (a run starts on a key frame), nor more than one per 5 s
+ * for a short video, where starting a page costs more than it saves.
  */
 export function autoConcurrency(acceleration: Acceleration, frames: number, fps: number): number {
   const cpu = Math.max(1, Math.floor(availableParallelism() / 2));
   const memory = Math.max(1, Math.floor(totalmem() / 1.5e9));
-  const machine = acceleration === "hardware" ? 2 : Math.min(cpu, memory, 8);
+  const machine = acceleration === "hardware" ? 1 : Math.min(cpu, memory, 8);
   const seconds = frames / fps;
   return Math.max(1, Math.min(machine, Math.ceil(seconds / 5), Math.ceil(seconds / 2)));
 }
@@ -79,8 +79,15 @@ export function autoConcurrency(acceleration: Acceleration, frames: number, fps:
 export async function renderVideo(project: Project, o: VideoOptions, timings: Timings = {}): Promise<RenderResult> {
   const lap = stopwatch(timings);
   void loadMuxer();
-  // The first page's config cuts the frames; the others start once their number is known.
-  const config = (await project.tabs(1))[0]!.config;
+  // The first page's config cuts the frames. Pages asked for by number start loading with it, and
+  // in software auto a second one does too (every video longer than 5 s uses at least two).
+  const early =
+    typeof o.concurrency === "number" && o.pages === undefined
+      ? o.concurrency
+      : o.acceleration !== "hardware" && o.pages === undefined && autoConcurrency(o.acceleration, Infinity, 1) > 1
+        ? 2
+        : 1;
+  const config = await project.startTabs(Math.max(1, early))[0]!.then((t) => t.config);
   const from = Math.max(0, o.from ?? 0);
   const to = Math.min(o.to ?? config.durationInFrames, config.durationInFrames);
   if (!(to > from)) throw new ReelError("usage", `no frames to render (${from} to ${to}; the video has ${config.durationInFrames})`);
@@ -97,8 +104,9 @@ export async function renderVideo(project: Project, o: VideoOptions, timings: Ti
   const pages = Math.max(1, Math.min(Math.ceil(segments.length / perPageWanted), segments.length));
   const perPage: Segment[][] = Array.from({ length: pages }, () => []);
   segments.forEach((s, i) => perPage[Math.floor((i * pages) / segments.length)]!.push(s));
-  const tabs = await project.tabs(pages);
-  lap("pages ready");
+  // Each page starts on its runs as soon as it is ready; the runs are muxed in order whatever
+  // order they finish in.
+  const tabs = project.startTabs(pages);
 
   mkdirSync(dirname(resolve(o.output)), { recursive: true });
   const audioChunks: WireChunk[] = [];
@@ -151,18 +159,23 @@ export async function renderVideo(project: Project, o: VideoOptions, timings: Ti
     }
     if (now.length) await write(now);
   };
-  for (const t of tabs) t.sink = sink;
+  const opened: ReelTab[] = [];
   const audioJob: Promise<{ report: PageAudioReport | null; chunks: WireChunk[] }> = (async () => {
     if (!config.audio) return { report: null, chunks: [] };
     // Audio packets come through the same binding as video, marked segment -1.
-    const report = await project.call<PageAudioReport | null>(tabs[0]!, `audio(${from}, ${to}, ${o.audioBitrate ?? 192e3})`);
+    const first = await tabs[0]!;
+    first.sink = sink;
+    const report = await project.call<PageAudioReport | null>(first, `audio(${from}, ${to}, ${o.audioBitrate ?? 192e3})`);
     return { report, chunks: audioChunks.splice(0) };
   })();
 
   let reports: PageVideoReport[];
   try {
     reports = await Promise.all(
-      tabs.map(async (tab, p) => {
+      tabs.map(async (ready, p) => {
+        const tab = await ready;
+        opened.push(tab);
+        tab.sink = sink;
         const options: VideoEncodeOptions = {
           acceleration: o.acceleration,
           bitrate: o.bitrate,
@@ -180,7 +193,8 @@ export async function renderVideo(project: Project, o: VideoOptions, timings: Ti
     await audioJob;
     await queue;
   } finally {
-    for (const t of tabs) t.sink = null;
+    for (const t of opened) t.sink = null;
+    if (config.audio) void tabs[0]!.then((t) => (t.sink = null), () => {});
   }
   const descriptions = new Set(reports.map((r) => r.description));
   if (descriptions.size > 1) {

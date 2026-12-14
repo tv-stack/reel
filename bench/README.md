@@ -12,6 +12,9 @@ runner that measures them. Results and method: [RESULTS.md](RESULTS.md).
 | `assets/` | The posters and photos (made with `make-assets.sh`) |
 | `agent/` | The agent test: each agent's source, log and a frame of its video |
 | `run.mjs` | The runner; writes `results.json` and the table of `RESULTS.md` |
+| `reel/scenes/long/` | 60 s versions of posters and blur (1800 frames), for the parallel render |
+| `encode.mjs` | reel's encoders: `--parallel` (60 s scenes at several concurrencies, software and hardware) and `--quality` (software against hardware at 2, 4 and 8 Mbit/s: PSNR and SSIM against lossless stills, with FFmpeg); writes `encode.json` |
+| `preview.mjs` | The studio's reload time: edits a scene 7 times while `reel preview` shows frame 150, and reads how long each save took to show the new frame |
 
 ## Setup
 
@@ -33,6 +36,9 @@ node bench/run.mjs                             # every tool and scene, 3 runs ea
 node bench/run.mjs --stills                    # single-frame stills, cold and warm
 node bench/run.mjs --tool reel --scene blur    # a part (both flags repeat)
 node bench/run.mjs --table                     # rewrite the table from results.json
+node bench/encode.mjs --parallel               # 60 s scenes, 3 runs per setup; about 15 minutes
+node bench/encode.mjs --quality                # needs ffmpeg on the PATH
+node bench/preview.mjs                         # writes bench/out/preview.json
 ```
 
 Videos go to `bench/out/` and are deleted once measured (`--keep` keeps them).

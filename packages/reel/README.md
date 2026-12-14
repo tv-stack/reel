@@ -7,10 +7,13 @@ with WebCodecs (H.264, and AAC or Opus for audio) and muxed to MP4. No frame is 
 - [Quick start](#quick-start)
 - [The agent loop](#the-agent-loop): `sheet`, `still`, `check`, JSON errors, skills
 - [Templates](#templates)
+- [The studio](#the-studio-reel-preview) (`reel preview`)
 - [The CLI](#the-cli)
+- [Rendering: parallel, software or hardware](#rendering-parallel-software-or-hardware)
 - [Core API](#core-api-js-stackreel) (`@js-stack/reel`)
 - [The stage](#the-stage) (what `setup` gets)
 - [Solid](#solid-js-stackreelsolid) (`@js-stack/reel/solid`)
+- [React](#react-js-stackreelreact) (`@js-stack/reel/react`)
 - [In a web page](#in-a-web-page-js-stackreelbrowser) (`@js-stack/reel/browser`)
 - [Error codes](#error-codes)
 - [Check codes](#check-codes)
@@ -43,6 +46,7 @@ export default defineComposition({
 ```sh
 reel still intro.ts --frame 30 -o frame.png     # one frame (about 0.5 s cold, under 0.1 s warm)
 reel render intro.ts -o intro.mp4               # the video
+reel preview intro.ts                           # the studio: play, scrub, edit and see it reload
 ```
 
 ## The agent loop
@@ -86,16 +90,52 @@ anything it needs; a `package.json` and `tsconfig.json` when the folder has none
 | [`showcase`](templates/showcase/README.md) | Cards from `data.json` (poster or gradient, title, meta, rating) sliding in and lit in turn; the length follows the data | ![showcase](templates/showcase/still.jpg) |
 | [`trailer`](templates/trailer/README.md) | A product trailer cut on the beat of a music track it writes (`public/music.wav`): name, features, a number, a call to action (12 s) | ![trailer](templates/trailer/still.jpg) |
 
+## The studio (`reel preview`)
+
+```sh
+reel preview scene.ts            # one composition
+reel preview                     # every composition under this folder (a picker at the top)
+reel preview a.ts b.tsx --open   # these two, and open the browser
+```
+
+`reel preview [entry | dir ...]` starts a local page (`http://127.0.0.1:3700/`; `--port`, `--port
+0` for any free one) for people to watch and edit a video:
+
+- **A player**: the composition drawn by your browser's GPU, scaled to fit, frame-exact.
+- **A timeline**: click or drag to scrub; the head shows the frame and the time.
+  Keys: `space` play and pause, `←` `→` one frame, `shift` + arrows one second, `home` `end`,
+  `L` loop. Play keeps the video's rate and skips a frame rather than slow down.
+- **A picker** when the folder (or the command) has several compositions: every file under the
+  folder (four levels down, not `node_modules`, `out`, `public`) whose default export is a
+  `defineComposition`, `defineSolidComposition` or `defineReactComposition`.
+- **Hot reload on the same frame**: save any file of the composition (or an image in its public
+  folder) and it is bundled again, loaded behind the one on screen, drawn at the current frame
+  and swapped in. The header shows the time from the save to the new frame (about 60 ms for
+  the title bench scene, 90 ms for the posters, 270 ms for the blurs: `bench/RESULTS.md`). A
+  bundle or setup error shows over the last version that worked, with its `file:line`.
+- **Data**: the JSON files the composition imports (`import data from "./data.json"`, as in the
+  `showcase` template) can be edited in the side panel. Save writes the file (it must parse as
+  JSON) and the preview reloads on the same frame, so a data-driven video is edited without
+  touching its code.
+- **Problems**: after each change, `reel check` runs in the background (in a headless browser)
+  and its problems are listed in the side panel and marked on the timeline, one row per
+  severity, over their frames. Click one to jump to its first frame. `--no-check` turns it off.
+
+The studio runs until ctrl-c. It needs no daemon and does not use one. Its page is in
+`src/studio/` (`ui.ts`, the page; `frame.ts`, the player in its iframe); `window.__studio`
+holds its state (the frame, the last reload and its time, the problems) for tests and scripts.
+
 ## The CLI
 
 ```
 reel render <entry> [-o out.mp4] [--hw | --sw] [--bitrate 8M] [--audio-bitrate 192k]
-                    [--segments 3] [--pages 1] [--frames a:b] [--json]
+                    [--concurrency auto | N] [--frames a:b] [--json]
 reel still  <entry> [--frame N] [-o out.png|.jpg|.webp] [--watch] [--no-daemon] [--json]
 reel sheet  <entry> [--count 12 | --every N | --frames 0,30,90 | --frames a:b] [--columns 4]
                     [--tile-width 480] [--guides] [-o sheet.jpg|.png|.webp] [--watch] [--json]
 reel check  <entry> [--step N] [--frames a:b] [--title-safe 90] [--min-font-size 24]
                     [--min-contrast 4.5] [--strict] [--watch] [--json]
+reel preview [entry | dir ...] [--port 3700] [--no-check] [--open] [--public dir]
 reel init   [dir] [--template title|showcase|trailer] [--list] [--force] [--json]
 reel add-skills [dir] [--to .claude/skills,.agents/skills] [--json]
 reel daemon         # the daemon in the foreground
@@ -105,11 +145,11 @@ reel stop           # stops this folder's daemon
 | Option | What | Default |
 | --- | --- | --- |
 | `-o, --output` | Output file | `out/<entry>.mp4`, `out/<entry>-<N>.png`, `out/<entry>-sheet.jpg` |
-| `--sw` / `--hw` | Software H.264 (OpenH264) or hardware (VideoToolbox on macOS) | `--sw` (the faster) |
+| `--sw` / `--hw` | Software H.264 (OpenH264, deterministic) or hardware (VideoToolbox on macOS): see [Rendering](#rendering-parallel-software-or-hardware) | `--sw` |
 | `--bitrate` | Video bits per second (`k`, `M`) | `8M` |
 | `--audio-bitrate` | Audio bits per second | `192k` |
-| `--segments` | Encoders at once, each on its own run of frames starting on a key frame | `3` |
-| `--pages` | Browser pages (renderer processes) sharing the runs | `1` |
+| `--concurrency` | Runs of frames encoded at once, each in its own browser page with its own encoder, joined into one file without encoding again | `auto` (see [Rendering](#rendering-parallel-software-or-hardware)) |
+| `--pages`, `--segments` | Advanced, in place of `--concurrency`: pages, and encoders per page (more than 1 per page is faster on short videos but not deterministic) | |
 | `--frames` | render, check: `a:b` renders frames `a` to `b - 1`; sheet: also a list, `0,30,90` | all |
 | `--frame` | The frame of a still | `0` |
 | `--count` | sheet: frames spread evenly, first and last in | `12` |
@@ -125,6 +165,9 @@ reel stop           # stops this folder's daemon
 | `--watch` | still, sheet, check: runs again on every change | off |
 | `--template`, `--list`, `--force` | init: the template; list them; write into a folder with files | `title` |
 | `--to` | add-skills: comma-separated skill folders | `.claude/skills,.agents/skills` |
+| `--port` | preview: the studio's port (`0`: any free one) | `3700` |
+| `--no-check` | preview: no `reel check` after each change | off |
+| `--open` | preview: opens the studio in the default browser | off |
 | `--public` | Folder served at `/` (images, fonts, audio) | `<entry dir>/public`, else `./public` |
 | `--chrome` | Chrome or Chromium binary | `REEL_CHROME`, else Playwright's |
 | `--no-daemon` | still, sheet, check: render in this process | off |
@@ -142,8 +185,51 @@ changes. `reel render` uses a running daemon too, but never starts one. Its log 
 `.reel/daemon.log`.
 
 **Bundles.** The entry is bundled with rolldown into `.reel/cache/` (kept until a file changes),
-with a source map: errors and check problems name the source `file:line`. `.tsx`/`.jsx` entries
-are compiled with Solid's compiler (see [Solid](#solid-js-stackreelsolid)).
+with a source map: errors and check problems name the source `file:line`. A `.tsx`/`.jsx` file
+that imports `@js-stack/reel/react` or `react` (or has a `@jsxImportSource` comment naming React)
+is compiled with React's JSX (see [React](#react-js-stackreelreact)); any other with Solid's
+compiler (see [Solid](#solid-js-stackreelsolid)); a file that names neither follows the entry.
+
+## Rendering: parallel, software or hardware
+
+**Parallel runs.** A render cuts the frames into runs that each start on a key frame (one every
+2 s), encodes each run in its own browser page (a renderer process of its own) with its own
+encoder, all at once, and writes the encoded frames into one MP4 in order, without encoding them
+again: every run is configured the same, so they share one stream header (SPS/PPS; the render
+fails with `render-failed` if they did not). `--concurrency N` sets the number of runs;
+`auto` (the default) picks:
+
+- software: half the logical cores (the encoders are the limit: on 8 cores, 4 is as fast as
+  more), at most 8 and one per 1.5 GB of memory; and at most one run per 5 s of video, where
+  starting a page costs more than it saves (a 10 s video gets 2);
+- hardware: 1. The GPU's media engine is shared: more encoders queue on it at the same speed.
+
+On a 60 s 1080p video the parallel render is 1.2x (posters) to 1.5x (blurred slides) faster
+than one run (numbers:
+`bench/RESULTS.md`). The output plays everywhere an H.264 MP4 does: frame times run from 0 by
+one frame, and a test decodes every frame of a joined file with the browser's own decoder.
+
+**Deterministic output.** With the software encoder, the same command (frames, concurrency,
+bitrate) on the same machine and browser writes the same video, bit for bit: each run has its
+own page and encoder, frames do not depend on how they were reached, and images and blurs reach
+the GPU in a fixed order. (Encoders that share a page, `--segments` above 1, do not give the
+same bits twice; nor does a different `--concurrency`, as each run's encoder starts afresh.)
+Hardware encoders are not promised to be deterministic.
+
+**Software or hardware.** Measured on an M2 (Chrome's OpenH264 against VideoToolbox, 1080p30,
+`bench/RESULTS.md`):
+
+| | Software (`--sw`, default) | Hardware (`--hw`) |
+| --- | --- | --- |
+| Speed | About 240 to 300 fps with one page, 290 to 370 fps with 2 to 4 pages | About 195 fps whatever the concurrency |
+| Quality at the same bitrate | Lower: about 1.5 to 9 dB PSNR below hardware | Higher: the same quality at about half the bitrate |
+| Size | Follows `--bitrate` | Follows `--bitrate`; above it on some scenes |
+| CPU | Every core | Nearly idle |
+| Deterministic | Yes | No promise |
+
+Use the software encoder (the default) for speed and for files that must be the same every
+time (tests, caches). Use `--hw` when quality per byte matters more than time (a file to upload
+at a low bitrate), when the CPU is needed for something else, or on a machine with few cores.
 
 **Environment.** `REEL_CHROME` (browser binary), `REEL_DEBUG=1` (print the page's console).
 
@@ -248,6 +334,7 @@ at `t` seconds into it (the mix uses the same ramps).
 | `measure(text, style?)` | Lays a text out (sync): its lines and size. `MeasureStyle`: `fontSize`, `fontFamily`, `fontWeight`, `lineHeight`, `maxLines`, `maxWidth` |
 | `fit(node)` | How a text node's text fits its box now (`TextFit`) |
 | `ready(promise)` | Work the first frame waits for; returns the promise |
+| `adopt(root)` | Registers nodes made outside `node()` (by a JSX adapter): their texts are checked like the stage's own (`name` and `wrap` read from the node). The Solid and React adapters call it |
 | `font(family, src, descriptors?)` | Loads a font face before the first frame |
 | `image(src)` | Loads and decodes an image before the first frame; resolves `{ width, height }` |
 | `blur(src, radius)` | A blurred copy of an image (made once), as a URL for `src` |
@@ -258,8 +345,10 @@ at `t` seconds into it (the mix uses the same ramps).
 labels the node in `reel check`'s problems): `x y w h scale alpha
 hidden`; `color colorEnd gradient` (`"vertical"` or `"horizontal"`); `radius border shadow`;
 `src fit` (images); `text fontSize fontFamily fontWeight lineHeight maxLines textAlign wrap`
-(text); `layout gap padding justify align` (rows and columns); `clip`. Set any of them on the
-node in the `Draw` function. Their details are in the renderer's `src/node.ts`.
+(text; `lineHeight` is in pixels, 1.2 x `fontSize` when unset, and `\n` starts a new line);
+`layout gap padding justify align` (rows and columns); `clip`. A gradient goes from `color`
+(top, or left) to `colorEnd`. A node's type is `Node` (exported by `@js-stack/reel`). Set any
+of them on the node in the `Draw` function. Their details are in the renderer's `src/node.ts`.
 
 **Text.** A text with a `w` stays on one line unless `wrap: true` (then it wraps at `w`, up to
 `maxLines`). A text that does not fit (cut with an ellipsis, or taller than its `h`) is reported
@@ -290,6 +379,11 @@ stage.sequence({ from: 60, durationInFrames: 90 }, (s) => {
 
 **Loading.** Every image a node shows, every `font`, `image` and `blur`, and anything passed to
 `ready` is loaded before the first frame is drawn. A failed image fails the render with its URL.
+`image` and `blur` resolve in the order they were called (whatever order their work ends in), and
+images reach the GPU in the order nodes ask for them, so a frame draws the same in every browser
+process. `blur` is computed in JavaScript (integer box blurs that match a Gaussian), not with a
+GPU filter, for the same reason. Under the CLI, a blur of a file in `public/` is made once and
+shared by every page of a render and every reload of the studio (until the file changes).
 
 ```ts
 async setup(stage) {
@@ -355,10 +449,69 @@ export default defineSolidComposition({
 | `<Freeze frame>` | Holds its children on one frame |
 | `useProgress()` | 0 at the first frame of the current sequence (or the video), 1 at its last, as a signal |
 | `useFade({ fadeIn?, fadeOut? })` | An alpha that fades in over the first `fadeIn` frames of the current sequence and out over its last `fadeOut`, as a signal |
-| `ElementProps` | The props of `<view>` and `<text>` |
+| `ElementProps` | The props of `<view>` and `<text>`: the renderer's node props, `wrap` and `name` |
 
 Each frame sets the frame signal and flushes, so everything updates synchronously before the
 frame is drawn. Keep the rule: what you draw depends on the frame only.
+
+**Texts in JSX** are checked like the stage's (the adapter calls `stage.adopt`): a text cut with
+an ellipsis warns, and `reel check` reports them. A JSX `<text>` with a `w` wraps (the renderer's
+default), and `reel check` reports `text-wrapped` unless it has `wrap`: set `wrap` on a text that
+should wrap, or `maxLines={1}` on one that should not. `name` labels a node in the problems.
+
+## React (`@js-stack/reel/react`)
+
+The same as the Solid adapter, written in React 19: the same elements, the same components and
+hooks, the same frames (a test draws the same pixels with both). Install the optional peers
+`react` and `react-reconciler`. The CLI compiles a `.tsx`/`.jsx` entry that imports
+`@js-stack/reel/react` (or `react`) with React's JSX. For TypeScript, set `"jsx": "react-jsx"`
+and `"jsxImportSource": "@js-stack/reel/react"` (or put `/** @jsxImportSource @js-stack/reel/react */`
+at the top of the file): it types `<view>` and `<text>` as the renderer's nodes. The core never
+imports this subpath.
+
+```tsx
+/** @jsxImportSource @js-stack/reel/react */
+import { interpolate, spring } from "@js-stack/reel";
+import { defineReactComposition, Sequence, Series, useCurrentFrame, useVideoConfig } from "@js-stack/reel/react";
+
+function Title(props: { text: string }) {
+  const frame = useCurrentFrame();            // a number
+  const { fps } = useVideoConfig();
+  return (
+    <text x={interpolate(spring({ frame, fps }), [0, 1], [-600, 80])} y={120}
+          fontSize={64} color="#ffffff">{props.text}</text>
+  );
+}
+
+export default defineReactComposition({
+  width: 640, height: 360, fps: 30, durationInFrames: 90,
+  component: () => (
+    <>
+      <Series>
+        <Series.Sequence durationInFrames={45}><Title text="First" /></Series.Sequence>
+        <Series.Sequence durationInFrames={45}><Title text="Second" /></Series.Sequence>
+      </Series>
+      <Sequence from={60}><view x={500} y={40} w={80} h={80} radius={40} color="#00ccff" /></Sequence>
+    </>
+  ),
+});
+```
+
+| Export | What |
+| --- | --- |
+| `defineReactComposition({ ...config, component, setup? })` | A composition drawn by `component`. `setup(stage)` (optional, may be async) runs first |
+| `useCurrentFrame()` | The frame, a number: 0 at the start of the video, or of the enclosing `<Sequence>` |
+| `useVideoConfig()`, `useStage()` | The composition's `CompositionConfig`; the `Stage` |
+| `<Sequence from? durationInFrames?>` | Shows its children during its run; inside it, the frame counts from 0. Children stay mounted (hidden outside the run) |
+| `<Series>`, `<Series.Sequence durationInFrames offset?>` | Parts one after the other; a negative `offset` overlaps the previous part. `<Series>` takes only `<Series.Sequence>` children |
+| `<Loop durationInFrames>`, `<Freeze frame>` | Repeats its children's first frames; holds them on one frame |
+| `useProgress()`, `useFade({ fadeIn?, fadeOut? })` | 0 to 1 through the current sequence; an alpha that fades in and out (numbers) |
+| `ElementProps` | The props of `<view>` and `<text>` |
+
+Every frame renders the tree again with the new frame and commits it synchronously (a reconciler
+of its own, whose instances are the renderer's nodes) before the frame is drawn. Strings and
+numbers go only inside `<text>`. Effects (`useEffect`) run after the commit and must not change
+what a frame shows: compute everything from the frame while rendering.
 
 ## In a web page (`@js-stack/reel/browser`)
 
@@ -375,8 +528,8 @@ await preview.draw(42);                                                        /
 
 - `renderToBlob(composition, options?)` resolves an MP4 `Blob` (with the audio tracks). Options
   (`BrowserRenderOptions`): `acceleration` (`"software"`, `"hardware"` or `"auto"`, default
-  `"auto"`), `bitrate` (8e6), `audioBitrate` (192e3), `from`, `to`, `segments` (2), `canvas`,
-  `onProgress(share)`.
+  `"auto"`), `bitrate` (8e6), `audioBitrate` (192e3), `from`, `to`, `segments` (1: encoders that
+  share a page do not give the same bits twice), `canvas`, `onProgress(share)`.
 - `mount(composition, canvas?)` runs `setup` on a canvas and returns a `MountedStage`: the stage,
   plus `draw(frame)` (poses and draws once every image is on the GPU), `takeWarnings()`,
   `timings` and `canvas`.
@@ -436,7 +589,7 @@ where it rests.
 | --- | --- | --- |
 | `text-overflow` | error | A text is cut with an ellipsis (too wide for one line, a word wider than its box, or more lines than `maxLines`) |
 | `text-too-tall` | error | A wrapped text is taller than its `h` |
-| `text-wrapped` | warning | A stage text wraps though `wrap` is not set (it has a `maxLines` above 1) |
+| `text-wrapped` | warning | A text wraps though `wrap` is not set (a stage text with `maxLines` above 1, or a JSX `<text>` with a `w`) |
 | `text-orphan` | info | A wrapped text leaves one word alone on its last line |
 | `text-overlap` | warning | Two texts at rest overlap by more than a quarter of a line |
 | `text-unsafe` | warning | A text at rest reaches outside the title-safe area (`--title-safe`, 90%) |

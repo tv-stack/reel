@@ -5,7 +5,8 @@
 in the page with WebCodecs (H.264, and AAC or Opus for audio); encoded chunks stream to Node and
 are muxed to MP4. No frame is ever screenshotted. Phase 1: an MVP (API, CLI with a still daemon,
 audio, a Solid adapter, a browser entry). Phase 2: agent-first (`reel sheet`, `reel check`, JSON
-errors with stable codes, skills, templates). Numbers: `bench/RESULTS.md`. Full API reference:
+errors with stable codes, skills, templates). Phase 3: studio and speed (`reel preview`, parallel
+pages joined without re-encoding, `--hw`, the React adapter, deterministic images and blurs). Numbers: `bench/RESULTS.md`. Full API reference:
 `packages/reel/README.md`.
 
 ## Layout
@@ -20,11 +21,14 @@ errors with stable codes, skills, templates). Numbers: `bench/RESULTS.md`. Full 
 | `packages/reel/src/browser/encode.ts`, `audio.ts` | `VideoEncoder` on runs of frames; the audio mix (`OfflineAudioContext`) and `AudioEncoder` |
 | `packages/reel/src/browser/index.ts` | `@js-stack/reel/browser`: `mount`, `renderToBlob` (MP4 in any page) |
 | `packages/reel/src/solid.ts` | `@js-stack/reel/solid`: `defineSolidComposition`, `useCurrentFrame`, `Sequence`, `Series` |
+| `packages/reel/src/react.ts`, `src/react/` | `@js-stack/reel/react`: `defineReactComposition` (a react-reconciler host), the same hooks and components as Solid; its JSX runtime |
+| `packages/reel/src/studio/ui.ts`, `frame.ts` | The studio page of `reel preview` (player, timeline, problems, data editor) and the page each composition plays in (an iframe) |
 | `packages/reel/src/shared` | Code both sides use: codec string, `splitFrames`, `sheetFrames` |
 | `packages/reel/src/node/cdp.ts` | Finds Chrome and drives it over the DevTools protocol on a pipe (no Playwright) |
 | `packages/reel/src/node/session.ts`, `render.ts`, `mux.ts`, `server.ts` | Browser and pages, render and still, MP4 muxer (mediabunny), the static server |
 | `packages/reel/src/node/bundle.ts` | rolldown bundle of the entry, cached in `.reel/cache`; Solid JSX compile |
 | `packages/reel/src/node/daemon.ts`, `client.js`, `cli.ts` | The daemon (still, sheet, check, render), its client (plain JS: the warm path loads no TypeScript), the CLI |
+| `packages/reel/src/node/preview.ts` | `reel preview`: finds compositions, serves the studio, rebuilds on save, runs `reel check` in the background, saves JSON data |
 | `packages/reel/src/node/errors.js` | `ReelError` and the error codes (plain JS, like client.js); printed as text or `--json` |
 | `packages/reel/src/node/check.ts`, `sourcemap.ts` | `reel check`: static checks, merging the page's problems into frame ranges, mapping stacks to `file:line` |
 | `packages/reel/src/node/init.ts` | `reel init` (templates) and `reel add-skills` |
@@ -32,7 +36,7 @@ errors with stable codes, skills, templates). Numbers: `bench/RESULTS.md`. Full 
 | `packages/reel/skills/reel/` | The agent skill (`SKILL.md` and `reference/`) that `reel add-skills` installs |
 | `packages/reel/test` | vitest: core units, and browser tests through the CLI (skipped without a Chrome) |
 | `packages/reel/scripts/size.mjs` | The size check (`pnpm size`) |
-| `bench/` | The benchmark: the three scenes in reel and in the other tools, `run.mjs`, results |
+| `bench/` | The benchmark: the three scenes in reel and in the other tools, `run.mjs`, results; `encode.mjs` (parallel, hardware, quality), `preview.mjs` (reload time), `reel/scenes/long/` (60 s scenes) |
 | `scripts/stack.mjs` | Puts tv-stack/stack (the renderer's source) in `.stack/` at a pinned commit |
 
 ## The renderer
@@ -51,8 +55,10 @@ pnpm reel init my-video --template title                               # a start
 pnpm reel sheet bench/reel/scenes/title.ts                             # 12 labelled frames in one image (~0.09 s warm)
 pnpm reel still bench/reel/scenes/title.ts --frame 120 -o frame.png    # one PNG (.jpg, .webp too)
 pnpm reel check bench/reel/scenes/title.ts                             # problems with code, frames, file:line, fix
-pnpm reel render bench/reel/scenes/title.ts -o out/title.mp4          # whole video (software, 3 encoders)
-pnpm reel render scene.ts --hw                                         # hardware (VideoToolbox): slower here, lighter on CPU
+pnpm reel render bench/reel/scenes/title.ts -o out/title.mp4          # whole video (software, pages picked from the cores)
+pnpm reel render scene.ts --concurrency 1                              # one page, one encoder
+pnpm reel render scene.ts --hw                                         # hardware (VideoToolbox): slower here, better quality per bit
+pnpm reel preview bench/reel/scenes                                    # the studio at http://localhost:3700 (hot reload on save)
 pnpm reel render scene.ts --frames 60:120                              # a range
 pnpm reel still scene.ts --frame 120 --watch                           # again on every save (sheet and check too)
 pnpm reel add-skills                                                   # the agent skill into .claude/skills and .agents/skills
@@ -74,9 +80,18 @@ pnpm reel stop                                                         # stop th
   Chromium from its cache (`npx playwright install chromium-headless-shell`).
 - **Files.** Images, fonts and audio come from `public/` next to the entry (or `--public dir`),
   served at `/`.
-- **Encoders.** `--segments n` (default 3) encoders at once, each on a run of frames that starts
-  on a key frame (every 2 s); `--pages n` (default 1) spreads the runs over pages. `--json`
-  prints the result and the time of each step. `REEL_DEBUG=1` prints the page's console.
+- **Encoders.** `--concurrency n|auto` pages at once, one encoder each, each on a run of frames
+  that starts on a key frame (every 2 s); the runs are joined into one MP4 without re-encoding.
+  Auto: half the logical cores (at most 8, and what memory allows), fewer for short videos, 1
+  with `--hw`. Several encoders in one page are not deterministic (they share the encoder's
+  state), so `--segments` (per page) is for experiments only. The same command gives the same
+  bytes; a different `--concurrency` gives other bytes (key frames move). `--json` prints the
+  result and the time of each step. `REEL_DEBUG=1` prints the page's console.
+- **Studio.** `reel preview [paths]` serves a player for every composition it finds: timeline,
+  keys (space, arrows, shift for 1 s, `l` loop), problems from `reel check` on the timeline, and
+  an editor for the JSON files the entry imports. A save reloads on the same frame (55 to 100
+  ms on the bench scenes).
+  `window.__studio` exposes its state to tests.
 
 ## Writing a composition
 
@@ -142,6 +157,12 @@ What an agent must know:
   `"jsx": "preserve"`, `"jsxImportSource": "@js-stack/reel/solid"`. Needs `solid-js`,
   `@solidjs/universal` and `@solidjs/compiler` (optional peers). Helpers: `<Loop>`, `<Freeze>`,
   `useProgress()`, `useFade()`.
+- **React.** `defineReactComposition({ ...config, component })` from `@js-stack/reel/react`:
+  the same elements, components and hooks (`useCurrentFrame()` returns a number). TypeScript:
+  `"jsx": "react-jsx"`, `"jsxImportSource": "@js-stack/reel/react"`. Needs `react` and
+  `react-reconciler` (optional peers). The bundler picks Solid or React per file from its
+  imports or a `@jsxImportSource` pragma. A JSX `<text>` without `wrap` or `maxLines` whose
+  text wraps is a `text-wrapped` problem in `reel check`, as on the stage.
 - **In a page.** `renderToBlob(composition)` from `@js-stack/reel/browser` makes the MP4 in the
   page; `mount` previews frames.
 
@@ -149,7 +170,10 @@ What an agent must know:
 
 - Every frame depends on `frame` only: no clocks, no `Math.random()` (use `random(seed)`), no
   state carried between frames. That is what makes stills, ranges and parallel encoders exact; a
-  browser test checks that a frame renders the same pixels however it is reached.
+  browser test checks that a frame renders the same pixels however it is reached. Images are
+  placed in the atlas in request order and `stage.image`/`stage.blur` resolve in call order, and
+  blurs are computed in JS (not a canvas filter), so every process draws the same pixels. The MP4
+  has no creation time, so the same render writes the same file.
 - TypeScript runs as is (Node 22.18+ strips types); no build step. Keep `erasableSyntaxOnly`
   code (no enums, no parameter properties). `bin/reel.js` and `src/node/client.js` are plain JS
   on purpose: the warm still path must not load the TypeScript stripper or the bundler.

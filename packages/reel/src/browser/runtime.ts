@@ -125,7 +125,7 @@ export async function boot(composition: Composition<Stage>): Promise<void> {
   const emit = (chunks: WireChunk[]) => window.__reelEmit!(chunks);
 
   window.__reel = {
-    config: { width, height, fps, durationInFrames, audio: composition.audio?.length ?? 0 },
+    config: { width, height, fps, durationInFrames, audio: stage.audioTracks.length },
     timings: { boot: Math.round(booted), ...stage.timings },
 
     still: (frame, type, quality, url) =>
@@ -165,7 +165,7 @@ export async function boot(composition: Composition<Stage>): Promise<void> {
     }),
 
     audio: (from, to, bitrate) => guard(async () => {
-      const mixed = await mixAudio(composition.audio ?? [], fps, from, to);
+      const mixed = await mixAudio(stage.audioTracks, fps, from, to);
       if (!mixed) return null;
       const r = await encodeAudio(mixed, bitrate, (packets) =>
         emit(packets.map((p) => ({ ...p, segment: -1, data: toBase64(p.data) }))),

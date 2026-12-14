@@ -1,5 +1,6 @@
 import { createRenderer, type Decoded, type ImageDecoder, type Node, type NodeProps, type Renderer, type TextLayout } from "@tv-stack/renderer";
 import type { Composition, CompositionConfig, Draw } from "../core/composition.ts";
+import type { AudioTrack } from "../core/audio.ts";
 import { sequence as makeSequence, type Sequence, type SequenceTiming } from "../core/sequence.ts";
 
 /** The props of a node on the stage: the renderer's, `wrap` for text, `name` and `allowOverlap` for `reel check`. */
@@ -20,7 +21,7 @@ export interface StageNodeProps extends NodeProps {
 
 /** What the stage knows of a node, for `reel check`. */
 export interface NodeMeta {
-  kind: "node" | "sequence" | "cover";
+  kind: "node" | "sequence" | "cover" | "video";
   name?: string;
   /** `wrap: true` was asked for. */
   wrap: boolean;
@@ -30,6 +31,13 @@ export interface NodeMeta {
   at?: string;
   /** A sequence's run, on its parent's timeline. */
   run?: { from: number; end: number };
+  /**
+   * A part of a transition series: parts of the same series (the same number) overlap only while
+   * one hands over to the next, so `reel check` does not report their texts against each other.
+   */
+  part?: number;
+  /** A video node: its file, and the frame of the video (absolute) after which it has no new picture. */
+  video?: { src: string; end: number };
 }
 
 /** Something the composition needs that did not load, or a text that does not fit. */
@@ -38,7 +46,7 @@ export interface StageFailure {
   message: string;
   /** The URL that failed. */
   src?: string;
-  kind?: "image" | "font" | "audio";
+  kind?: "image" | "font" | "audio" | "video" | "svg";
   /** The stack where the load was asked for. */
   at?: string;
 }
@@ -132,6 +140,50 @@ export interface Stage {
    * draws. `props` place the group (x, y, w, h, fit, radius, alpha).
    */
   variableBlur(src: string, maxRadius: number, props?: StageNodeProps, parent?: Node): Promise<VariableBlur>;
+  /**
+   * Serves the images whose `src` starts with `prefix` (such as `reel-video:`) from `load` instead
+   * of the network: a node shows what `load` resolves for its URL. The same URL must always give
+   * the same pixels (they are cached by URL). For extensions: `@js-stack/reel/video` and
+   * `@js-stack/reel/svg` use it.
+   */
+  source(prefix: string, load: ImageSource): void;
+  /**
+   * Calls `fn` with this stage's frame (the sequence's local frame inside a sequence) after every
+   * pose of a frame in which the stage is shown, before the frame is drawn. For extensions that
+   * follow the timeline on their own (a video's picture, an SVG's raster size). It must depend on
+   * the frame only. `late` callbacks run after all the others (an SVG's raster size, read once
+   * the other callbacks have set sizes and paths).
+   */
+  onFrame(fn: Draw, late?: boolean): void;
+  /**
+   * Adds an audio track to the soundtrack. `from` counts on this stage's timeline (0 at the start
+   * of a sequence). `@js-stack/reel/video` adds a clip's sound with it.
+   */
+  audio(track: StageAudioTrack): void;
+  /** Frames from the start of the video to this stage's frame 0 (a sequence's `from`, nested ones added). */
+  readonly offset: number;
+  /** Frames this stage's timeline lasts: the video's length, or the sequence's (cut at the end of its parent). */
+  readonly durationInFrames: number;
+  /**
+   * Records a failure the first frame cannot draw past (a video that did not load), like an image
+   * that did not load: `reel check` lists it and a render fails with its code.
+   */
+  fail(failure: StageFailure): void;
+  /** Tells `reel check` more about a node an extension made (a video's file and end). */
+  annotate(node: Node, meta: Partial<NodeMeta>): void;
+}
+
+/** Pixels for a URL of a {@link Stage.source}: a bitmap or image data, opaque or not. */
+export type ImageSource = (url: string) => Promise<{ source: ImageBitmap | ImageData; opaque?: boolean }>;
+
+/** An audio track the stage mixes, with what a video clip's sound needs beyond {@link AudioTrack}. */
+export interface StageAudioTrack extends AudioTrack {
+  /** Speed of the file: 2 plays it twice as fast (and higher). Default 1. With a speed, `duration` counts seconds of the video. */
+  playbackRate?: number;
+  /** The played part (after `trimStart`, `loopLength` seconds) repeats until `duration` ends. */
+  loop?: boolean;
+  /** Seconds of the file that repeat, from `trimStart`. Default: to the end of the file. */
+  loopLength?: number;
 }
 
 /** A stage on a canvas, and what the runtime needs to drive it. */
@@ -147,6 +199,8 @@ export interface MountedStage extends Stage {
   takeWarnings(): string[];
   /** Milliseconds of `setup` (with the loads it registered), and of loading every image. */
   readonly timings: { setup: number; load: number };
+  /** The composition's audio tracks and the ones added with {@link Stage.audio}, `from` absolute. */
+  readonly audioTracks: readonly StageAudioTrack[];
 }
 
 /** The inside of a mounted stage, for `reel check`. */
@@ -169,15 +223,26 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 interface Scope {
   pose: Draw | null;
   children: { timing: Sequence; group: Node; scope: Scope }[];
+  /** `onFrame` callbacks of this scope (`late`: run after the others). */
+  hooks: { fn: Draw; late: boolean }[];
+  /** Frames from the start of the video to this scope's frame 0. */
+  offset: number;
+  /** Frames the scope's timeline lasts. */
+  length: number;
 }
 
-/** Runs a scope's pose, then shows, hides and poses its sequences. */
-function run(scope: Scope, frame: number): void {
+/**
+ * Runs a scope's pose, then shows, hides and poses its sequences. The `onFrame` callbacks of the
+ * scopes shown are queued in `after` with their frame: they run once every pose has run (a
+ * callback may read a size or scale a later pose set).
+ */
+function run(scope: Scope, frame: number, after: { fn: () => void; late: boolean }[] | null): void {
   scope.pose?.(frame);
+  if (after) for (const h of scope.hooks) after.push({ fn: () => h.fn(frame), late: h.late });
   for (const c of scope.children) {
     const on = c.timing.contains(frame);
     c.group.hidden = !on;
-    if (on) run(c.scope, c.timing.local(frame));
+    if (on) run(c.scope, c.timing.local(frame), after);
   }
 }
 
@@ -199,9 +264,14 @@ export async function mountStage(
     preloadMargin: 1e5,
     imageBudget: 512 * 1024 * 1024,
     contextAttributes: { preserveDrawingBuffer: true },
-    imageDecoder: orderedDecoder(),
+    imageDecoder: orderedDecoder((url) => {
+      for (const [prefix, load] of sources) if (url.startsWith(prefix)) return load;
+      return null;
+    }),
   });
 
+  const sources = new Map<string, ImageSource>();
+  const extraAudio: StageAudioTrack[] = [];
   const pending: Promise<unknown>[] = [];
   const warnings: string[] = [];
   const reported = new Set<string>();
@@ -306,7 +376,13 @@ export async function mountStage(
         const t = makeSequence(timing);
         const group = stage.node({ w: width, h: height, hidden: true });
         metas.set(group, { ...metas.get(group)!, kind: "sequence", run: { from: t.from, end: t.end } });
-        const child: Scope = { pose: null, children: [] };
+        const child: Scope = {
+          pose: null,
+          children: [],
+          hooks: [],
+          offset: scope.offset + t.from,
+          length: Math.max(0, Math.min(t.durationInFrames, scope.length - t.from)),
+        };
         scope.children.push({ timing: t, group, scope: child });
         stage.ready(
           Promise.resolve(build(makeStage(group, child), t)).then((pose) => {
@@ -323,6 +399,25 @@ export async function mountStage(
       },
       measure,
       fit,
+      offset: scope.offset,
+      durationInFrames: scope.length,
+      source(prefix, load) {
+        if (!prefix || sources.has(prefix)) throw new Error(`reel: an image source for ${JSON.stringify(prefix)} is already registered (or the prefix is empty)`);
+        sources.set(prefix, load);
+      },
+      onFrame(fn, late = false) {
+        scope.hooks.push({ fn, late });
+      },
+      audio(track) {
+        extraAudio.push({ ...track, from: (track.from ?? 0) + scope.offset });
+      },
+      fail(failure) {
+        failures.push(failure);
+      },
+      annotate(node, extra) {
+        const known = metas.get(node);
+        if (known) Object.assign(known, extra);
+      },
       adopt(top) {
         const visit = (n: Node) => {
           if (!metas.has(n)) {
@@ -430,7 +525,7 @@ export async function mountStage(
   }
 
   const t0 = performance.now();
-  const top: Scope = { pose: null, children: [] };
+  const top: Scope = { pose: null, children: [], hooks: [], offset: 0, length: composition.durationInFrames };
   const stage = makeStage(renderer.root, top);
   try {
     top.pose = (await composition.setup(stage)) ?? null;
@@ -491,16 +586,23 @@ export async function mountStage(
 
   // Sweep the timeline once so every image any frame shows starts loading now.
   const step = Math.max(1, Math.floor(composition.fps / 2));
+  // `onFrame` callbacks are left out: a video's pictures and an SVG's sizes are made for the
+  // frames drawn, not for every frame the sweep passes.
   for (let f = 0; f < composition.durationInFrames; f += step) {
-    poseFrame(f);
+    poseFrame(f, false);
     renderer.flush();
   }
   await settle(true);
   const timings = { setup: Math.round(t1 - t0), load: Math.round(performance.now() - t1) };
 
-  function poseFrame(frame: number): void {
+  function poseFrame(frame: number, hooks = true): void {
     try {
-      run(top, frame);
+      const after: { fn: () => void; late: boolean }[] | null = hooks ? [] : null;
+      run(top, frame, after);
+      if (after) {
+        for (const h of after) if (!h.late) h.fn();
+        for (const h of after) if (h.late) h.fn();
+      }
     } catch (e) {
       // The composition's own code threw: the CLI maps the stack to its file and line.
       if (e && typeof e === "object" && !("code" in e)) Object.assign(e, { code: "pose-failed", frame });
@@ -511,6 +613,7 @@ export async function mountStage(
   return {
     ...stage,
     timings,
+    audioTracks: [...(composition.audio ?? []), ...extraAudio],
     debug: {
       nodes,
       meta: (n) => metas.get(n),
@@ -551,12 +654,26 @@ function styleOf(node: Node, maxWidth: number): MeasureStyle {
  * little differently, so the same frame could differ by a bit between two browser processes.
  * The decodes still run at the same time; only their results wait for the ones asked before.
  */
-function orderedDecoder(): ImageDecoder {
+function orderedDecoder(custom: (url: string) => ImageSource | null): ImageDecoder {
   let previous: Promise<unknown> = Promise.resolve();
   return {
     worker: false,
     decode(url) {
-      const work = fetchOk(url).then(async (blob) => {
+      const load = custom(url);
+      const work = load
+        ? load(url).then(({ source, opaque }): Decoded => {
+            const bitmap = source as ImageBitmap;
+            return {
+              source,
+              width: source.width,
+              height: source.height,
+              nw: source.width,
+              nh: source.height,
+              opaque: opaque === true,
+              close: () => (typeof bitmap.close === "function" ? bitmap.close() : undefined),
+            };
+          })
+        : fetchOk(url).then(async (blob) => {
         const head = new Uint8Array(await blob.slice(0, 4096).arrayBuffer());
         const bitmap = await createImageBitmap(blob, { premultiplyAlpha: "premultiply", colorSpaceConversion: "none" });
         const decoded: Decoded = {

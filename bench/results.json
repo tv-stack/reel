@@ -576,5 +576,39 @@
         "date": "2026-12-14"
       }
     ]
+  },
+  "content": {
+    "video default": {
+      "scene": "video",
+      "mode": "default",
+      "medianMs": 1762,
+      "fps": 170.3,
+      "sizeMB": 4,
+      "date": "2026-12-14"
+    },
+    "video deterministic": {
+      "scene": "video",
+      "mode": "deterministic",
+      "medianMs": 1564,
+      "fps": 191.8,
+      "sizeMB": 4.1,
+      "date": "2026-12-14"
+    },
+    "chart default": {
+      "scene": "chart",
+      "mode": "default",
+      "medianMs": 1060,
+      "fps": 283,
+      "sizeMB": 1.1,
+      "date": "2026-12-14"
+    },
+    "chart deterministic": {
+      "scene": "chart",
+      "mode": "deterministic",
+      "medianMs": 1167,
+      "fps": 257.1,
+      "sizeMB": 1.1,
+      "date": "2026-12-14"
+    }
   }
 }

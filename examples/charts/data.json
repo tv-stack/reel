@@ -1,0 +1,20 @@
+{
+  "title": "Streaming in 2026",
+  "regions": [
+    { "label": "Americas", "value": 412 },
+    { "label": "Europe", "value": 338 },
+    { "label": "Asia", "value": 526 },
+    { "label": "Oceania", "value": 74 }
+  ],
+  "months": ["Jan", "Feb", "Mar", "Apr", "May", "Jun"],
+  "series": [
+    { "label": "Hours watched (M)", "values": [120, 135, 128, 160, 182, 210] },
+    { "label": "New members (k)", "values": [40, 52, 61, 58, 77, 96] }
+  ],
+  "devices": [
+    { "label": "TV", "value": 54 },
+    { "label": "Phone", "value": 27 },
+    { "label": "Laptop", "value": 14 },
+    { "label": "Tablet", "value": 5 }
+  ]
+}

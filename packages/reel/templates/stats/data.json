@@ -1,0 +1,33 @@
+{
+  "title": "Our year in numbers",
+  "subtitle": "2026 at a glance",
+  "logo": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\"><circle cx=\"50\" cy=\"50\" r=\"46\" fill=\"#ffd166\"/><path d=\"M30 62 L44 40 L56 54 L70 32\" stroke=\"#1b2140\" stroke-width=\"8\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+  "counters": [
+    { "label": "Members", "value": 1350, "suffix": "k" },
+    { "label": "Hours watched", "value": 935, "suffix": "M" },
+    { "label": "Countries", "value": 42, "suffix": "" }
+  ],
+  "bars": {
+    "title": "Members by region (k)",
+    "data": [
+      { "label": "Americas", "value": 412 },
+      { "label": "Europe", "value": 338 },
+      { "label": "Asia", "value": 526 },
+      { "label": "Oceania", "value": 74 }
+    ]
+  },
+  "trend": {
+    "title": "Hours watched by month (M)",
+    "labels": ["Jan", "Feb", "Mar", "Apr", "May", "Jun"],
+    "series": [{ "label": "Hours", "values": [120, 135, 128, 160, 182, 210] }]
+  },
+  "share": {
+    "title": "By device",
+    "data": [
+      { "label": "TV", "value": 54 },
+      { "label": "Phone", "value": 27 },
+      { "label": "Laptop", "value": 14 },
+      { "label": "Tablet", "value": 5 }
+    ]
+  }
+}

@@ -51,7 +51,7 @@ pnpm reel preview .                                # studio ở http://localhost
 ## Vòng lặp cho agent
 
 ```sh
-pnpm reel init intro --template title     # bắt đầu từ template: title, showcase, trailer
+pnpm reel init intro --template title     # bắt đầu từ template: title, showcase, trailer, stats
 pnpm reel sheet intro/scene.ts            # 12 khung của cả video trong một ảnh, có số khung (~0,09 s khi daemon ấm)
 pnpm reel check intro/scene.ts            # lỗi và cảnh báo: mã, khung, phần tử, file:dòng, cách sửa
 pnpm reel render intro/scene.ts           # MP4
@@ -61,9 +61,9 @@ pnpm reel add-skills                      # cài skill cho agent vào .claude/sk
 Mọi lệnh có `--json`: kết quả, hoặc `{ "ok": false, "error": { "code", "message", "hint", "file",
 "line" } }`. `--watch` vẽ lại `still`/`sheet`/`check` mỗi khi lưu file.
 
-| `title` | `showcase` | `trailer` |
-| --- | --- | --- |
-| ![title](packages/reel/templates/title/still.jpg) | ![showcase](packages/reel/templates/showcase/still.jpg) | ![trailer](packages/reel/templates/trailer/still.jpg) |
+| `title` | `showcase` | `trailer` | `stats` |
+| --- | --- | --- | --- |
+| ![title](packages/reel/templates/title/still.jpg) | ![showcase](packages/reel/templates/showcase/still.jpg) | ![trailer](packages/reel/templates/trailer/still.jpg) | ![stats](packages/reel/templates/stats/still.jpg) |
 
 Có thêm: `Sequence`/`Series`, âm thanh (offset, cắt, âm lượng, fade), kiểm tra chữ tràn,
 blur có bán kính đổi theo khung (`stage.variableBlur`), viết cảnh bằng Solid

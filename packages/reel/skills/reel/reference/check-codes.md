@@ -33,12 +33,13 @@ when there is an error (`--strict`: or a warning).
 | `low-contrast` | warning | A text at rest has under 4.5:1 contrast (3:1 at 40 px and up) against the pixels behind it; not judged while a `stage.cover` shows, so a fade to black is fine | Lighter/darker text, a shade or box behind it, a `shadow` |
 | `font-missing` | warning | A `fontFamily` that is not loaded: the text uses a fallback | `await stage.font(family, "/file.woff2")` in setup |
 | `offscreen` | warning | An element is shown but never on screen in any checked frame | Fix its `x`/`y` (or its parent's) |
-| `empty-frame` | warning | A run of frames shows one flat color (not counting a short fade at the start or end) | Fix the timing: `from`, `durationInFrames`, alpha ramps |
-| `asset-failed` | error | An image, font or audio file did not load in the page | Put it in `public/`, use `"/name.ext"` |
+| `empty-frame` | warning | A run of frames shows one flat color (not counting a short fade at the start or end, or the middle of a transition's `fade`) | Fix the timing: `from`, `durationInFrames`, alpha ramps |
+| `asset-failed` | error | An image, font, audio, video or SVG file did not load in the page (or a video the browser cannot decode) | Put it in `public/`, use `"/name.ext"` |
 | `asset-missing` | error | A path like `"/name.jpg"` in the source has no file in `public/` | Add the file or fix the path |
 | `nondeterministic` | error | `Math.random()`, `Date.now()`, `new Date()` or `performance.now()` in the source | `random(seed)`; compute from `frame` |
 | `off-center` | info | Two or more texts beside an image (a title block next to a poster) whose middle is visibly above or below the image's middle, lined up with neither its top nor its bottom | Move the block by the pixels it says, or `stack(stage, items, { x, gap, centerOn: image })` from `@js-stack/reel/layout` |
 | `audio-out-of-range` | warning | An audio track starts after the last frame | Lower its `from` |
+| `video-ended` | warning | A clip's node (`@js-stack/reel/video`) is still shown after the clip's last picture: it holds a still | Fade it out or end its sequence by then, `loop: true`, or play a longer part (`trimStart`, `duration`, `playbackRate`) |
 | `bundle-failed`, `composition-invalid`, `setup-failed`, `pose-failed` | error | The composition did not build or start (one problem, with `file:line`) | Fix the code at `file:line` |
 
 Motion is not judged for texts: a text sliding in from the edge or fading is checked for safe

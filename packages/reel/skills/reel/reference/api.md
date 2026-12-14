@@ -70,7 +70,7 @@ In both, a `<text>` with a `w` wraps; set `wrap` if it should, or `maxLines={1}`
 ## CLI
 
 ```
-reel init [dir] --template film|title|showcase|trailer   # keeps the folder's public/ files
+reel init [dir] --template film|title|showcase|trailer|stats   # keeps the folder's public/ files
 reel sheet scene.ts [--count 12 | --every N | --frames 0,30,90] [--guides] [-o sheet.jpg] [--watch]
 reel still scene.ts --frame N [-o frame.png] [--watch]
 reel check scene.ts [--sheet [-o sheet.jpg]] [--json] [--strict] [--watch]   # --sheet: the sheet too, one call

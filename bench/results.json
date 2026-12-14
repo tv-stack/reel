@@ -498,5 +498,83 @@
     "chrome": "Google Chrome for Testing 160.0.8195.19",
     "reel": "422735a",
     "date": "2026-12-14"
+  },
+  "agent": {
+    "about": "The same brief for every row (\"10-second intro for a film: poster, title, rating, fade out\", 1920x1080, 30 fps, the same poster): fresh Claude agents with the tool's docs, timed from the first to the last line of their log. Fixes are changes made after the first look at a frame; commands are the tool's commands run (renders, stills, sheets, checks). reel's phase 5 runs: bench/agent/brief.md, run by bench/agent/run.mjs.",
+    "rows": [
+      {
+        "tool": "reel",
+        "version": "phase 5 (check --sheet, layout, film template)",
+        "runs": 3,
+        "seconds": 36,
+        "fixes": 0,
+        "commands": 4,
+        "date": "2026-12-14",
+        "latest": true
+      },
+      {
+        "tool": "Remotion",
+        "version": "phase 0 test",
+        "runs": 1,
+        "seconds": 61,
+        "fixes": 0,
+        "commands": 2,
+        "date": "2026-12-14"
+      },
+      {
+        "tool": "reel",
+        "version": "phase 4",
+        "runs": 3,
+        "seconds": 102,
+        "fixes": 2,
+        "commands": 8,
+        "date": "2026-12-14"
+      },
+      {
+        "tool": "reel",
+        "version": "phase 3",
+        "runs": 3,
+        "seconds": 86,
+        "fixes": 3,
+        "commands": 9,
+        "date": "2026-12-14"
+      },
+      {
+        "tool": "reel",
+        "version": "phase 2",
+        "runs": 1,
+        "seconds": 67,
+        "fixes": 1,
+        "commands": 6,
+        "date": "2026-12-14"
+      },
+      {
+        "tool": "reel",
+        "version": "phase 0",
+        "runs": 1,
+        "seconds": 80,
+        "fixes": 2,
+        "commands": 4,
+        "date": "2026-12-14"
+      },
+      {
+        "tool": "Revideo",
+        "version": "phase 0 test",
+        "runs": 1,
+        "seconds": 125,
+        "fixes": 1,
+        "commands": 2,
+        "date": "2026-12-14"
+      },
+      {
+        "tool": "FFrames",
+        "version": "phase 0 test",
+        "runs": 1,
+        "seconds": 351,
+        "fixes": 3,
+        "commands": 9,
+        "date": "2026-12-14"
+      }
+    ]
   }
 }

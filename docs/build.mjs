@@ -344,6 +344,15 @@ function benchmarkPage() {
     }
     md += "\n";
   }
+  const agents = r.agent?.rows ?? [];
+  if (agents.length) {
+    md += `## Agent test\n\n${esc(r.agent.about ?? "")}\n\n| Tool | Version | Runs | Wall time (median) | Fixes (median) | Commands (median) | Measured |\n| --- | --- | ---: | ---: | ---: | ---: | --- |\n`;
+    for (const x of agents.toSorted((a, b) => a.seconds - b.seconds)) {
+      const bold = x.tool === "reel" && x.latest;
+      md += `| ${x.tool === "reel" ? "**reel**" : esc(x.tool)} | ${esc(x.version)} | ${x.runs} | ${bold ? `**${x.seconds} s**` : `${x.seconds} s`} | ${x.fixes} | ${x.commands ?? ""} | ${x.date ?? ""} |\n`;
+    }
+    md += "\n";
+  }
   md += "## Notes\n\n- reel's default render shares one browser page between several encoders; `--deterministic` gives each fixed run a fresh page, so the same command writes the same bytes. Both are listed.\n- The encoders differ (OpenH264 or VideoToolbox in reel, x264 or VideoToolbox in the others), so file sizes and quality differ too; RESULTS.md has a quality comparison of reel's two encoders.\n- Numbers from one laptop: run the benchmark on yours.\n";
   return md;
 }

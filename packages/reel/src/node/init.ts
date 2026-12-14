@@ -18,7 +18,7 @@ export interface TemplateInfo {
 }
 
 /** Files of a template that stay in the package. */
-const DOCS_ONLY = new Set(["template.json"]);
+const DOCS_ONLY = new Set(["template.json", "still.jpg"]);
 
 export function templates(): TemplateInfo[] {
   return readdirSync(templatesDir)

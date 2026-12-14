@@ -9,6 +9,9 @@ thành MP4. Không chụp màn hình từng khung.
 Giai đoạn 2: dành cho agent (`reel sheet`, `reel check`, lỗi JSON có mã ổn định, skill, template).
 Giai đoạn 3: studio và tốc độ (`reel preview` tải lại nóng giữ nguyên khung, render song song nhiều
 trang ghép thành một MP4 không mã hoá lại, `--hw`, adapter React `@js-stack/reel/react`).
+Giai đoạn 4: sẵn sàng ra mắt (render nhanh mặc định, `--deterministic` cho byte giống hệt, check
+`text-covered` và `line-height-small`, trang tài liệu trong [docs/](docs/) — `pnpm docs:check`,
+ví dụ chạy được trong [examples/](examples/), trang benchmark).
 Tài liệu API đầy đủ: [packages/reel/README.md](packages/reel/README.md). Cấu
 trúc repo và quy tắc cho agent: [AGENTS.md](AGENTS.md). Kết quả đo: [bench/RESULTS.md](bench/RESULTS.md).
 

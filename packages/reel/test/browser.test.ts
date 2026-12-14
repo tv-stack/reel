@@ -3,7 +3,7 @@
 // browser is found (REEL_CHROME, or Playwright's cache).
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -211,6 +211,28 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     const list = await json("sheet", "scene.ts", "--frames", "5,50", "--tile-width", "160", "-o", "two.png");
     expect(list.body.frames).toEqual([5, 50]);
   }, 60_000);
+
+  it("passes reel check on every example in examples/", async () => {
+    const examples = fileURLToPath(new URL("../../../examples/", import.meta.url));
+    const to = join(dir, "examples");
+    cpSync(examples, to, { recursive: true, filter: (src) => !src.includes("/public") });
+    const entries: string[] = [];
+    for (const name of readdirSync(to)) {
+      const folder = join(to, name);
+      if (!statSync(folder).isDirectory()) continue;
+      // Music and images are made by the example's own scripts.
+      const tools = join(folder, "tools");
+      if (existsSync(tools)) for (const t of readdirSync(tools)) await run(process.execPath, [join(tools, t)]);
+      const entry = ["scene.ts", "scene.tsx"].find((f) => existsSync(join(folder, f)));
+      if (entry) entries.push(`examples/${name}/${entry}`);
+    }
+    expect(entries.length).toBeGreaterThanOrEqual(6);
+    for (const e of entries) {
+      const { code, body } = await json("check", e);
+      expect(body.problems, e).toEqual([]);
+      expect(code, e).toBe(0);
+    }
+  }, 180_000);
 
   it("finds nothing wrong in a clean composition", async () => {
     const { code, body } = await json("check", "scene.ts");

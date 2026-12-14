@@ -28,6 +28,19 @@ describe("errors", () => {
     const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
     for (const code of Object.keys(ERROR_CODES)) expect(readme, code).toContain(`\`${code}\``);
   });
+
+  it("every problem reel check can report is in the README and the skill", () => {
+    // The codes are read from the checks' source, so a new check cannot ship undocumented.
+    const src = ["../src/browser/check.ts", "../src/node/check.ts"].map((f) => readFileSync(new URL(f, import.meta.url), "utf8")).join("\n");
+    const codes = new Set([...src.matchAll(/code: "([a-z-]+)"/g)].map((m) => m[1]));
+    expect(codes.size).toBeGreaterThan(10);
+    const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+    const skill = readFileSync(new URL("../skills/reel/reference/check-codes.md", import.meta.url), "utf8");
+    for (const code of codes) {
+      expect(readme, code).toContain(`\`${code}\``);
+      expect(skill, code).toContain(`\`${code}\``);
+    }
+  });
 });
 
 describe("source map", () => {

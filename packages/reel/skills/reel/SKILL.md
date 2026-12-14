@@ -92,6 +92,13 @@ export default defineComposition({
 - **Audio**: `audio: [{ src: "/music.mp3", volume: 0.8, fadeIn: 1, fadeOut: 2, from: 0 }]` on
   the composition. [reference/audio.md](reference/audio.md).
 
+## Examples
+
+The repository's `examples/` folder has small, complete compositions that pass `reel check`:
+`title-intro` (springs, a sequence, a fade to black), `poster-list` (rows from a JSON file),
+`trailer-audio` (cuts on the beat of a music track), and the same intro in `react-intro` and
+`solid-intro`. Start from the closest one, or from `reel init --template`.
+
 ## Common mistakes
 
 [reference/mistakes.md](reference/mistakes.md) lists the mistakes agents made with reel and the

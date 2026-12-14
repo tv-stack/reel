@@ -16,10 +16,14 @@
     "reel": "node packages/reel/bin/reel.js",
     "bench": "node bench/run.mjs",
     "size": "node packages/reel/scripts/size.mjs",
-    "bench:reel": "node bench/run.mjs --tool reel"
+    "bench:reel": "node bench/run.mjs --tool reel",
+    "docs": "node docs/build.mjs",
+    "docs:media": "node docs/build.mjs --media",
+    "docs:check": "node docs/build.mjs && node docs/overflow.ts"
   },
   "devDependencies": {
     "@types/node": "^22.19.0",
+    "marked": "^15.0.12",
     "oxlint": "1.97.0",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12"

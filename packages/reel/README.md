@@ -4,6 +4,9 @@ Video as code. A video is a composition whose every frame is a pure function of 
 drawn on the GPU (WebGL, through `@tv-stack/renderer`) in headless Chromium, encoded in the page
 with WebCodecs (H.264, and AAC or Opus for audio) and muxed to MP4. No frame is screenshotted.
 
+Guides, the API and CLI references and examples with their videos are on the docs site (built
+from `docs/` in the repository); runnable examples are in `examples/`.
+
 - [Quick start](#quick-start)
 - [The agent loop](#the-agent-loop): `sheet`, `still`, `check`, JSON errors, skills
 - [Templates](#templates)

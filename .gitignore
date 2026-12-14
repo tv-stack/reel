@@ -10,4 +10,4 @@ bench/*/output/
 *.mp4
 
 # Made by the examples' scripts (node tools/*.mjs)
-examples/demo/public/
+examples/*/public/

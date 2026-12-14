@@ -1,0 +1,10 @@
+{
+  "heading": "This week's films",
+  "films": [
+    { "title": "The Salt Orchard", "genre": "Drama", "year": 2026, "rating": 8.4, "colors": ["#264653", "#2a9d8f"] },
+    { "title": "Glass Garden", "genre": "Mystery", "year": 2025, "rating": 7.9, "colors": ["#3d2c8d", "#916bbf"] },
+    { "title": "North Wind", "genre": "Adventure", "year": 2026, "rating": 8.1, "colors": ["#1b4332", "#52b788"] },
+    { "title": "Copper Street", "genre": "Comedy", "year": 2024, "rating": 7.2, "colors": ["#7f4f24", "#dda15e"] },
+    { "title": "Ruby Night", "genre": "Thriller", "year": 2026, "rating": 8.0, "colors": ["#6a040f", "#e85d04"] }
+  ]
+}

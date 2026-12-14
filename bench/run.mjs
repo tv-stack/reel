@@ -52,7 +52,7 @@ const ffBin = join(bench, "fframes/bin/bench-fframes");
 function configs(chrome) {
   const reel = (accel) => ({
     tool: "reel",
-    mode: `${accel} (WebCodecs, ${accel === "hw" ? "VideoToolbox" : "OpenH264"})`,
+    mode: `${accel} (WebCodecs, ${accel === "hw" ? "VideoToolbox" : "OpenH264"}, 3 encoders)`,
     encode: accel,
     cwd: join(bench, "reel"),
     render: (s, file) => ["node", [reelBin, "render", `scenes/${s}.ts`, "-o", file, `--${accel}`, "--chrome", chrome]],
@@ -174,6 +174,8 @@ function removeOutput(file) {
 
 async function renders(results, chrome) {
   const runs = Number(values.runs);
+  // A render goes to reel's daemon when one runs: stop it, so every render starts its own browser.
+  execFileSync("node", [reelBin, "stop", "--chrome", chrome], { cwd: join(bench, "reel") });
   for (const c of configs(chrome)) {
     if (values.tool && !values.tool.includes(c.tool)) continue;
     for (const s of SCENES) {
@@ -207,14 +209,22 @@ async function renders(results, chrome) {
   }
 }
 
-/** Single-frame stills: cold (caches cleared) then warm (the same command again). */
+/**
+ * Single-frame stills: cold (caches cleared) then warm (the same command again). reel's cold run
+ * also stops its daemon first, so it includes starting the browser; its warm runs go to the
+ * daemon that the cold run started, which is how `reel still` is used while writing a video.
+ */
 async function stills(results, chrome) {
   const png = (tool, s) => join(out, `${tool}-${s}-${STILL_FRAME}.png`);
   const tools = [
     {
       tool: "reel",
       cwd: join(bench, "reel"),
-      clear: () => rmSync(join(bench, "reel/.reel"), { recursive: true, force: true }),
+      clear: () => {
+        execFileSync("node", [reelBin, "stop", "--chrome", chrome], { cwd: join(bench, "reel") });
+        rmSync(join(bench, "reel/.reel"), { recursive: true, force: true });
+      },
+      done: () => execFileSync("node", [reelBin, "stop", "--chrome", chrome], { cwd: join(bench, "reel") }),
       cmd: (s) => ["node", [reelBin, "still", `scenes/${s}.ts`, "--frame", String(STILL_FRAME), "-o", png("reel", s), "--chrome", chrome]],
     },
     {
@@ -247,6 +257,7 @@ async function stills(results, chrome) {
       process.stdout.write(`${t.tool} still ${s}: cold ${Math.round(cold.ms)} ms, warm ${Math.round(median(warm))} ms\n`);
       save(results);
     }
+    t.done?.();
   }
 }
 

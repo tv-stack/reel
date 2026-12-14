@@ -119,12 +119,10 @@ export async function renderVideo(project: Project, o: VideoOptions, timings: Ti
   for (const t of tabs) t.sink = sink;
   const audioJob: Promise<{ report: PageAudioReport | null; chunks: WireChunk[] }> = (async () => {
     if (!config.audio) return { report: null, chunks: [] };
-    const t = performance.now();
     // Audio packets come through the same binding as video, marked segment -1.
     const report = await tabs[0]!.page.evaluate<PageAudioReport | null>(
       `window.__reel.audio(${from}, ${to}, ${o.audioBitrate ?? 192e3})`,
     );
-    if (process.env.REEL_DEBUG) console.error("audio ms", Math.round(performance.now() - t));
     return { report, chunks: audioChunks.splice(0) };
   })();
 

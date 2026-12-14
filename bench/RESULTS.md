@@ -1,73 +1,85 @@
-# Phase 0 bench results
+# Bench results (phase 1)
 
-## Verdict: go
+Phase 1 had two targets on this Mac: a warm still under 100 ms, and reel at least 1.3x faster than
+FFrames on scene (c) `blur`. Both hold:
 
-The criteria were: reel at least 3x faster than Remotion end to end, and equal to or faster than
-FFrames on scene (c). Both hold on this Mac, the second one narrowly:
+- **Blur scene: 1.15 s against FFrames' 1.75 s, 1.52x faster** (FFrames with Skia on Metal and
+  VideoToolbox, its fastest setup). Phase 0 took 1.46 s (1.2x). The win does not rest on parallel
+  encoders alone: with one encoder reel now takes about 1.5 s, still ahead of FFrames.
+- **Stills: 79 to 91 ms warm** (phase 0: 526 to 681 ms), **451 to 529 ms cold**. A warm still goes
+  to a daemon that keeps the browser, the page, the GL context, the bundle and the decoded images;
+  only the frame is drawn and encoded to PNG (Chrome's PNG encoder is about 25 ms of it).
+  FFrames is still faster at 42 to 64 ms warm.
+- **Every scene is faster than phase 0**: title 1.13 → 0.83 s, posters 1.35 → 1.10 s, blur
+  1.46 → 1.15 s. Against Remotion, reel is 6.9x to 13.5x faster; against Revideo 7.9x to 15.3x.
 
-- **Against Remotion, 5.6x to 9.4x faster** (best mode of each tool against the best of the
-  other): title 1.13 s vs 7.61 s, posters 1.35 s vs 7.57 s, blur 1.46 s vs 13.78 s. With the
-  hardware encoder, reel is still 3.5x to 6.1x faster.
-- **Against FFrames on scene (c), 1.2x faster**: 1.46 s vs 1.75 s (FFrames with Skia on Metal and
-  VideoToolbox, its fastest setup). The margin is thin, and it comes from reel's software path with
-  two encoders working at once (`--segments 2`, the default). With one encoder reel took 1.88 s
-  (slower than FFrames), and with Chrome's hardware encoder it takes 2.26 s (also slower). On
-  scenes (a) and (b) reel is also ahead: 1.13 s vs 1.72 s and 1.35 s vs 1.75 s.
+What changed, and what was tried and dropped:
 
-What the numbers do not show in reel's favour: FFrames draws a single still in 40 to 60 ms
-against reel's 0.5 to 0.7 s (reel starts a browser), and FFrames' hardware path is faster than
-Chrome's. What they do not show in FFrames' favour: an FFrames video is a Rust program, so every
-edit is a compile (the first build took 3.5 minutes and 4.5 GB of disk), and its images are
-decoded at compile time, not during the render.
+| Change | Effect on blur | Kept |
+| --- | --- | --- |
+| A small CDP client over a pipe in place of Playwright (whose import alone took about 210 ms); Chrome starts while the bundle is built | about −0.25 s on every command | yes |
+| The blur made at a quarter of the size (Canvas2D filter), written as JPEG, scaled up on the GPU | a sixteenth of the pixels to blur at setup; the page is ready (images loaded, blurs made) in about 230 ms | yes |
+| 3 software encoders on runs of frames that start on key frames (default `--segments 3`) | 1.5 → 1.15 s | yes |
+| Several pages (`--pages n`), each a separate renderer process | no gain over segments in one page: the encoders, not the drawing, are the limit | option, default 1 |
+| Hardware encoding (VideoToolbox through Chrome) | about 2.0 s at any number of encoders or pages: Chrome's path tops out near 150 to 195 fps on this machine | option `--hw` |
+| RGBA to I420 on the GPU and reading it back (a quarter less data) with a pixel buffer | slower: the readback stalls, and a WebGL canvas copied into another context gives an older frame | no |
+| Asynchronous readback (fence, then read) | no change | no |
+| PNG of a still encoded on the GPU side and uploaded raw | the 6 MB upload took 160 ms, more than Chrome's PNG encoder | no |
+
+Encoding trade-offs: software encoding with 3 encoders is the fastest and is the default; it uses
+every core (about 740 MB peak). Hardware encoding leaves the CPU nearly idle and makes smaller
+files at the same bitrate, but is slower here. More segments than 3 do not help on 8 cores.
 
 <!-- table:start -->
 | Scene | Tool | Encode / backend | Time to MP4 (median of 3) | fps | Peak memory | File size | reel's best is |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| title | reel | hw (WebCodecs, VideoToolbox) | 2.13 s | 141 | 511 MB | 2.4 MB |  |
-| title | reel | sw (WebCodecs, OpenH264) | 1.13 s | 264.7 | 582 MB | 3.5 MB |  |
-| title | remotion | sw (x264, CRF 18) | 7.67 s | 39.1 | 2330 MB | 2.7 MB | 6.8x faster |
-| title | remotion | hw (VideoToolbox) | 7.61 s | 39.4 | 1804 MB | 7.5 MB | 6.7x faster |
-| title | revideo | sw (ffmpeg exporter, x264) | 6.38 s | 47 | 1383 MB | 0.7 MB | 5.6x faster |
-| title | fframes | sw (x264, CRF 18), CPU renderer | 2.29 s | 131.1 | 1751 MB | 1.3 MB | 2.0x faster |
-| title | fframes | sw (x264, CRF 18), Skia on Metal | 2.15 s | 139.4 | 2220 MB | 1.3 MB | 1.9x faster |
-| title | fframes | hw (VideoToolbox), Skia on Metal | 1.72 s | 174.7 | 55 MB | 2.1 MB | 1.5x faster |
-| posters | reel | hw (WebCodecs, VideoToolbox) | 2.16 s | 138.6 | 597 MB | 6.8 MB |  |
-| posters | reel | sw (WebCodecs, OpenH264) | 1.35 s | 222.9 | 660 MB | 9.9 MB |  |
-| posters | remotion | sw (x264, CRF 18) | 8.21 s | 36.5 | 2602 MB | 3.4 MB | 6.1x faster |
-| posters | remotion | hw (VideoToolbox) | 7.57 s | 39.6 | 2143 MB | 17.6 MB | 5.6x faster |
-| posters | revideo | sw (ffmpeg exporter, x264) | 12.58 s | 23.8 | 1634 MB | 0.8 MB | 9.3x faster |
-| posters | fframes | sw (x264, CRF 18), CPU renderer | 5.31 s | 56.5 | 1936 MB | 2 MB | 3.9x faster |
-| posters | fframes | sw (x264, CRF 18), Skia on Metal | 2.41 s | 124.3 | 2605 MB | 1.9 MB | 1.8x faster |
-| posters | fframes | hw (VideoToolbox), Skia on Metal | 1.75 s | 171 | 200 MB | 7.1 MB | 1.3x faster |
-| blur | reel | hw (WebCodecs, VideoToolbox) | 2.26 s | 132.6 | 688 MB | 9 MB |  |
-| blur | reel | sw (WebCodecs, OpenH264) | 1.46 s | 205.1 | 747 MB | 8.7 MB |  |
-| blur | remotion | sw (x264, CRF 18) | 15.72 s | 19.1 | 2830 MB | 10.9 MB | 10.7x faster |
-| blur | remotion | hw (VideoToolbox) | 13.78 s | 21.8 | 2384 MB | 16.3 MB | 9.4x faster |
-| blur | revideo | sw (ffmpeg exporter, x264) | 17.43 s | 17.2 | 1561 MB | 4.5 MB | 11.9x faster |
-| blur | fframes | sw (x264, CRF 18), CPU renderer | 15.45 s | 19.4 | 2953 MB | 7.4 MB | 10.6x faster |
-| blur | fframes | sw (x264, CRF 18), Skia on Metal | 4.40 s | 68.2 | 2648 MB | 7.9 MB | 3.0x faster |
-| blur | fframes | hw (VideoToolbox), Skia on Metal | 1.75 s | 171.3 | 141 MB | 8.1 MB | 1.2x faster |
+| title | reel | hw (WebCodecs, VideoToolbox, 3 encoders) | 1.90 s | 157.7 | 520 MB | 2.1 MB |  |
+| title | reel | sw (WebCodecs, OpenH264, 3 encoders) | 0.83 s | 359.8 | 611 MB | 3.5 MB |  |
+| title | remotion | sw (x264, CRF 18) | 8.05 s | 37.2 | 2328 MB | 2.7 MB | 9.7x faster |
+| title | remotion | hw (VideoToolbox) | 7.54 s | 39.8 | 1796 MB | 7.5 MB | 9.0x faster |
+| title | revideo | sw (ffmpeg exporter, x264) | 6.59 s | 45.5 | 1452 MB | 0.7 MB | 7.9x faster |
+| title | fframes | sw (x264, CRF 18), CPU renderer | 2.32 s | 129.1 | 1750 MB | 1.3 MB | 2.8x faster |
+| title | fframes | sw (x264, CRF 18), Skia on Metal | 1.86 s | 161.6 | 2501 MB | 1.3 MB | 2.2x faster |
+| title | fframes | hw (VideoToolbox), Skia on Metal | 1.72 s | 174.5 | 55 MB | 2.1 MB | 2.1x faster |
+| posters | reel | hw (WebCodecs, VideoToolbox, 3 encoders) | 1.95 s | 153.7 | 612 MB | 6.3 MB |  |
+| posters | reel | sw (WebCodecs, OpenH264, 3 encoders) | 1.10 s | 272.3 | 720 MB | 9.8 MB |  |
+| posters | remotion | sw (x264, CRF 18) | 8.25 s | 36.4 | 2657 MB | 3.4 MB | 7.5x faster |
+| posters | remotion | hw (VideoToolbox) | 7.61 s | 39.4 | 2148 MB | 17.6 MB | 6.9x faster |
+| posters | revideo | sw (ffmpeg exporter, x264) | 12.60 s | 23.8 | 1692 MB | 0.8 MB | 11.4x faster |
+| posters | fframes | sw (x264, CRF 18), CPU renderer | 5.53 s | 54.2 | 1801 MB | 2 MB | 5.0x faster |
+| posters | fframes | sw (x264, CRF 18), Skia on Metal | 2.40 s | 125.1 | 2613 MB | 1.9 MB | 2.2x faster |
+| posters | fframes | hw (VideoToolbox), Skia on Metal | 1.76 s | 170.6 | 212 MB | 7.1 MB | 1.6x faster |
+| blur | reel | hw (WebCodecs, VideoToolbox, 3 encoders) | 1.99 s | 150.6 | 651 MB | 8.6 MB |  |
+| blur | reel | sw (WebCodecs, OpenH264, 3 encoders) | 1.15 s | 261.6 | 737 MB | 7.9 MB |  |
+| blur | remotion | sw (x264, CRF 18) | 15.44 s | 19.4 | 2786 MB | 10.9 MB | 13.5x faster |
+| blur | remotion | hw (VideoToolbox) | 13.38 s | 22.4 | 2325 MB | 16.3 MB | 11.7x faster |
+| blur | revideo | sw (ffmpeg exporter, x264) | 17.59 s | 17.1 | 1586 MB | 4.5 MB | 15.3x faster |
+| blur | fframes | sw (x264, CRF 18), CPU renderer | 15.13 s | 19.8 | 2983 MB | 7.4 MB | 13.2x faster |
+| blur | fframes | sw (x264, CRF 18), Skia on Metal | 4.60 s | 65.2 | 2630 MB | 7.9 MB | 4.0x faster |
+| blur | fframes | hw (VideoToolbox), Skia on Metal | 1.75 s | 171 | 142 MB | 8.1 MB | 1.5x faster |
 
 | Scene | Tool | Still, cold | Still, warm (median of 3) |
 | --- | --- | ---: | ---: |
-| title | reel | 534 ms | 526 ms |
-| title | remotion | 7369 ms | 2056 ms |
-| title | fframes | 78 ms | 41 ms |
-| posters | reel | 610 ms | 574 ms |
-| posters | remotion | 6690 ms | 2082 ms |
-| posters | fframes | 219 ms | 63 ms |
-| blur | reel | 695 ms | 681 ms |
-| blur | remotion | 6755 ms | 2159 ms |
-| blur | fframes | 124 ms | 62 ms |
+| title | reel | 529 ms | 79 ms |
+| title | remotion | 7307 ms | 2028 ms |
+| title | fframes | 88 ms | 42 ms |
+| posters | reel | 451 ms | 87 ms |
+| posters | remotion | 6469 ms | 2079 ms |
+| posters | fframes | 225 ms | 64 ms |
+| blur | reel | 492 ms | 91 ms |
+| blur | remotion | 6290 ms | 2157 ms |
+| blur | fframes | 129 ms | 62 ms |
 
 Machine: Apple M2, 16 GB, macOS 27.2.1, Node v22.23.2.
 <!-- table:end -->
 
-"reel's best is" compares each row with reel's fastest mode on the same scene.
+"reel's best is" compares each row with reel's fastest mode on the same scene. Phase 0 (same
+machine): reel sw 1.13 / 1.35 / 1.46 s and hw 2.13 / 2.16 / 2.26 s on title / posters / blur;
+stills 534 to 695 ms cold and 526 to 681 ms warm. The other tools' times moved by less than 5%.
 
 ## Agent test
 
-Each tool got a fresh Claude agent and the same brief: "10-second intro for a film: poster,
+Run in phase 0. Each tool got a fresh Claude agent and the same brief: "10-second intro for a film: poster,
 title, rating, fade out" (1920x1080, 30 fps, the same poster image). Each worked in its own
 folder with the tool installed, could read the tool's installed source and the bench scenes of
 that tool, logged every render and still in `LOG.md`, and checked its own output.
@@ -91,7 +103,9 @@ now says. Each agent's source and log are in `bench/agent/` and `bench/<tool>/ag
 ## Method
 
 - **Machine.** See the line under the table. Nothing else heavy ran during the render
-  measurements. Disk was nearly full, which ruled out more runs and some setups (below).
+  measurements. Disk was tight, which ruled out more runs and some setups (below).
+- **reel's settings** are its defaults: software (`--sw`), 3 encoders, 1 page, 8 Mbit/s; the hw
+  rows add `--hw`.
 - **Scenes** (1920x1080, 30 fps, 300 frames), the same moves in every tool, each frame computed
   from its number: (a) `title`: gradient, a title springing in, a growing bar, a subtitle, a
   ticker, a fade out; (b) `posters`: 50 posters (400x600 JPEG) in 5 rows sliding in turn;
@@ -118,16 +132,18 @@ now says. Each agent's source and log are in `bench/agent/` and `bench/<tool>/ag
   CRF 18 or VideoToolbox at 8 Mbit/s. Every output was checked by eye at the same frames.
   Revideo writes 301 frames for a 300-frame scene and adds a silent AAC track; both are in its
   time.
-- **Stills** render frame 150 to a PNG. Cold: caches cleared first (reel's bundle cache,
-  Remotion's webpack cache). Warm: the median of 3 more runs of the same command. Revideo 0.11 has
+- **Stills** render frame 150 to a PNG. Cold: caches cleared first (reel's bundle cache and its
+  daemon stopped, so the cold run includes starting the browser; Remotion's webpack cache). Warm:
+  the median of 3 more runs of the same command; reel's go to the daemon the cold run started,
+  as they do while a video is being written. Revideo 0.11 has
   no single-frame command (a still means rendering a video), so it has no row.
 - **Hardware encoding** is a mode of reel, Remotion and FFrames. Revideo 0.11's FFmpeg exporter
   always uses x264, so it has only a software row.
 - **FFrames setups.** Its default CPU renderer, and Skia on Metal (`--renderer gpu`), each with
   x264, and Skia on Metal with VideoToolbox. Its prebuilt FFmpeg wants a newer libx264 than
   Homebrew's, so `bench/fframes/build.sh` builds FFmpeg from source against Homebrew's x264.
-- **reel's blur** is done once per image when the scene is set up (a 24 px Canvas2D blur, kept as
-  an image); the other tools blur on every frame (CSS or canvas filters, SVG `feGaussianBlur`).
+- **reel's blur** is done once per image when the scene is set up (a 24 px Canvas2D blur at a
+  quarter of the size, kept as an image and scaled up when drawn); the other tools blur on every frame (CSS or canvas filters, SVG `feGaussianBlur`).
   The video looks the same because the blur radius does not change; a scene that animated the
   radius would cost reel more.
 - **Reproduce:** see "Bench" in `AGENTS.md`. `node bench/run.mjs` reruns everything and rewrites

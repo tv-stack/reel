@@ -22,3 +22,7 @@ pnpm reel render examples/title-intro/scene.ts -o out/title-intro.mp4
 Examples with music or images make them with a script in `tools/` (nothing is downloaded); the
 `public/` folders they write are not committed. A browser test runs `reel check` on every
 example and fails on any problem.
+
+Every example is under MIT-0 (MIT No Attribution), as are the templates of `reel init`: start your
+own project from one and it stays yours, under any license you pick. The rest of the repository is
+under the AGPL-3.0 (see COMMERCIAL-LICENSE.md for the other option).

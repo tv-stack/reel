@@ -26,7 +26,12 @@ from `docs/` in the repository); runnable examples are in `examples/`.
 
 Node 22.18 or later and a Chromium: `REEL_CHROME=/path/to/chrome`, or Playwright's
 (`npx playwright install chromium-headless-shell`). In this repository, `pnpm install` sets
-everything up.
+everything up. From npm (once it is published):
+
+```sh
+npm install --save-dev @js-stack/reel
+npx reel init my-video --template title
+```
 
 ```ts
 // intro.ts
@@ -626,6 +631,18 @@ with its own `file` and `line`).
 | `nondeterministic` | error | `Math.random()`, `Date.now()`, `new Date()` or `performance.now()` in the source |
 | `audio-out-of-range` | warning | An audio track starts after the last frame |
 | `bundle-failed`, `composition-invalid`, `setup-failed`, `pose-failed` | error | The composition did not build or start: one problem with its `file:line` |
+
+## License
+
+reel's code is dual licensed: the AGPL-3.0 (version 3 only, `LICENSE`), or a commercial license
+from tv-stack (`COMMERCIAL-LICENSE.md`). Copyright tv-stack.
+
+- **The videos you render are yours.** The license covers reel's code, not its output.
+- **Templates and examples are MIT-0.** The files `reel init` copies into your project, and the
+  repository's `examples/`, can be changed, shipped and kept closed, with no notice to keep.
+- **A commercial license** is for companies that cannot meet the AGPL (a closed product that
+  ships reel, or a service on it whose source they do not publish): open an issue or a discussion
+  on tv-stack/reel titled "Commercial license".
 
 ## Rules
 

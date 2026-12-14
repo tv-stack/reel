@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0 (copy, change and keep it closed; see the README)
 // A product trailer: four shots cut on the beat of public/music.wav (96 beats a minute), the
 // music faded in and out. Edit PRODUCT and the shots; `series` lays the shots end to end with a
 // short overlap for the cross-fades.

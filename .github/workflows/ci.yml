@@ -42,3 +42,10 @@ jobs:
       - run: pnpm docs:check
         env:
           REEL_CHROME: /usr/bin/google-chrome
+      # The package as npm would get it: built, installed from its tarball into an empty folder,
+      # and used there (a still, a check, a render, an import).
+      - run: pnpm pack:reel
+      - run: node packages/reel/scripts/pack-smoke.mjs
+        env:
+          REEL_CHROME: /usr/bin/google-chrome
+      - run: npm pack --dry-run ./packages/reel/.pack

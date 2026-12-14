@@ -13,15 +13,20 @@ const pkgRoot = resolve(here, "../..");
 const runtime = join(pkgRoot, "src/browser/runtime.ts");
 const studioFrame = join(pkgRoot, "src/studio/frame.ts");
 
-/** The renderer's source: REEL_STACK_DIR, or the .stack checkout next to this repo's root. */
+/**
+ * The renderer's source: REEL_STACK_DIR, the .stack checkout next to this repo's root, or the copy
+ * the published package carries in vendor/ (the renderer is not on npm, so the package brings its
+ * TypeScript source and bundles it like the rest of the page).
+ */
 export function rendererEntry(): string {
   const candidates = [
-    process.env.REEL_STACK_DIR,
-    resolve(pkgRoot, "../../.stack"),
-    resolve(process.cwd(), ".stack"),
+    process.env.REEL_STACK_DIR && join(process.env.REEL_STACK_DIR, "packages/renderer/src"),
+    resolve(pkgRoot, "../../.stack/packages/renderer/src"),
+    resolve(process.cwd(), ".stack/packages/renderer/src"),
+    join(pkgRoot, "vendor/renderer/src"),
   ].filter((d): d is string => !!d);
   for (const dir of candidates) {
-    const file = join(dir, "packages/renderer/src/index.ts");
+    const file = join(dir, "index.ts");
     if (existsSync(file)) return file;
   }
   throw new ReelError(

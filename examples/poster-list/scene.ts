@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0 (copy, change and keep it closed; see the README)
 // A poster list driven by data.json: one row per film (a poster drawn as a gradient with the
 // film's initial, its title, genre and year, and a rating bar), the rows coming in one after the
 // other. Change data.json and the video follows: the length grows with the number of films.

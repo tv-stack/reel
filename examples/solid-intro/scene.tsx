@@ -1,4 +1,5 @@
 /** @jsxImportSource @js-stack/reel/solid */
+// SPDX-License-Identifier: MIT-0 (copy, change and keep it closed; see the README)
 // The same 6-second intro as ../react-intro, written in Solid: a title that springs in, then
 // three features one after the other (<Series>), each fading in and out (useFade).
 import { interpolate, spring } from "@js-stack/reel";

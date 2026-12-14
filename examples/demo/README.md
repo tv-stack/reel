@@ -17,3 +17,9 @@ The middle card of the carousel grows to 1.12x around its center. Its row first 
 where the grown card's ring covered the bottom of the heading above it in every card's turn;
 `reel check` reports that as `text-covered` (the ring, the heading, the frames). The row now sits
 at y 290, and the check passes with no problem.
+
+## License
+
+This example is under MIT-0 (MIT No Attribution): copy it into your project, change it and keep it
+closed, with no notice to keep. reel itself is under the AGPL-3.0 (or a commercial license); the
+videos you render are yours.

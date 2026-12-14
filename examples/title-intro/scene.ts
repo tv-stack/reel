@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0 (copy, change and keep it closed; see the README)
 // A 6-second title intro on the stage API: a kicker, a title that springs in, an accent line
 // that draws itself, a subtitle, and a fade to black. Edit TEXT and COLORS.
 //   reel still scene.ts --frame 60 · reel sheet scene.ts · reel check scene.ts · reel render scene.ts

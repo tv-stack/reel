@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0 (copy, change and keep it closed; see the README)
 // A 27.4 s demo of reel, in Vietnamese: a title, a carousel of posters from data.json, a blur that
 // comes into focus, three facts, and a closing card. The posters (tools/posters.mjs) and the music
 // (tools/music.mjs) are made by the scripts next to this file.
@@ -33,7 +34,7 @@ const LENGTH = CLOSE.from + CLOSE.durationInFrames;
 const FACT_LINES = [
   { big: "Ảnh một khung dưới 100 ms", small: "reel still và reel sheet: xem ngay khi đang viết" },
   { big: "Render song song, ghép không nén lại", small: "Nhiều bộ mã hoá chạy cùng lúc, nối thành một MP4" },
-  { big: "Mã nguồn mở, MIT", small: "TypeScript, WebGL và WebCodecs, chạy trong Chrome" },
+  { big: "Mã nguồn mở, AGPL-3.0", small: "TypeScript, WebGL và WebCodecs, chạy trong Chrome" },
 ];
 
 const ease = Easing.inOut(Easing.cubic);
@@ -181,7 +182,7 @@ export default defineComposition({
       while (!s.fit(name).fits && name.fontSize > 48) name.fontSize -= 4;
       const line = s.node({ name: "close line", x: W / 2, y: 560, w: 0, h: 8, radius: 4, color: COLORS.accent });
       const url = s.node({ name: "repo", x: SAFE_X, y: 600, w: W - 2 * SAFE_X, text: "github.com/tv-stack/reel", fontSize: 60, fontWeight: 600, color: COLORS.accent, textAlign: "center" });
-      const tag = s.node({ name: "tagline", x: SAFE_X, y: 700, w: W - 2 * SAFE_X, text: "Làm video bằng code. Mã nguồn mở, MIT.", fontSize: 40, color: COLORS.soft, textAlign: "center" });
+      const tag = s.node({ name: "tagline", x: SAFE_X, y: 700, w: W - 2 * SAFE_X, text: "Làm video bằng code. Mã nguồn mở, AGPL-3.0.", fontSize: 40, color: COLORS.soft, textAlign: "center" });
       return (f) => {
         bg.alpha = interpolate(f, [0, 20], [0, 1]);
         const sp = spring({ frame: f, fps: FPS, delay: 12, config: { damping: 13 } });

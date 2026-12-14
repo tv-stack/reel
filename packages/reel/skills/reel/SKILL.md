@@ -99,6 +99,13 @@ The repository's `examples/` folder has small, complete compositions that pass `
 `trailer-audio` (cuts on the beat of a music track), and the same intro in `react-intro` and
 `solid-intro`. Start from the closest one, or from `reel init --template`.
 
+## License
+
+reel's code is AGPL-3.0-only (or a commercial license from tv-stack). The videos you render are
+the user's, whatever they are for. The files `reel init` copies and the repository's examples
+are MIT-0, so a project started from them can use any license; keep their
+`SPDX-License-Identifier: MIT-0` line when you copy one.
+
 ## Common mistakes
 
 [reference/mistakes.md](reference/mistakes.md) lists the mistakes agents made with reel and the

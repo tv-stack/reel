@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0 (copy, change and keep it closed; see the README)
 // Writes the demo's poster art to public/posters/1..8.png: abstract shapes (a gradient sky, a
 // sun or moon, rings, hills, stripes) drawn pixel by pixel from a seed. No real posters, logos or
 // names: every image is made here. Run: node tools/posters.mjs

@@ -2,7 +2,8 @@
 
 ## What you need
 
-- **Node 22.18 or later.** reel runs its TypeScript as is (Node strips the types).
+- **Node 22.18 or later.** Compositions are TypeScript (or JavaScript); reel bundles them
+  itself, so there is no build step to set up.
 - **A Chromium.** Point `REEL_CHROME` (or `--chrome`) at a Chrome or Chromium binary, or install
   Playwright's headless shell once: `npx playwright install chromium-headless-shell`. reel finds
   it in Playwright's cache. It drives the browser itself over the DevTools protocol; Playwright
@@ -17,6 +18,12 @@ npx reel --help
 `@js-stack/reel` (and `/solid`, `/react`, `/browser`) to its own copy. A folder with nothing but
 `intro.ts` renders. Install the package next to your files only for your editor's types. Solid
 and React compositions also need `solid-js` or `react` installed where the CLI can find them.
+
+## License in one paragraph
+
+reel's code is under the AGPL-3.0, or a commercial license for closed products and services
+([License](license.md)). The videos you render are yours, and the files `reel init` copies into
+your project are under MIT-0, so your project stays under whatever license you choose.
 
 ## A first video
 

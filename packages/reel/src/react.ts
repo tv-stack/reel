@@ -25,12 +25,14 @@ import type { Composition, CompositionConfig } from "./core/composition.ts";
 import { sequence } from "./core/sequence.ts";
 import type { Stage } from "./draw/stage.ts";
 
-/** The props of `<view>` and `<text>`: the renderer's node props, and reel's `wrap` and `name`. */
+/** The props of `<view>` and `<text>`: the renderer's node props, and reel's `wrap`, `name` and `allowOverlap`. */
 export interface ElementProps extends NodeProps {
   /** Text only: lines wrap at `w` (reported by `reel check` as `text-wrapped` when not set). */
   wrap?: boolean;
   /** A name for the node in `reel check`'s problems. */
   name?: string;
+  /** It may overlap texts on purpose: `reel check` does not report `text-overlap` or `text-covered` for it. */
+  allowOverlap?: boolean;
   children?: ReactNode;
   ref?: Ref<Node>;
   key?: Key | null;

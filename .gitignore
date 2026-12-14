@@ -8,3 +8,6 @@ bench/*/output/
 *.log
 .DS_Store
 *.mp4
+
+# Made by the examples' scripts (node tools/*.mjs)
+examples/demo/public/

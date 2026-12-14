@@ -14,5 +14,9 @@
 | Setting props in `setup` only for frame 0 | Later frames keep the last pose | Set every animated prop in the returned function, for every frame |
 | A render to check every change | Slow loop | `reel sheet` (whole timeline) and `reel still` (detail); render once at the end |
 | A JSX `<text>` with a `w` but no `wrap` | It wraps (the renderer's default for JSX), `text-wrapped` | `wrap` if it should wrap, `maxLines={1}` if not |
-| `lineHeight: 1.1` read as a multiplier | The text is squashed into a thin line | It is in pixels: `lineHeight: Math.round(fontSize * 1.1)` |
+| `lineHeight: 1.1` read as a multiplier | The text is squashed into a thin line (`line-height-small`) | It is in pixels: `lineHeight: Math.round(fontSize * 1.1)` |
+| A card that scales up near a heading | At its largest it covers the heading (`text-covered`) | Leave room for the largest `scale` (it grows around its center), or move the row down |
+| A sticker or frame meant to sit on a text | `text-covered` or `text-overlap` | `allowOverlap: true` on it |
+| No `package.json` in the folder | Worry that `@js-stack/reel` will not resolve | It does: the CLI bundles the entry and resolves the package to its own copy |
+| `--hw` with `--deterministic`, or expecting two fast renders to match byte for byte | `usage` error, or files that differ in a few bits | `--deterministic` (software only) for files that must match |
 | A still looks stale after editing | The daemon kept an old page | It rebuilds on file changes; if not, `reel stop` and run again |

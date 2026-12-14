@@ -33,6 +33,8 @@ export interface ReelTab {
   timings: ReelPage["timings"] & { page: number };
   /** Where the page's chunks go now. */
   sink: ((chunks: WireChunk[]) => Promise<void>) | null;
+  /** Whether anything was called in the page since it started. */
+  used?: boolean;
 }
 
 /** One composition, open in the browser. */
@@ -54,6 +56,12 @@ export interface Project {
   /** Starts making pages up to `n` and returns them each as its own promise, so that work can
    * start on the first ready page while the others still load. */
   startTabs(n: number): Promise<ReelTab>[];
+  /** A new page outside the pool (its own renderer process); close it with `closeTab`. */
+  openTab(): Promise<ReelTab>;
+  /** The pool's first page if nothing was called in it yet (it leaves the pool), else a new page. */
+  takeTab(): Promise<ReelTab>;
+  /** Closes a page from `openTab` or `takeTab`. */
+  closeTab(tab: ReelTab): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -101,7 +109,7 @@ async function openProject(
   let hash = createHash("sha1").update(built.code).digest("hex");
   let map = built.map ? new SourceMap(built.map) : null;
   let files = built.files;
-  const server: Server = await serve(built.code, publicDir ? resolve(publicDir) : null);
+  const server: Server = await serve(built.code, publicDir ? resolve(publicDir) : null, cacheDir);
   let pool: Promise<ReelTab>[] = [];
   const pages: CdpPage[] = [];
 
@@ -156,6 +164,7 @@ async function openProject(
       return files;
     },
     async call<T>(tab: ReelTab, expression: string) {
+      tab.used = true;
       const r = await tab.page.evaluate<PageResult<T>>(`window.__reel.${expression}`);
       if (!r.ok) throw project.error(r.error);
       return r.value;
@@ -185,6 +194,22 @@ async function openProject(
     },
     async tabs(n) {
       return Promise.all(project.startTabs(n));
+    },
+    openTab: () => newTab(),
+    async takeTab() {
+      const first = pool[0];
+      const tab = first && (await first.catch(() => null));
+      if (tab && !tab.used && pool[0] === first) {
+        pool.shift();
+        return tab;
+      }
+      return newTab();
+    },
+    async closeTab(tab) {
+      const i = pages.indexOf(tab.page);
+      if (i < 0) return;
+      pages.splice(i, 1);
+      await tab.page.close().catch(() => {});
     },
     async close() {
       await dropPages();

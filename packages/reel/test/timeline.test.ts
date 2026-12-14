@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { audioGain, normalizeAudioTrack } from "../src/core/audio.ts";
 import { defineComposition } from "../src/core/composition.ts";
 import { sequence, series } from "../src/core/sequence.ts";
-import { splitFrames } from "../src/shared/segments.ts";
+import { fixedRuns, splitFrames } from "../src/shared/segments.ts";
 
 describe("sequence", () => {
   it("covers from to from + durationInFrames - 1 and counts from 0", () => {
@@ -106,5 +106,16 @@ describe("splitFrames", () => {
       [70, 130],
       [130, 140],
     ]);
+  });
+});
+
+describe("fixedRuns", () => {
+  it("cuts runs from the video alone: about one per 5 s, at most 8, on key frames", () => {
+    expect(fixedRuns(0, 300, 30).map((r) => [r.from, r.to])).toEqual([[0, 180], [180, 300]]);
+    expect(fixedRuns(0, 90, 30)).toEqual([{ index: 0, from: 0, to: 90 }]);
+    const long = fixedRuns(0, 1800, 30);
+    expect(long.length).toBe(8);
+    for (const r of long) expect(r.from % 60).toBe(0);
+    expect(long[long.length - 1]!.to).toBe(1800);
   });
 });

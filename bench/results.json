@@ -12,7 +12,8 @@
       "medianMs": 8055,
       "fps": 37.2,
       "peakMB": 2328,
-      "sizeMB": 2.7
+      "sizeMB": 2.7,
+      "date": "2026-12-14"
     },
     "remotion|hw (VideoToolbox)|title": {
       "tool": "remotion",
@@ -26,7 +27,8 @@
       "medianMs": 7538,
       "fps": 39.8,
       "peakMB": 1796,
-      "sizeMB": 7.5
+      "sizeMB": 7.5,
+      "date": "2026-12-14"
     },
     "remotion|sw (x264, CRF 18)|posters": {
       "tool": "remotion",
@@ -40,7 +42,8 @@
       "medianMs": 8251,
       "fps": 36.4,
       "peakMB": 2657,
-      "sizeMB": 3.4
+      "sizeMB": 3.4,
+      "date": "2026-12-14"
     },
     "remotion|hw (VideoToolbox)|posters": {
       "tool": "remotion",
@@ -54,7 +57,8 @@
       "medianMs": 7606,
       "fps": 39.4,
       "peakMB": 2148,
-      "sizeMB": 17.6
+      "sizeMB": 17.6,
+      "date": "2026-12-14"
     },
     "remotion|sw (x264, CRF 18)|blur": {
       "tool": "remotion",
@@ -68,7 +72,8 @@
       "medianMs": 15442,
       "fps": 19.4,
       "peakMB": 2786,
-      "sizeMB": 10.9
+      "sizeMB": 10.9,
+      "date": "2026-12-14"
     },
     "remotion|hw (VideoToolbox)|blur": {
       "tool": "remotion",
@@ -82,7 +87,8 @@
       "medianMs": 13385,
       "fps": 22.4,
       "peakMB": 2325,
-      "sizeMB": 16.3
+      "sizeMB": 16.3,
+      "date": "2026-12-14"
     },
     "revideo|sw (ffmpeg exporter, x264)|title": {
       "tool": "revideo",
@@ -96,7 +102,8 @@
       "medianMs": 6593,
       "fps": 45.5,
       "peakMB": 1452,
-      "sizeMB": 0.7
+      "sizeMB": 0.7,
+      "date": "2026-12-14"
     },
     "revideo|sw (ffmpeg exporter, x264)|posters": {
       "tool": "revideo",
@@ -110,7 +117,8 @@
       "medianMs": 12601,
       "fps": 23.8,
       "peakMB": 1692,
-      "sizeMB": 0.8
+      "sizeMB": 0.8,
+      "date": "2026-12-14"
     },
     "revideo|sw (ffmpeg exporter, x264)|blur": {
       "tool": "revideo",
@@ -124,7 +132,8 @@
       "medianMs": 17586,
       "fps": 17.1,
       "peakMB": 1586,
-      "sizeMB": 4.5
+      "sizeMB": 4.5,
+      "date": "2026-12-14"
     },
     "fframes|sw (x264, CRF 18), CPU renderer|title": {
       "tool": "fframes",
@@ -138,7 +147,8 @@
       "medianMs": 2323,
       "fps": 129.1,
       "peakMB": 1750,
-      "sizeMB": 1.3
+      "sizeMB": 1.3,
+      "date": "2026-12-14"
     },
     "fframes|sw (x264, CRF 18), CPU renderer|posters": {
       "tool": "fframes",
@@ -152,7 +162,8 @@
       "medianMs": 5531,
       "fps": 54.2,
       "peakMB": 1801,
-      "sizeMB": 2
+      "sizeMB": 2,
+      "date": "2026-12-14"
     },
     "fframes|sw (x264, CRF 18), CPU renderer|blur": {
       "tool": "fframes",
@@ -166,7 +177,8 @@
       "medianMs": 15130,
       "fps": 19.8,
       "peakMB": 2983,
-      "sizeMB": 7.4
+      "sizeMB": 7.4,
+      "date": "2026-12-14"
     },
     "fframes|sw (x264, CRF 18), Skia on Metal|title": {
       "tool": "fframes",
@@ -180,7 +192,8 @@
       "medianMs": 1857,
       "fps": 161.6,
       "peakMB": 2501,
-      "sizeMB": 1.3
+      "sizeMB": 1.3,
+      "date": "2026-12-14"
     },
     "fframes|sw (x264, CRF 18), Skia on Metal|posters": {
       "tool": "fframes",
@@ -194,7 +207,8 @@
       "medianMs": 2398,
       "fps": 125.1,
       "peakMB": 2613,
-      "sizeMB": 1.9
+      "sizeMB": 1.9,
+      "date": "2026-12-14"
     },
     "fframes|sw (x264, CRF 18), Skia on Metal|blur": {
       "tool": "fframes",
@@ -208,7 +222,8 @@
       "medianMs": 4604,
       "fps": 65.2,
       "peakMB": 2630,
-      "sizeMB": 7.9
+      "sizeMB": 7.9,
+      "date": "2026-12-14"
     },
     "fframes|hw (VideoToolbox), Skia on Metal|title": {
       "tool": "fframes",
@@ -222,7 +237,8 @@
       "medianMs": 1719,
       "fps": 174.5,
       "peakMB": 55,
-      "sizeMB": 2.1
+      "sizeMB": 2.1,
+      "date": "2026-12-14"
     },
     "fframes|hw (VideoToolbox), Skia on Metal|posters": {
       "tool": "fframes",
@@ -236,7 +252,8 @@
       "medianMs": 1759,
       "fps": 170.6,
       "peakMB": 212,
-      "sizeMB": 7.1
+      "sizeMB": 7.1,
+      "date": "2026-12-14"
     },
     "fframes|hw (VideoToolbox), Skia on Metal|blur": {
       "tool": "fframes",
@@ -250,91 +267,161 @@
       "medianMs": 1754,
       "fps": 171,
       "peakMB": 142,
-      "sizeMB": 8.1
+      "sizeMB": 8.1,
+      "date": "2026-12-14"
     },
-    "reel|hw (WebCodecs, VideoToolbox, 1 page)|title": {
+    "reel|hw (WebCodecs, VideoToolbox, 1 encoder)|title": {
       "tool": "reel",
-      "mode": "hw (WebCodecs, VideoToolbox, 1 page)",
+      "mode": "hw (WebCodecs, VideoToolbox, 1 encoder)",
       "scene": "title",
       "runs": [
-        1941,
-        1907,
-        1897
+        2289,
+        1884,
+        1883,
+        1881,
+        1888
       ],
-      "medianMs": 1907,
-      "fps": 157.3,
-      "peakMB": 531,
-      "sizeMB": 2.6
+      "medianMs": 1884,
+      "fps": 159.2,
+      "peakMB": 532,
+      "sizeMB": 2.6,
+      "date": "2026-12-14"
     },
-    "reel|hw (WebCodecs, VideoToolbox, 1 page)|posters": {
+    "reel|hw (WebCodecs, VideoToolbox, 1 encoder)|posters": {
       "tool": "reel",
-      "mode": "hw (WebCodecs, VideoToolbox, 1 page)",
+      "mode": "hw (WebCodecs, VideoToolbox, 1 encoder)",
       "scene": "posters",
       "runs": [
-        1940,
-        1941,
-        1943
+        1915,
+        1915,
+        1921,
+        1912,
+        1918
       ],
-      "medianMs": 1941,
-      "fps": 154.6,
-      "peakMB": 640,
-      "sizeMB": 8
+      "medianMs": 1915,
+      "fps": 156.7,
+      "peakMB": 644,
+      "sizeMB": 8,
+      "date": "2026-12-14"
     },
-    "reel|hw (WebCodecs, VideoToolbox, 1 page)|blur": {
+    "reel|hw (WebCodecs, VideoToolbox, 1 encoder)|blur": {
       "tool": "reel",
-      "mode": "hw (WebCodecs, VideoToolbox, 1 page)",
+      "mode": "hw (WebCodecs, VideoToolbox, 1 encoder)",
       "scene": "blur",
       "runs": [
-        2120,
-        2143,
-        2120
+        1921,
+        1915,
+        1914,
+        1916,
+        1917
       ],
-      "medianMs": 2120,
-      "fps": 141.5,
-      "peakMB": 668,
-      "sizeMB": 8.9
+      "medianMs": 1916,
+      "fps": 156.6,
+      "peakMB": 634,
+      "sizeMB": 8.9,
+      "date": "2026-12-14"
     },
-    "reel|sw (WebCodecs, OpenH264, 2 pages)|title": {
+    "reel|sw --deterministic (WebCodecs, OpenH264, a fresh page per 5 s)|title": {
       "tool": "reel",
-      "mode": "sw (WebCodecs, OpenH264, 2 pages)",
+      "mode": "sw --deterministic (WebCodecs, OpenH264, a fresh page per 5 s)",
       "scene": "title",
       "runs": [
-        946,
-        1652,
-        1004
+        963,
+        974,
+        963,
+        954,
+        956
       ],
-      "medianMs": 1004,
-      "fps": 298.8,
-      "peakMB": 698,
-      "sizeMB": 3.5
+      "medianMs": 963,
+      "fps": 311.5,
+      "peakMB": 794,
+      "sizeMB": 3.5,
+      "date": "2026-12-14"
     },
-    "reel|sw (WebCodecs, OpenH264, 2 pages)|posters": {
+    "reel|sw --deterministic (WebCodecs, OpenH264, a fresh page per 5 s)|posters": {
       "tool": "reel",
-      "mode": "sw (WebCodecs, OpenH264, 2 pages)",
+      "mode": "sw --deterministic (WebCodecs, OpenH264, a fresh page per 5 s)",
       "scene": "posters",
       "runs": [
+        1261,
+        1257,
+        1262,
         1253,
-        1345,
-        1245
+        1251
       ],
-      "medianMs": 1253,
-      "fps": 239.5,
-      "peakMB": 828,
-      "sizeMB": 9.8
+      "medianMs": 1257,
+      "fps": 238.6,
+      "peakMB": 987,
+      "sizeMB": 9.8,
+      "date": "2026-12-14"
     },
-    "reel|sw (WebCodecs, OpenH264, 2 pages)|blur": {
+    "reel|sw --deterministic (WebCodecs, OpenH264, a fresh page per 5 s)|blur": {
       "tool": "reel",
-      "mode": "sw (WebCodecs, OpenH264, 2 pages)",
+      "mode": "sw --deterministic (WebCodecs, OpenH264, a fresh page per 5 s)",
       "scene": "blur",
       "runs": [
-        1409,
-        1493,
-        1471
+        1239,
+        1232,
+        1236,
+        1241,
+        1239
       ],
-      "medianMs": 1471,
-      "fps": 203.9,
-      "peakMB": 851,
-      "sizeMB": 7.9
+      "medianMs": 1239,
+      "fps": 242.1,
+      "peakMB": 935,
+      "sizeMB": 7.9,
+      "date": "2026-12-14"
+    },
+    "reel|sw (WebCodecs, OpenH264, one page, an encoder per 2 s up to 3/4 of the cores)|title": {
+      "tool": "reel",
+      "mode": "sw (WebCodecs, OpenH264, one page, an encoder per 2 s up to 3/4 of the cores)",
+      "scene": "title",
+      "runs": [
+        828,
+        833,
+        836,
+        822,
+        821
+      ],
+      "medianMs": 828,
+      "fps": 362.2,
+      "peakMB": 697,
+      "sizeMB": 3.5,
+      "date": "2026-12-14"
+    },
+    "reel|sw (WebCodecs, OpenH264, one page, an encoder per 2 s up to 3/4 of the cores)|posters": {
+      "tool": "reel",
+      "mode": "sw (WebCodecs, OpenH264, one page, an encoder per 2 s up to 3/4 of the cores)",
+      "scene": "posters",
+      "runs": [
+        1099,
+        1096,
+        1102,
+        1118,
+        1107
+      ],
+      "medianMs": 1102,
+      "fps": 272.3,
+      "peakMB": 780,
+      "sizeMB": 9.8,
+      "date": "2026-12-14"
+    },
+    "reel|sw (WebCodecs, OpenH264, one page, an encoder per 2 s up to 3/4 of the cores)|blur": {
+      "tool": "reel",
+      "mode": "sw (WebCodecs, OpenH264, one page, an encoder per 2 s up to 3/4 of the cores)",
+      "scene": "blur",
+      "runs": [
+        1062,
+        1048,
+        1061,
+        1051,
+        1042
+      ],
+      "medianMs": 1051,
+      "fps": 285.6,
+      "peakMB": 788,
+      "sizeMB": 7.9,
+      "date": "2026-12-14"
     }
   },
   "stills": {
@@ -342,61 +429,74 @@
       "tool": "reel",
       "scene": "title",
       "coldMs": 446,
-      "warmMs": 80
+      "warmMs": 80,
+      "date": "2026-12-14"
     },
     "reel|posters": {
       "tool": "reel",
       "scene": "posters",
       "coldMs": 464,
-      "warmMs": 91
+      "warmMs": 91,
+      "date": "2026-12-14"
     },
     "reel|blur": {
       "tool": "reel",
       "scene": "blur",
       "coldMs": 652,
-      "warmMs": 91
+      "warmMs": 91,
+      "date": "2026-12-14"
     },
     "fframes|title": {
       "tool": "fframes",
       "scene": "title",
       "coldMs": 88,
-      "warmMs": 42
+      "warmMs": 42,
+      "date": "2026-12-14"
     },
     "fframes|posters": {
       "tool": "fframes",
       "scene": "posters",
       "coldMs": 225,
-      "warmMs": 64
+      "warmMs": 64,
+      "date": "2026-12-14"
     },
     "fframes|blur": {
       "tool": "fframes",
       "scene": "blur",
       "coldMs": 129,
-      "warmMs": 62
+      "warmMs": 62,
+      "date": "2026-12-14"
     },
     "remotion|title": {
       "tool": "remotion",
       "scene": "title",
       "coldMs": 7307,
-      "warmMs": 2028
+      "warmMs": 2028,
+      "date": "2026-12-14"
     },
     "remotion|posters": {
       "tool": "remotion",
       "scene": "posters",
       "coldMs": 6469,
-      "warmMs": 2079
+      "warmMs": 2079,
+      "date": "2026-12-14"
     },
     "remotion|blur": {
       "tool": "remotion",
       "scene": "blur",
       "coldMs": 6290,
-      "warmMs": 2157
+      "warmMs": 2157,
+      "date": "2026-12-14"
     }
   },
   "machine": {
     "cpu": "Apple M2",
+    "cores": 8,
     "memGB": 16,
-    "os": "27.2.1",
-    "node": "v22.23.2"
+    "os": "macOS 27.2.1",
+    "node": "v22.23.2",
+    "chrome": "Google Chrome for Testing 160.0.8195.19",
+    "reel": "422735a",
+    "date": "2026-12-14"
   }
 }

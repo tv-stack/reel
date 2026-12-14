@@ -13,7 +13,7 @@ The full reference is the package README (`@js-stack/reel`). This is what a comp
 
 | Member | What |
 | --- | --- |
-| `node(props, parent?)` | A node; props below. `name` labels it for `reel check` |
+| `node(props, parent?)` | A node; props below. `name` labels it for `reel check`; `allowOverlap: true` marks an overlap with texts as intended |
 | `sequence({ from, durationInFrames }, build)` | A scene shown in its run; `build(s)` returns `(local) => {}` |
 | `cover(color)` | A full-size node above everything, alpha 0: fade it in to fade to `color` |
 | `fit(node)` | `{ lines, width, height, naturalWidth, truncated, overflowsHeight, fits }` |

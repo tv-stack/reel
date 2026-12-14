@@ -87,8 +87,9 @@ describe.skipIf(!hasChrome())("in the browser", () => {
 
   it("joins runs encoded in parallel pages into one file that plays, without encoding again", async () => {
     const out = join(dir, "long3.mp4");
-    const r = await json("render", "long.ts", "-o", out, "--concurrency", "3", "--no-daemon");
-    expect(r.body.report).toMatchObject({ frames: 300, concurrency: 3, pages: 3, segments: 1 });
+    const r = await json("render", "long.ts", "-o", out, "--deterministic", "--concurrency", "3", "--no-daemon");
+    // 10 s: two fixed runs, each in a fresh page, both at once.
+    expect(r.body.report).toMatchObject({ frames: 300, concurrency: 2, pages: 2, segments: 1, deterministic: true });
     const list = await packets(out);
     // Every frame, at its time, each lasting one frame; a key frame every 2 s (where runs join).
     expect(list.length).toBe(300);
@@ -115,19 +116,32 @@ describe.skipIf(!hasChrome())("in the browser", () => {
       await browser.close();
       await server.close();
     }
-    // The same command makes the same file: each run has its own page and encoder.
-    const again = join(dir, "long3b.mp4");
-    await reel("render", "long.ts", "-o", again, "--concurrency", "3", "--no-daemon");
-    expect((await packets(again)).map((p) => p.hash)).toEqual(list.map((p) => p.hash));
     const sha = (f: string) => createHash("sha1").update(readFileSync(f)).digest("hex");
+    // The same file again, and with one page at a time: deterministic runs do not depend on
+    // --concurrency.
+    const again = join(dir, "long3b.mp4");
+    await reel("render", "long.ts", "-o", again, "--deterministic", "--concurrency", "3", "--no-daemon");
     expect(sha(again)).toBe(sha(out));
-    // One run at a time: the same frames and times.
     const one = join(dir, "long1.mp4");
-    const single = await json("render", "long.ts", "-o", one, "--concurrency", "1", "--no-daemon");
-    expect(single.body.report.concurrency).toBe(1);
-    expect((await packets(one)).map((p) => p.t)).toEqual(list.map((p) => p.t));
-    for (const f of [out, again, one]) rmSync(f);
-  }, 120_000);
+    const single = await json("render", "long.ts", "-o", one, "--deterministic", "--concurrency", "1", "--no-daemon");
+    expect(single.body.report).toMatchObject({ concurrency: 1, pages: 2 });
+    expect(sha(one)).toBe(sha(out));
+    // Through a daemon whose page already drew and encoded: still the same file (fresh pages).
+    await still("long.ts", 10, "long-warm.png");
+    await reel("render", "long.ts", "-o", join(dir, "warm.mp4"), "--frames", "0:60");
+    const daemon = join(dir, "long-daemon.mp4");
+    const viaDaemon = await json("render", "long.ts", "-o", daemon, "--deterministic");
+    expect(viaDaemon.body.daemon).toBe(true);
+    expect(sha(daemon)).toBe(sha(out));
+    // The default (one page, three encoders): the same frames and times, not promised the same bytes.
+    const fast = join(dir, "long-fast.mp4");
+    const quick = await json("render", "long.ts", "-o", fast, "--concurrency", "3", "--no-daemon");
+    expect(quick.body.report).toMatchObject({ concurrency: 3, pages: 1, segments: 3, deterministic: false });
+    const fastList = await packets(fast);
+    expect(fastList.map((p) => p.t)).toEqual(list.map((p) => p.t));
+    expect(fastList.map((p) => p.key)).toEqual(list.map((p) => p.key));
+    for (const f of [out, again, one, daemon, fast, join(dir, "warm.mp4")]) rmSync(f);
+  }, 180_000);
 
   it("renders every frame of a video in parallel segments", async () => {
     const out = join(dir, "v.mp4");
@@ -210,6 +224,8 @@ describe.skipIf(!hasChrome())("in the browser", () => {
       "offscreen",
       "empty-frame",
       "audio-out-of-range",
+      "line-height-small",
+      "text-covered",
     ]) {
       expect(codes, c).toContain(c);
     }
@@ -227,7 +243,20 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     const empty = body.problems.find((p: { code: string }) => p.code === "empty-frame");
     expect(empty.frames).toEqual([20, 35]);
     const clock = body.problems.find((p: { code: string }) => p.code === "nondeterministic");
-    expect(clock.line).toBe(28);
+    expect(clock.line).toBe(34);
+    // The card covers the heading only once it has grown: from a later frame, both named.
+    const covered = body.problems.filter((p: { code: string }) => p.code === "text-covered");
+    expect(covered.length).toBe(1);
+    expect(covered[0].element.path).toBe("all > card");
+    expect(covered[0].other).toMatchObject({ path: "all > heading", file: "problems.ts" });
+    expect(covered[0].file).toBe("problems.ts");
+    expect(covered[0].frames[0]).toBeGreaterThan(5);
+    expect(covered[0].frames[1]).toBe(59);
+    // The sticker over "badge" has allowOverlap: not reported.
+    expect(JSON.stringify(body.problems)).not.toContain("sticker");
+    const squashed = body.problems.find((p: { code: string }) => p.code === "line-height-small");
+    expect(squashed).toMatchObject({ severity: "error", element: { path: "all > squashed" } });
+    expect(squashed.suggestion).toContain("lineHeight: 18");
     // Readable text, with --strict counting warnings.
     const text = await reelRaw("check", "problems.ts");
     expect(text.stdout).toContain("error    text-overflow");

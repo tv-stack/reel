@@ -25,7 +25,9 @@ when there is an error (`--strict`: or a warning).
 | `text-too-tall` | error | A wrapped text's lines are taller than its `h` | Raise `h`, lower `fontSize` or `lineHeight` |
 | `text-wrapped` | warning | A text wraps though `wrap` is not set (a stage text with `maxLines` above 1, or a JSX `<text>` with a `w`) | `wrap: true` if wanted, else `maxLines: 1` or a wider `w` |
 | `text-orphan` | info | A wrapped text leaves one word alone on its last line | Change `w` a little |
-| `text-overlap` | warning | Two texts at rest overlap (often a title that wrapped onto the line below) | Move one, or keep the title on one line |
+| `text-overlap` | warning | Two texts at rest overlap (often a title that wrapped onto the line below) | Move one, or keep the title on one line; on purpose: `allowOverlap: true` on one |
+| `text-covered` | warning (error when half the text or more is hidden) | An image, filled box or border drawn after a text covers its letters, at rest or while it moves or scales (a card that grows over a heading). `element` is what covers, `other` the text | Move it away or make it smaller (a node scales around its center: leave room for its largest `scale`), or make the text after it; on purpose: `allowOverlap: true` on it |
+| `line-height-small` | warning (error under half the font size) | `lineHeight` under 0.8 x `fontSize`: the lines are squashed (usually a multiplier like `1.1` where pixels are meant) | `lineHeight: Math.round(fontSize * 1.1)`, or leave it out |
 | `text-unsafe` | warning | A text at rest reaches outside the title-safe area (90% by default) | Move it in (x ≥ 96, y ≥ 54 at 1920x1080) |
 | `text-too-small` | warning | A text is under 24 px at 1080p (scale counted) | A larger `fontSize` |
 | `low-contrast` | warning | A text at rest has under 4.5:1 contrast (3:1 at 40 px and up) against the pixels behind it | Lighter/darker text, a shade or box behind it, a `shadow` |
@@ -38,5 +40,11 @@ when there is an error (`--strict`: or a warning).
 | `audio-out-of-range` | warning | An audio track starts after the last frame | Lower its `from` |
 | `bundle-failed`, `composition-invalid`, `setup-failed`, `pose-failed` | error | The composition did not build or start (one problem, with `file:line`) | Fix the code at `file:line` |
 
-Motion is not judged: a text sliding in from the edge or fading is checked for safe area,
-contrast and overlap only where it rests (same box and alpha as a neighbouring checked frame).
+Motion is not judged for texts: a text sliding in from the edge or fading is checked for safe
+area, contrast and overlap only where it rests (same box and alpha as a neighbouring checked
+frame). Covering is judged at every checked frame, in motion too: a box over the whole picture
+(the next scene's background) is not reported.
+
+**Intended overlap.** A sticker on a title, a frame around a caption: set `allowOverlap: true`
+on the node (or a parent; in JSX, the `allowOverlap` prop) and `text-overlap` and `text-covered`
+leave it out.

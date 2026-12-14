@@ -101,7 +101,7 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
         entry,
         name: relative(cwd, entry) || entry,
         publicDir,
-        server: await serve("", publicDir ? resolve(publicDir) : null),
+        server: await serve("", publicDir ? resolve(publicDir) : null, o.cacheDir),
         version: 0,
         hash: "",
         map: null,

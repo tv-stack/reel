@@ -11,7 +11,7 @@
 // One browser for every browser-based tool: REEL_CHROME, else Playwright's headless shell.
 import { spawn, execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, mkdirSync } from "node:fs";
-import { homedir } from "node:os";
+import { availableParallelism, cpus, homedir, platform, release, totalmem } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -50,13 +50,22 @@ const ffBin = join(bench, "fframes/bin/bench-fframes");
 
 /** Every configuration: how to render a scene to `file`, and how to clear its caches. */
 function configs(chrome) {
-  const reel = (accel) => ({
+  // reel's default (software: one page, an encoder per run, 5 runs for 10 s on 8 cores), the
+  // same with --deterministic (fixed runs, each in a fresh page: 2 for 10 s), and hardware.
+  const reel = (accel, deterministic = false) => ({
     tool: "reel",
-    // The default concurrency: on 8 cores a 10 s video gets 2 pages in software, 1 in hardware.
-    mode: `${accel} (WebCodecs, ${accel === "hw" ? "VideoToolbox, 1 page" : "OpenH264, 2 pages"})`,
+    mode:
+      accel === "hw"
+        ? "hw (WebCodecs, VideoToolbox, 1 encoder)"
+        : deterministic
+          ? "sw --deterministic (WebCodecs, OpenH264, a fresh page per 5 s)"
+          : "sw (WebCodecs, OpenH264, one page, an encoder per 2 s up to 3/4 of the cores)",
     encode: accel,
     cwd: join(bench, "reel"),
-    render: (s, file) => ["node", [reelBin, "render", `scenes/${s}.ts`, "-o", file, `--${accel}`, "--chrome", chrome]],
+    render: (s, file) => [
+      "node",
+      [reelBin, "render", `scenes/${s}.ts`, "-o", file, `--${accel}`, "--chrome", chrome, ...(deterministic ? ["--deterministic"] : [])],
+    ],
   });
   const remotion = (hw) => ({
     tool: "remotion",
@@ -79,6 +88,7 @@ function configs(chrome) {
   return [
     reel("hw"),
     reel("sw"),
+    reel("sw", true),
     remotion(false),
     remotion(true),
     {
@@ -148,7 +158,7 @@ function save(results) {
   writeFileSync(resultsFile, JSON.stringify(results, null, 2) + "\n");
 }
 
-function machine() {
+function machine(chrome) {
   const sh = (c, a) => {
     try {
       return execFileSync(c, a, { encoding: "utf8" }).trim();
@@ -156,11 +166,16 @@ function machine() {
       return "?";
     }
   };
+  const mac = process.platform === "darwin";
   return {
-    cpu: sh("sysctl", ["-n", "machdep.cpu.brand_string"]),
-    memGB: Math.round(Number(sh("sysctl", ["-n", "hw.memsize"])) / 2 ** 30),
-    os: sh("sw_vers", ["-productVersion"]),
+    cpu: mac ? sh("sysctl", ["-n", "machdep.cpu.brand_string"]) : (cpus()[0]?.model ?? "?"),
+    cores: availableParallelism(),
+    memGB: Math.round(totalmem() / 2 ** 30),
+    os: mac ? `macOS ${sh("sw_vers", ["-productVersion"])}` : `${platform()} ${release()}`,
     node: process.version,
+    chrome: sh(chrome, ["--version"]),
+    reel: sh("git", ["-C", root, "rev-parse", "--short", "HEAD"]),
+    date: new Date().toISOString().slice(0, 10),
   };
 }
 
@@ -204,6 +219,7 @@ async function renders(results, chrome) {
         fps: Math.round((FRAMES / median(times)) * 1000 * 10) / 10,
         peakMB: median(peaks),
         sizeMB: Math.round(size / 1e5) / 10,
+        date: new Date().toISOString().slice(0, 10),
       };
       save(results);
     }
@@ -254,7 +270,13 @@ async function stills(results, chrome) {
       const cold = await measure(cmd, args, { cwd: t.cwd, env: t.env?.(s) });
       const warm = [];
       for (let i = 0; i < 3; i++) warm.push((await measure(cmd, args, { cwd: t.cwd, env: t.env?.(s) })).ms);
-      results.stills[`${t.tool}|${s}`] = { tool: t.tool, scene: s, coldMs: Math.round(cold.ms), warmMs: Math.round(median(warm)) };
+      results.stills[`${t.tool}|${s}`] = {
+        tool: t.tool,
+        scene: s,
+        coldMs: Math.round(cold.ms),
+        warmMs: Math.round(median(warm)),
+        date: new Date().toISOString().slice(0, 10),
+      };
       process.stdout.write(`${t.tool} still ${s}: cold ${Math.round(cold.ms)} ms, warm ${Math.round(median(warm))} ms\n`);
       save(results);
     }
@@ -269,7 +291,7 @@ function table(results) {
   const best = (tool, scene) =>
     Math.min(...rows.filter((r) => r.tool === tool && r.scene === scene).map((r) => r.medianMs));
   const lines = [
-    "| Scene | Tool | Encode / backend | Time to MP4 (median of 3) | fps | Peak memory | File size | reel's best is |",
+    "| Scene | Tool | Encode / backend | Time to MP4 (median of the runs) | fps | Peak memory | File size | reel's best is |",
     "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |",
   ];
   for (const r of rows) {
@@ -285,7 +307,10 @@ function table(results) {
     for (const r of stillRows) lines.push(`| ${r.scene} | ${r.tool} | ${r.coldMs} ms | ${r.warmMs} ms |`);
   }
   const m = results.machine;
-  if (m) lines.push("", `Machine: ${m.cpu}, ${m.memGB} GB, macOS ${m.os}, Node ${m.node}.`);
+  if (m) {
+    const os = /^(macOS|linux|win)/i.test(m.os) ? m.os : `macOS ${m.os}`;
+    lines.push("", `Machine: ${m.cpu}${m.cores ? ` (${m.cores} cores)` : ""}, ${m.memGB} GB, ${os}, Node ${m.node}${m.chrome ? `, ${m.chrome}` : ""}${m.date ? `; reel rows of ${m.date}` : ""}.`);
+  }
   const md = join(bench, "RESULTS.md");
   const text = existsSync(md) ? readFileSync(md, "utf8") : "# Bench results\n\n<!-- table:start -->\n<!-- table:end -->\n";
   const start = "<!-- table:start -->";
@@ -302,7 +327,7 @@ if (!values.table) {
     throw new Error("bench: build the FFrames bench first: sh bench/fframes/build.sh");
   }
   const chrome = findChrome();
-  results.machine = machine();
+  results.machine = machine(chrome);
   if (values.stills) await stills(results, chrome);
   else await renders(results, chrome);
 }

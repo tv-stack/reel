@@ -1,9 +1,10 @@
 // A static server for one composition: the page, its bundle and the public folder. The bundle can
 // be swapped (a daemon rebuilds it when a file changes) without moving the server.
-import { createReadStream, existsSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { extname, join, normalize, sep } from "node:path";
+import { dirname, extname, join, normalize, sep } from "node:path";
 
 const types: Record<string, string> = {
   ".html": "text/html",
@@ -41,6 +42,8 @@ const html =
 
 /** Blurs kept by the server for its pages, up to this many bytes (oldest dropped first). */
 const BLUR_CACHE_BYTES = 256e6;
+/** Part of every blur's file name on disk: a change to how blurs are made changes it. */
+const BLUR_VERSION = 1;
 
 export interface Server {
   url: string;
@@ -54,7 +57,12 @@ export interface Server {
   close(): Promise<void>;
 }
 
-export async function serve(code: string, publicDir: string | null): Promise<Server> {
+/**
+ * Serves `code` and `publicDir`. With `cacheDir`, blurs are also kept on disk there (by the
+ * source file's path, size and modification time, and the radius), so the next command does not
+ * blur again: a blur gives the same bytes in every process, so a saved one is as good as new.
+ */
+export async function serve(code: string, publicDir: string | null, cacheDir?: string): Promise<Server> {
   let bundle = code;
   const uploads = new Map<string, { resolve(b: Buffer): void; reject(e: Error): void }>();
   // Blurs by source and radius, with the source file's modification time (an edited image makes
@@ -62,10 +70,20 @@ export async function serve(code: string, publicDir: string | null): Promise<Ser
   const blurs = new Map<string, { bytes: Buffer; mtime: number }>();
   const making = new Map<string, Array<(b: Buffer | null) => void>>();
   let blurBytes = 0;
-  const mtimeOf = (src: string): number => {
-    if (!publicDir) return -1;
+  const statOf = (src: string): { mtime: number; size: number } | null => {
+    if (!publicDir) return null;
     const file = normalize(join(publicDir, src));
-    return file.startsWith(publicDir + sep) && existsSync(file) ? statSync(file).mtimeMs : -1;
+    if (!file.startsWith(publicDir + sep) || !existsSync(file)) return null;
+    const st = statSync(file);
+    return { mtime: st.mtimeMs, size: st.size };
+  };
+  const mtimeOf = (src: string): number => statOf(src)?.mtime ?? -1;
+  // The file a blur is saved in, or null when there is no cache folder or no source file.
+  const diskOf = (src: string, radius: string | null): string | null => {
+    const st = cacheDir ? statOf(src) : null;
+    if (!st || !cacheDir) return null;
+    const id = createHash("sha1").update(`${BLUR_VERSION}\n${src}\n${radius}\n${st.size}\n${st.mtime}`).digest("hex");
+    return join(cacheDir, "blur", `${id}.jpg`);
   };
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://x");
@@ -80,6 +98,15 @@ export async function serve(code: string, publicDir: string | null): Promise<Ser
         req.on("end", () => {
           const bytes = Buffer.concat(parts);
           blurs.set(key, { bytes, mtime: mtimeOf(src) });
+          const disk = diskOf(src, url.searchParams.get("r"));
+          if (disk) {
+            try {
+              mkdirSync(dirname(disk), { recursive: true });
+              writeFileSync(disk, bytes);
+            } catch {
+              // A cache that cannot be written only costs the next command a blur.
+            }
+          }
           blurBytes += bytes.length;
           for (const [k, v] of blurs) {
             if (blurBytes <= BLUR_CACHE_BYTES) break;
@@ -94,6 +121,13 @@ export async function serve(code: string, publicDir: string | null): Promise<Ser
       }
       const hit = blurs.get(key);
       if (hit && hit.mtime === mtimeOf(src)) return send(hit.bytes);
+      const disk = diskOf(src, url.searchParams.get("r"));
+      if (disk && existsSync(disk)) {
+        const bytes = readFileSync(disk);
+        blurs.set(key, { bytes, mtime: mtimeOf(src) });
+        blurBytes += bytes.length;
+        return send(bytes);
+      }
       const waiting = making.get(key);
       if (!waiting) {
         // This page makes it; later ones wait for its bytes (or make it themselves after 10 s).

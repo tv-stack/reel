@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { inflateSync } from "node:zlib";
 import { ALL_FORMATS, BufferSource, EncodedPacketSink, FilePathSource, Input } from "mediabunny";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { bundleModule } from "../src/node/bundle.ts";
@@ -17,6 +18,53 @@ import { serve } from "../src/node/server.ts";
 const run = promisify(execFile);
 const bin = fileURLToPath(new URL("../bin/reel.js", import.meta.url));
 const fixtures = fileURLToPath(new URL("./fixtures/", import.meta.url));
+
+/** The pixels of a PNG as reel writes it (8 bits, RGB or RGBA, not interlaced). */
+function pngPixels(png: Buffer): { width: number; height: number; channels: number; data: Uint8Array } {
+  const width = png.readUInt32BE(16);
+  const height = png.readUInt32BE(20);
+  const channels = png[25] === 6 ? 4 : 3;
+  const chunks: Buffer[] = [];
+  for (let at = 8; at < png.length; ) {
+    const length = png.readUInt32BE(at);
+    if (png.toString("latin1", at + 4, at + 8) === "IDAT") chunks.push(png.subarray(at + 8, at + 8 + length));
+    at += length + 12;
+  }
+  const raw = inflateSync(Buffer.concat(chunks));
+  const stride = width * channels;
+  const data = new Uint8Array(stride * height);
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (stride + 1)]!;
+    const row = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+    for (let x = 0; x < stride; x++) {
+      const a = x >= channels ? data[y * stride + x - channels]! : 0;
+      const b = y > 0 ? data[(y - 1) * stride + x]! : 0;
+      const c = x >= channels && y > 0 ? data[(y - 1) * stride + x - channels]! : 0;
+      const p = a + b - c;
+      const pa = Math.abs(p - a);
+      const pb = Math.abs(p - b);
+      const pc = Math.abs(p - c);
+      const pred = [0, a, b, (a + b) >> 1, pa <= pb && pa <= pc ? a : pb <= pc ? b : c][filter]!;
+      data[y * stride + x] = (row[x]! + pred) & 255;
+    }
+  }
+  return { width, height, channels, data };
+}
+
+/** How two PNGs of one size differ: the share of pixels that differ and the largest channel step. */
+function pngDiff(a: Buffer, b: Buffer): { share: number; max: number } {
+  const x = pngPixels(a);
+  const y = pngPixels(b);
+  let pixels = 0;
+  let max = 0;
+  for (let i = 0; i < x.data.length; i += x.channels) {
+    let d = 0;
+    for (let k = 0; k < x.channels; k++) d = Math.max(d, Math.abs(x.data[i + k]! - y.data[i + k]!));
+    if (d) pixels++;
+    max = Math.max(max, d);
+  }
+  return { share: pixels / (x.width * x.height), max };
+}
 
 function hasChrome(): boolean {
   try {
@@ -407,7 +455,16 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     const start = await still("charts.ts", 0, "chart0.png");
     const end = await still("charts.ts", 59, "chart59.png");
     expect(end.equals(start)).toBe(false);
-    expect((await still("charts.ts", 59, "chart59b.png", "--no-daemon")).equals(end)).toBe(true);
+    // Two new pages draw the same bytes. The daemon's page reached frame 59 after the frames of
+    // `reel check`, so the chart's rasters sit elsewhere in its atlas: on a GPU still the same
+    // bytes, while SwiftShader (CI) may round a few sampled edges by a step or two.
+    const fresh = await still("charts.ts", 59, "chart59b.png", "--no-daemon");
+    expect((await still("charts.ts", 59, "chart59c.png", "--no-daemon")).equals(fresh)).toBe(true);
+    if (!fresh.equals(end)) {
+      const diff = pngDiff(fresh, end);
+      expect(diff.share, JSON.stringify(diff)).toBeLessThan(0.002);
+      expect(diff.max, JSON.stringify(diff)).toBeLessThanOrEqual(8);
+    }
     // A text that does not fit in a chart is reported like any other.
     writeFileSync(
       join(dir, "chart-tight.ts"),

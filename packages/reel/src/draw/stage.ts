@@ -1,4 +1,4 @@
-import { createRenderer, type Node, type NodeProps, type Renderer, type TextLayout } from "@tv-stack/renderer";
+import { createRenderer, type Decoded, type ImageDecoder, type Node, type NodeProps, type Renderer, type TextLayout } from "@tv-stack/renderer";
 import type { Composition, CompositionConfig, Draw } from "../core/composition.ts";
 import { sequence as makeSequence, type Sequence, type SequenceTiming } from "../core/sequence.ts";
 
@@ -101,6 +101,13 @@ export interface Stage {
   measure(text: string, style?: MeasureStyle): TextLayout;
   /** How a text node's text fits its box now. */
   fit(node: Node): TextFit;
+  /**
+   * Registers nodes made outside `node()` (by a JSX adapter): `root` and every node under it that
+   * the stage does not know yet. Their texts are then checked like the stage's own (a text cut
+   * with an ellipsis warns; `reel check` sees them). A node's `wrap` and `name` props, set on it
+   * as fields, are read here. The Solid and React adapters call it after every frame's update.
+   */
+  adopt(root: Node): void;
   /** Registers work the first frame waits for (a fetch, a decode); returns the same promise. */
   ready<T>(work: Promise<T>): Promise<T>;
   /** Loads a font face (`src` is its URL) before the first frame; text measured after it uses it. */
@@ -185,6 +192,7 @@ export async function mountStage(
     preloadMargin: 1e5,
     imageBudget: 512 * 1024 * 1024,
     contextAttributes: { preserveDrawingBuffer: true },
+    imageDecoder: orderedDecoder(),
   });
 
   const pending: Promise<unknown>[] = [];
@@ -196,6 +204,15 @@ export async function mountStage(
   const wraps = { get: (n: Node) => metas.get(n)?.wrap };
   const seen = new WeakMap<Node, TextLayout | undefined>();
   const covers: Node[] = [];
+  // `image` and `blur` resolve in the order they were called, whatever order their work ends in:
+  // code that makes nodes after awaiting them (in a `Promise.all`) then makes them in the same
+  // order every time, and a frame draws the same in every process.
+  let lastLoad: Promise<unknown> = Promise.resolve();
+  const inOrder = <T>(work: Promise<T>): Promise<T> => {
+    const done = lastLoad.then(() => work);
+    lastLoad = done.catch(() => {});
+    return done;
+  };
 
   function warn(key: string, message: string): void {
     if (reported.has(key)) return;
@@ -299,6 +316,17 @@ export async function mountStage(
       },
       measure,
       fit,
+      adopt(top) {
+        const visit = (n: Node) => {
+          if (!metas.has(n)) {
+            const extra = n as unknown as { wrap?: unknown; name?: unknown };
+            metas.set(n, { kind: "node", wrap: extra.wrap === true, name: typeof extra.name === "string" ? extra.name : undefined });
+            nodes.push(n);
+          }
+          for (const c of n.children) visit(c);
+        };
+        visit(top);
+      },
       ready(work) {
         pending.push(work);
         return work;
@@ -323,7 +351,7 @@ export async function mountStage(
       image(src) {
         const at = new Error().stack;
         return stage.ready(
-          (async () => {
+          inOrder((async () => {
             try {
               const bitmap = await createImageBitmap(await fetchOk(src));
               const size = { width: bitmap.width, height: bitmap.height };
@@ -333,16 +361,18 @@ export async function mountStage(
               failures.push({ code: "asset-failed", kind: "image", src, at, message: `image ${JSON.stringify(src)} did not load: ${(e as Error).message}` });
               return { width: 0, height: 0 };
             }
-          })(),
+          })()),
         );
       },
       blur(src, radius) {
         const at = new Error().stack;
         return stage.ready(
-          blurImage(src, radius).catch((e: Error) => {
-            failures.push({ code: "asset-failed", kind: "image", src, at, message: `image ${JSON.stringify(src)} did not load: ${e.message}` });
-            return "";
-          }),
+          inOrder(
+            blurImage(src, radius).catch((e: Error) => {
+              failures.push({ code: "asset-failed", kind: "image", src, at, message: `image ${JSON.stringify(src)} did not load: ${e.message}` });
+              return "";
+            }),
+          ),
         );
       },
       async variableBlur(src, maxRadius, props = {}, parent = root) {
@@ -502,6 +532,56 @@ function styleOf(node: Node, maxWidth: number): MeasureStyle {
   };
 }
 
+/**
+ * An image decoder whose images come out in the order they were asked for. The renderer packs
+ * each image into its atlas when its decode resolves; decodes that finish in a different order
+ * put images at other places in the atlas, and a texture coordinate at another place rounds a
+ * little differently, so the same frame could differ by a bit between two browser processes.
+ * The decodes still run at the same time; only their results wait for the ones asked before.
+ */
+function orderedDecoder(): ImageDecoder {
+  let previous: Promise<unknown> = Promise.resolve();
+  return {
+    worker: false,
+    decode(url) {
+      const work = fetchOk(url).then(async (blob) => {
+        const head = new Uint8Array(await blob.slice(0, 4096).arrayBuffer());
+        const bitmap = await createImageBitmap(blob, { premultiplyAlpha: "premultiply", colorSpaceConversion: "none" });
+        const decoded: Decoded = {
+          source: bitmap,
+          width: bitmap.width,
+          height: bitmap.height,
+          nw: bitmap.width,
+          nh: bitmap.height,
+          opaque: opaqueFile(head),
+          close: () => bitmap.close(),
+        };
+        return decoded;
+      });
+      const inOrder = previous.then(
+        () => work,
+        () => work,
+      );
+      previous = inOrder.catch(() => {});
+      return inOrder;
+    },
+    destroy() {},
+  };
+}
+
+/** Whether an image file has no transparent pixels, from its first bytes (a JPEG, or a PNG without alpha or tRNS). */
+function opaqueFile(b: Uint8Array): boolean {
+  if (b[0] === 0xff && b[1] === 0xd8) return true;
+  if (b[0] !== 0x89 || b[1] !== 0x50 || b[25] === 4 || b[25] === 6) return false;
+  for (let o = 8; o + 8 <= b.length; ) {
+    const type = String.fromCharCode(b[o + 4]!, b[o + 5]!, b[o + 6]!, b[o + 7]!);
+    if (type === "tRNS") return false;
+    if (type === "IDAT") return true;
+    o += 12 + ((b[o]! << 24) | (b[o + 1]! << 16) | (b[o + 2]! << 8) | b[o + 3]!);
+  }
+  return false;
+}
+
 /** The body of `src`, or an error with its HTTP status. */
 async function fetchOk(src: string): Promise<Blob> {
   const res = await fetch(src);
@@ -509,22 +589,123 @@ async function fetchOk(src: string): Promise<Blob> {
   return res.blob();
 }
 
+/**
+ * A blur made once for every page of the CLI's server: the first page to ask makes it and sends it
+ * back, the others (and the studio's reloads) get its bytes. The blur gives the same bytes in
+ * every page, so which page made it does not matter. Off outside the CLI's pages, which have no
+ * such server.
+ */
 async function blurImage(src: string, radius: number): Promise<string> {
-  const bitmap = await createImageBitmap(await fetchOk(src));
+  const shared = (globalThis as { __reelBlurCache?: boolean }).__reelBlurCache === true && src.startsWith("/");
+  const key = `/__reel/blur?src=${encodeURIComponent(src)}&r=${radius}`;
+  if (shared) {
+    const res = await fetch(key).catch(() => null);
+    if (res?.ok) return URL.createObjectURL(await res.blob());
+  }
+  const blob = await makeBlur(src, radius);
+  if (shared) await fetch(key, { method: "PUT", body: blob }).catch(() => null);
+  return URL.createObjectURL(blob);
+}
+
+async function makeBlur(src: string, radius: number): Promise<Blob> {
+  const bitmap = await createImageBitmap(await fetchOk(src), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
   // A blur of radius r keeps no detail finer than about r / 3 pixels, so the image is blurred at
   // a lower size (up to 4x smaller, radius scaled with it) and drawn scaled up: the GPU's
   // bilinear filter rebuilds the same picture, and the blur costs up to 16x less.
   const factor = Math.max(1, Math.min(4, Math.floor(radius / 6)));
-  const w = Math.max(1, Math.round(bitmap.width / factor));
-  const h = Math.max(1, Math.round(bitmap.height / factor));
-  const r = radius / factor;
-  const canvas = new OffscreenCanvas(w, h);
-  const ctx = canvas.getContext("2d")!;
-  // Draw past the edges first so the blur does not fade them to transparent.
-  const pad = Math.ceil(r * 2);
-  ctx.filter = `blur(${r}px)`;
-  ctx.drawImage(bitmap, -pad, -pad, w + pad * 2, h + pad * 2);
+  // The pixels at the file's size, read back from a canvas kept on the CPU: a 1:1 copy, so no
+  // GPU filter touches them. Scaling down and blurring are then integer arithmetic in
+  // JavaScript, which gives the same bytes in every browser process and on every machine (a
+  // Canvas2D `filter` blur runs on the GPU where there is one and differed between processes).
+  const full = new OffscreenCanvas(bitmap.width, bitmap.height);
+  const fctx = full.getContext("2d", { willReadFrequently: true })!;
+  fctx.drawImage(bitmap, 0, 0);
+  const pixels = fctx.getImageData(0, 0, bitmap.width, bitmap.height).data;
   bitmap.close();
+  const small = shrink(pixels, full.width, full.height, factor);
+  gaussianBlur(small.data, small.width, small.height, radius / factor);
+  const canvas = new OffscreenCanvas(small.width, small.height);
+  canvas.getContext("2d")!.putImageData(new ImageData(small.data, small.width, small.height), 0, 0);
   // JPEG: fast to write and to read back, and a blurred picture has nothing JPEG would harm.
-  return URL.createObjectURL(await canvas.convertToBlob({ type: "image/jpeg", quality: 0.92 }));
+  return canvas.convertToBlob({ type: "image/jpeg", quality: 0.92 });
+}
+
+/** RGBA pixels made `factor` times smaller, each pixel the mean of a `factor` x `factor` block. */
+function shrink(src: Uint8ClampedArray, w: number, h: number, factor: number): { data: Uint8ClampedArray<ArrayBuffer>; width: number; height: number } {
+  const width = Math.max(1, Math.floor(w / factor));
+  const height = Math.max(1, Math.floor(h / factor));
+  const data = new Uint8ClampedArray(width * height * 4);
+  if (factor === 1) {
+    data.set(src.subarray(0, data.length));
+    return { data, width, height };
+  }
+  const n = factor * factor;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let a = 0;
+      for (let dy = 0; dy < factor; dy++) {
+        let i = ((y * factor + dy) * w + x * factor) * 4;
+        for (let dx = 0; dx < factor; dx++, i += 4) {
+          r += src[i]!;
+          g += src[i + 1]!;
+          b += src[i + 2]!;
+          a += src[i + 3]!;
+        }
+      }
+      const o = (y * width + x) * 4;
+      data[o] = Math.round(r / n);
+      data[o + 1] = Math.round(g / n);
+      data[o + 2] = Math.round(b / n);
+      data[o + 3] = Math.round(a / n);
+    }
+  }
+  return { data, width, height };
+}
+
+/**
+ * A Gaussian blur of standard deviation `sigma` (what CSS `blur()` takes), in place, as three box
+ * blurs across and three down (their sizes chosen so the result matches the Gaussian). Pixels past
+ * the edges repeat the edge, so the borders do not fade.
+ */
+export function gaussianBlur(data: Uint8ClampedArray, w: number, h: number, sigma: number): void {
+  if (!(sigma > 0)) return;
+  const tmp = new Uint8ClampedArray(data.length);
+  for (const r of boxRadii(sigma, 3)) {
+    if (r < 1) continue;
+    boxPass(data, tmp, w, h, r, true);
+    boxPass(tmp, data, w, h, r, false);
+  }
+}
+
+/** The radii of `n` box blurs whose sum approximates a Gaussian of `sigma`. */
+function boxRadii(sigma: number, n: number): number[] {
+  const ideal = Math.sqrt((12 * sigma * sigma) / n + 1);
+  let lower = Math.floor(ideal);
+  if (lower % 2 === 0) lower--;
+  const upper = lower + 2;
+  const m = Math.round((12 * sigma * sigma - n * lower * lower - 4 * n * lower - 3 * n) / (-4 * lower - 4));
+  return Array.from({ length: n }, (_, i) => ((i < m ? lower : upper) - 1) / 2);
+}
+
+/** One box blur of radius `r` along rows (`across`) or columns, from `src` into `dst`. */
+function boxPass(src: Uint8ClampedArray, dst: Uint8ClampedArray, w: number, h: number, r: number, across: boolean): void {
+  const lines = across ? h : w;
+  const len = across ? w : h;
+  const step = across ? 4 : w * 4;
+  const size = 2 * r + 1;
+  for (let line = 0; line < lines; line++) {
+    const base = across ? line * w * 4 : line * 4;
+    for (let c = 0; c < 4; c++) {
+      const at = (k: number) => src[base + Math.min(len - 1, Math.max(0, k)) * step + c]!;
+      let sum = 0;
+      for (let k = -r; k <= r; k++) sum += at(k);
+      for (let k = 0; k < len; k++) {
+        dst[base + k * step + c] = Math.round(sum / size);
+        sum += at(k + r + 1) - at(k - r);
+      }
+    }
+  }
 }

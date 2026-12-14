@@ -1,0 +1,294 @@
+{
+  "quality": {
+    "title|sw|2M": {
+      "scene": "title",
+      "accel": "sw",
+      "bitrate": "2M",
+      "ms": 1143,
+      "sizeMB": 2.4,
+      "mbps": 1.93,
+      "psnr": 50.105428,
+      "ssim": 0.998535
+    },
+    "title|sw|4M": {
+      "scene": "title",
+      "accel": "sw",
+      "bitrate": "4M",
+      "ms": 1172,
+      "sizeMB": 3,
+      "mbps": 2.44,
+      "psnr": 53.364038,
+      "ssim": 0.99904
+    },
+    "title|sw|8M": {
+      "scene": "title",
+      "accel": "sw",
+      "bitrate": "8M",
+      "ms": 1032,
+      "sizeMB": 3.5,
+      "mbps": 2.78,
+      "psnr": 54.748964,
+      "ssim": 0.999262
+    },
+    "title|hw|2M": {
+      "scene": "title",
+      "accel": "hw",
+      "bitrate": "2M",
+      "ms": 1892,
+      "sizeMB": 1.9,
+      "mbps": 1.55,
+      "psnr": 53.321048,
+      "ssim": 0.999182
+    },
+    "title|hw|4M": {
+      "scene": "title",
+      "accel": "hw",
+      "bitrate": "4M",
+      "ms": 1901,
+      "sizeMB": 2.4,
+      "mbps": 1.91,
+      "psnr": 55.346837,
+      "ssim": 0.999416
+    },
+    "title|hw|8M": {
+      "scene": "title",
+      "accel": "hw",
+      "bitrate": "8M",
+      "ms": 1894,
+      "sizeMB": 2.6,
+      "mbps": 2.11,
+      "psnr": 56.480628,
+      "ssim": 0.999503
+    },
+    "posters|sw|2M": {
+      "scene": "posters",
+      "accel": "sw",
+      "bitrate": "2M",
+      "ms": 1384,
+      "sizeMB": 2.5,
+      "mbps": 1.98,
+      "psnr": 43.419419,
+      "ssim": 0.989702
+    },
+    "posters|sw|4M": {
+      "scene": "posters",
+      "accel": "sw",
+      "bitrate": "4M",
+      "ms": 1387,
+      "sizeMB": 4.9,
+      "mbps": 3.95,
+      "psnr": 47.275125,
+      "ssim": 0.99481
+    },
+    "posters|sw|8M": {
+      "scene": "posters",
+      "accel": "sw",
+      "bitrate": "8M",
+      "ms": 1449,
+      "sizeMB": 9.8,
+      "mbps": 7.86,
+      "psnr": 49.568952,
+      "ssim": 0.996348
+    },
+    "posters|hw|2M": {
+      "scene": "posters",
+      "accel": "hw",
+      "bitrate": "2M",
+      "ms": 1943,
+      "sizeMB": 2.5,
+      "mbps": 2.01,
+      "psnr": 47.098335,
+      "ssim": 0.995116
+    },
+    "posters|hw|4M": {
+      "scene": "posters",
+      "accel": "hw",
+      "bitrate": "4M",
+      "ms": 1945,
+      "sizeMB": 4.9,
+      "mbps": 3.93,
+      "psnr": 50.09574,
+      "ssim": 0.997435
+    },
+    "posters|hw|8M": {
+      "scene": "posters",
+      "accel": "hw",
+      "bitrate": "8M",
+      "ms": 1944,
+      "sizeMB": 8,
+      "mbps": 6.38,
+      "psnr": 52.769616,
+      "ssim": 0.998162
+    },
+    "blur|sw|2M": {
+      "scene": "blur",
+      "accel": "sw",
+      "bitrate": "2M",
+      "ms": 1781,
+      "sizeMB": 3.2,
+      "mbps": 2.58,
+      "psnr": 33.031039,
+      "ssim": 0.965275
+    },
+    "blur|sw|4M": {
+      "scene": "blur",
+      "accel": "sw",
+      "bitrate": "4M",
+      "ms": 1770,
+      "sizeMB": 5.8,
+      "mbps": 4.67,
+      "psnr": 34.588088,
+      "ssim": 0.977192
+    },
+    "blur|sw|8M": {
+      "scene": "blur",
+      "accel": "sw",
+      "bitrate": "8M",
+      "ms": 1796,
+      "sizeMB": 7.9,
+      "mbps": 6.34,
+      "psnr": 36.935962,
+      "ssim": 0.985205
+    },
+    "blur|hw|2M": {
+      "scene": "blur",
+      "accel": "hw",
+      "bitrate": "2M",
+      "ms": 2142,
+      "sizeMB": 2.9,
+      "mbps": 2.32,
+      "psnr": 34.76284,
+      "ssim": 0.974831
+    },
+    "blur|hw|4M": {
+      "scene": "blur",
+      "accel": "hw",
+      "bitrate": "4M",
+      "ms": 2139,
+      "sizeMB": 5,
+      "mbps": 4.01,
+      "psnr": 38.427801,
+      "ssim": 0.987384
+    },
+    "blur|hw|8M": {
+      "scene": "blur",
+      "accel": "hw",
+      "bitrate": "8M",
+      "ms": 2116,
+      "sizeMB": 8.9,
+      "mbps": 7.09,
+      "psnr": 45.951443,
+      "ssim": 0.995677
+    }
+  },
+  "parallel": {
+    "long/posters|sw, 1 at once (one page, one encoder)": {
+      "scene": "long/posters",
+      "setup": "sw, 1 at once (one page, one encoder)",
+      "concurrency": 1,
+      "medianMs": 6100,
+      "fps": 295.1,
+      "peakMB": 716,
+      "sizeMB": 47.9
+    },
+    "long/posters|sw, 2 at once (2 pages)": {
+      "scene": "long/posters",
+      "setup": "sw, 2 at once (2 pages)",
+      "concurrency": 2,
+      "medianMs": 4852,
+      "fps": 371,
+      "peakMB": 993,
+      "sizeMB": 47.9
+    },
+    "long/posters|sw, auto (4 pages here)": {
+      "scene": "long/posters",
+      "setup": "sw, auto (4 pages here)",
+      "concurrency": 4,
+      "medianMs": 4996,
+      "fps": 360.3,
+      "peakMB": 1426,
+      "sizeMB": 47.8
+    },
+    "long/posters|sw, 4 encoders in one page (not deterministic)": {
+      "scene": "long/posters",
+      "setup": "sw, 4 encoders in one page (not deterministic)",
+      "concurrency": 4,
+      "medianMs": 4634,
+      "fps": 388.4,
+      "peakMB": 863,
+      "sizeMB": 47.8
+    },
+    "long/posters|hw, auto (1 page)": {
+      "scene": "long/posters",
+      "setup": "hw, auto (1 page)",
+      "concurrency": 1,
+      "medianMs": 9243,
+      "fps": 194.7,
+      "peakMB": 701,
+      "sizeMB": 57
+    },
+    "long/posters|hw, 2 at once": {
+      "scene": "long/posters",
+      "setup": "hw, 2 at once",
+      "concurrency": 2,
+      "medianMs": 9380,
+      "fps": 191.9,
+      "peakMB": 946,
+      "sizeMB": 54
+    },
+    "long/blur|sw, 1 at once (one page, one encoder)": {
+      "scene": "long/blur",
+      "setup": "sw, 1 at once (one page, one encoder)",
+      "concurrency": 1,
+      "medianMs": 7576,
+      "fps": 237.6,
+      "peakMB": 789,
+      "sizeMB": 53.1
+    },
+    "long/blur|sw, 2 at once (2 pages)": {
+      "scene": "long/blur",
+      "setup": "sw, 2 at once (2 pages)",
+      "concurrency": 2,
+      "medianMs": 6214,
+      "fps": 289.7,
+      "peakMB": 1072,
+      "sizeMB": 53.1
+    },
+    "long/blur|sw, auto (4 pages here)": {
+      "scene": "long/blur",
+      "setup": "sw, auto (4 pages here)",
+      "concurrency": 4,
+      "medianMs": 5139,
+      "fps": 350.3,
+      "peakMB": 1605,
+      "sizeMB": 52.9
+    },
+    "long/blur|sw, 4 encoders in one page (not deterministic)": {
+      "scene": "long/blur",
+      "setup": "sw, 4 encoders in one page (not deterministic)",
+      "concurrency": 4,
+      "medianMs": 4752,
+      "fps": 378.8,
+      "peakMB": 953,
+      "sizeMB": 52.9
+    },
+    "long/blur|hw, auto (1 page)": {
+      "scene": "long/blur",
+      "setup": "hw, auto (1 page)",
+      "concurrency": 1,
+      "medianMs": 9406,
+      "fps": 191.4,
+      "peakMB": 740,
+      "sizeMB": 58.7
+    },
+    "long/blur|hw, 2 at once": {
+      "scene": "long/blur",
+      "setup": "hw, 2 at once",
+      "concurrency": 2,
+      "medianMs": 9867,
+      "fps": 182.4,
+      "peakMB": 993,
+      "sizeMB": 58.3
+    }
+  }
+}

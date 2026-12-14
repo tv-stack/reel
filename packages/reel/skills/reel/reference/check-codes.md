@@ -23,7 +23,7 @@ when there is an error (`--strict`: or a warning).
 | --- | --- | --- | --- |
 | `text-overflow` | error | A text is cut with "…": too wide for one line, or a word wider than its box, or more lines than `maxLines` | `wrap: true` with room below, a wider `w`, a smaller `fontSize`, a higher `maxLines` |
 | `text-too-tall` | error | A wrapped text's lines are taller than its `h` | Raise `h`, lower `fontSize` or `lineHeight` |
-| `text-wrapped` | warning | A stage text wraps though `wrap` is not set (it has a `maxLines` above 1) | `wrap: true` if wanted, else `maxLines: 1` or a wider `w` |
+| `text-wrapped` | warning | A text wraps though `wrap` is not set (a stage text with `maxLines` above 1, or a JSX `<text>` with a `w`) | `wrap: true` if wanted, else `maxLines: 1` or a wider `w` |
 | `text-orphan` | info | A wrapped text leaves one word alone on its last line | Change `w` a little |
 | `text-overlap` | warning | Two texts at rest overlap (often a title that wrapped onto the line below) | Move one, or keep the title on one line |
 | `text-unsafe` | warning | A text at rest reaches outside the title-safe area (90% by default) | Move it in (x ≥ 96, y ≥ 54 at 1920x1080) |

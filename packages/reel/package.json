@@ -11,7 +11,10 @@
     ".": "./src/index.ts",
     "./browser": "./src/browser/index.ts",
     "./solid": "./src/solid.ts",
-    "./solid/jsx-runtime": "./src/solid/jsx-runtime.ts"
+    "./solid/jsx-runtime": "./src/solid/jsx-runtime.ts",
+    "./react": "./src/react.ts",
+    "./react/jsx-runtime": "./src/react/jsx-runtime.ts",
+    "./react/jsx-dev-runtime": "./src/react/jsx-dev-runtime.ts"
   },
   "dependencies": {
     "mediabunny": "^1.66.7",
@@ -20,12 +23,18 @@
   "devDependencies": {
     "@solidjs/compiler": "^2.0.4",
     "@solidjs/universal": "^2.0.5",
+    "@types/react": "^19.3.3",
+    "@types/react-reconciler": "^0.34.1",
+    "react": "^19.3.1",
+    "react-reconciler": "^0.34.0",
     "solid-js": "^2.0.5"
   },
   "peerDependencies": {
-    "solid-js": "^2.0.5",
+    "@solidjs/compiler": "^2.0.4",
     "@solidjs/universal": "^2.0.5",
-    "@solidjs/compiler": "^2.0.4"
+    "solid-js": "^2.0.5",
+    "react": "^19.2.0",
+    "react-reconciler": ">=0.33.0"
   },
   "peerDependenciesMeta": {
     "solid-js": {
@@ -35,6 +44,12 @@
       "optional": true
     },
     "@solidjs/compiler": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "react-reconciler": {
       "optional": true
     }
   }

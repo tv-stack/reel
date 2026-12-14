@@ -1,5 +1,132 @@
 # Bench results
 
+## Phase 3: the studio and speed
+
+Phase 3 added `reel preview` (a studio with hot reload), parallel renders joined without
+re-encoding, a measured choice between software and hardware encoding, the React adapter, and
+the same pixels from every browser process. Same machine as phases 1 and 2 (Apple M2, 8 cores,
+16 GB), Chrome's headless shell 1259.
+
+**Same pixels everywhere first.** A parallel render is only right if every page draws a frame
+the same way. Three things did not, and are fixed (a browser test covers each):
+
+- Images went into the renderer's texture atlas in the order they finished decoding, which
+  varies between processes; a still of the posters scene could differ from the same frame in
+  another page. Images are now placed in the order they were asked for.
+- `stage.image` and `stage.blur` resolved in completion order, so a scene that awaited several
+  at once and then made nodes made them in a varying order. They now resolve in call order.
+- The blur used a Canvas2D filter, whose output is not promised to be the same across
+  processes (and differs between GPU and software rasterizers). It is now three box blurs in
+  JavaScript on integers (a Gaussian to within a few percent), on a copy shrunk by up to 4x.
+- Several WebCodecs encoders in one page are not deterministic with OpenH264: the encoders share
+  the library's state and threads, and the same frames gave different bytes run to run (even
+  read back from the GPU first). One encoder per page is: so a parallel render now runs one
+  page per run, each a renderer process of its own. The same command gives the same bytes; a
+  different `--concurrency` gives other bytes, as the runs (and their first key frames) move.
+- The MP4 carried its creation time, so two renders of the same frames differed in a few bytes
+  of the header. It now has none: the same command writes the same file (a test compares them).
+
+**Parallel render, 60 s at 1080p30** (`bench/encode.mjs --parallel`, the 1800-frame versions of
+posters and blur in `reel/scenes/long/`; median of 3; peak memory of all processes):
+
+| Setup | posters | blur | Peak memory (posters / blur) |
+| --- | ---: | ---: | ---: |
+| Software, one page (one encoder) | 6.10 s (295 fps) | 7.58 s (238 fps) | 716 / 789 MB |
+| Software, 2 pages | 4.85 s (371 fps) | 6.21 s (290 fps) | 993 / 1072 MB |
+| **Software, auto (4 pages here, the default)** | **5.00 s (360 fps)** | **5.14 s (350 fps)** | 1426 / 1605 MB |
+| Software, 4 encoders in one page (phase 1's way, not deterministic) | 4.63 s (388 fps) | 4.75 s (379 fps) | 863 / 953 MB |
+| Hardware, auto (1 page) | 9.24 s (195 fps) | 9.41 s (191 fps) | 701 / 740 MB |
+| Hardware, 2 pages | 9.38 s (192 fps) | 9.87 s (182 fps) | 946 / 993 MB |
+
+The parallel render is 1.22x (posters) to 1.47x (blur) faster than one page; the runs are
+joined into one MP4 without re-encoding (they share one SPS/PPS, which the render checks). Four
+encoders in one page are 5 to 8% faster and lighter (one renderer process), but give different
+bytes each time, so they are only an option (`--segments`). Each page adds about 220 to 280 MB. Auto
+stops at half the logical cores: on posters, the drawing is light and 2 pages already keep the
+encoders busy; on blur, 4 pages are 17% faster than 2. Hardware does not scale: Chrome's
+VideoToolbox path holds at about 195 fps here, so its auto is 1 page.
+
+**Software or hardware: quality** (`bench/encode.mjs --quality`): the 10 s scenes at 2, 4 and
+8 Mbit/s, every 15th frame compared with the exact frame (a lossless still) by FFmpeg's PSNR and
+SSIM, in BT.709:
+
+| Scene | Bitrate | Software: PSNR, SSIM, size | Hardware: PSNR, SSIM, size |
+| --- | --- | --- | --- |
+| title | 2M | 50.1 dB, 0.9985, 2.4 MB | 53.3 dB, 0.9992, 1.9 MB |
+| title | 4M | 53.4 dB, 0.9990, 3.0 MB | 55.3 dB, 0.9994, 2.4 MB |
+| title | 8M | 54.7 dB, 0.9993, 3.5 MB | 56.5 dB, 0.9995, 2.6 MB |
+| posters | 2M | 43.4 dB, 0.9897, 2.5 MB | 47.1 dB, 0.9951, 2.5 MB |
+| posters | 4M | 47.3 dB, 0.9948, 4.9 MB | 50.1 dB, 0.9974, 4.9 MB |
+| posters | 8M | 49.6 dB, 0.9963, 9.8 MB | 52.8 dB, 0.9982, 8.0 MB |
+| blur | 2M | 33.0 dB, 0.9653, 3.2 MB | 34.8 dB, 0.9748, 2.9 MB |
+| blur | 4M | 34.6 dB, 0.9772, 5.8 MB | 38.4 dB, 0.9874, 5.0 MB |
+| blur | 8M | 36.9 dB, 0.9852, 7.9 MB | 46.0 dB, 0.9957, 8.9 MB |
+
+VideoToolbox is better at every bitrate: 1.8 to 9 dB more, about what software reaches at twice
+the bitrate (posters: hardware at 4M 50.1 dB, software at 8M 49.6 dB). OpenH264 is the faster
+of the two by 1.9x (60 s posters: 5.0 against 9.2 s) and is deterministic. So: **software** (the
+default) for speed and for files that must be the same every time (tests, caches, CI);
+**hardware** when quality per byte matters more than time (an upload at a low bitrate, grain or
+blur that software smears), or when the CPU is needed elsewhere (it stays nearly idle).
+
+**Studio reload** (`bench/preview.mjs`): `reel preview` shows frame 150 of a scene, the scene
+file is saved with a new background 7 times, and the studio reports the time from the file's
+change to the new version's frame on screen (it rebuilds the bundle, loads it in a hidden frame,
+draws the same frame and swaps). Median (min to max): **title 56 ms (54 to 62), posters 88 ms
+(81 to 92), blur 92 ms (84 to 100)**. The frame stays at 150 every time. Blur took 274 ms before
+its blurs were shared: the static server now keeps each blur (by file, radius and the file's
+modification time), so a reload, or a second page of a render, gets the bytes the first page
+made instead of blurring again.
+
+<!-- ten:start -->
+**The bench scenes, 10 s** (`bench/run.mjs --tool reel`; the table under Phase 1 now has these
+rows, the other tools' rows are phase 1's: they are not installed on this machine any more, and
+the disk was too tight to install them again):
+
+| Scene | Phase 1 (3 encoders in one page) | Phase 3 (auto: 2 pages) | Phase 3, hardware (1 page) |
+| --- | ---: | ---: | ---: |
+| title | 0.83 s | 1.00 s | 1.91 s |
+| posters | 1.10 s | 1.25 s | 1.94 s |
+| blur | 1.15 s | 1.47 s | 2.12 s |
+
+Short videos are slower than in phase 1, by 0.15 to 0.3 s: phase 1's encoders shared one page,
+which is faster but gives different bytes each time (above), and a second page costs its own
+setup (about 250 ms, more with blurs) that 10 s of video does not win back. Pages now start
+encoding as soon as each is ready rather than all together, and a second page starts loading
+with the first: that took blur from 1.59 to 1.47 s. On blur, reel is still ahead of FFrames'
+fastest setup (1.75 s), by 1.19x rather than phase 1's 1.52x. For whoever does not need the
+same bytes twice, `--pages 1 --segments 3` (phase 1's way) takes blur to 1.29 s; the rest of the
+gap to phase 1 is the blur itself, now made in JavaScript. Stills: 80 to 91 ms warm (phase
+1: 79 to 91 ms); cold 446 to 652 ms (blur's cold still makes its blurs in JavaScript: 652 ms
+against 492 ms with the canvas filter).
+<!-- ten:end -->
+
+<!-- agent3:start -->
+**Agent test, phase 3: three more runs.** The same brief as phases 0 and 2 ("10-second intro for
+a film: poster, title, rating, fade out", 1920x1080, 30 fps, the same poster), three fresh
+Claude agents at the same time, each in its own folder with only the skill (`reel add-skills`)
+and the package README; no reel source, no examples. Each logged every command in `LOG.md`.
+
+| Run | Wall time | Renders | Stills | Sheets | Checks | Fixes | What was fixed | Frame at 5 s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| 1 | 86 s | 1 | 2 | 2 | 2 | 3 | the title squashed to a sliver (`lineHeight: 1.05`, read as a multiplier, is in pixels); a lone word on the tagline; a gap in the rating row | [reel-phase3-1.jpg](agent/reel-phase3-1.jpg) |
+| 2 | 81 s | 1 | 2 | 2 | 3 | 1 | the text block moved down to center it on the poster (a taste fix; no problem was ever reported) | [reel-phase3-2.jpg](agent/reel-phase3-2.jpg) |
+| 3 | 101 s | 1 | 3 | 3 | 3 | 5 | a lone word on the tagline; a backdrop shade too dark; five stars next to "4.5"; stars drawn over stars (`text-overlap`, `low-contrast`); a pivot so the star row scales as one | [reel-phase3-3.jpg](agent/reel-phase3-3.jpg) |
+| **Median** | **86 s** | 1 | 2 | 2 | 3 | 3 | | |
+
+Every run rendered once, and every final video passed `reel check` with no error or warning
+(300 frames, checked by the agents with ffprobe and by eye). The median of 86 s is about phase
+2's single run (67 s) and phase 0's (80 s); the three ran at once on one machine. Most fixes are
+choices of layout made from a sheet or a still before the render, as the loop intends; one is a
+real bug the docs caused (run 1's `lineHeight`), and `reel check` did not catch it. Gaps the
+agents named, now in the docs and the skill: `lineHeight` is in pixels, `\n` breaks a line, a
+gradient goes from `color` to `colorEnd`, a node's type is `Node`, a parent's `x`, `y` and
+`scale` carry to its children, `pivotX` may go past 0 to 1. Left for later: a check for a
+`lineHeight` far below the font size, a way to mark an overlap as intended, and a word on how a
+folder with no `package.json` finds `@js-stack/reel` (the CLI's bundler resolves it). Sources and
+logs: `bench/agent/reel-phase3-{1,2,3}/`.
+<!-- agent3:end -->
+
 ## Phase 2: the agent loop
 
 Phase 2 made reel easier for an agent to get right on the first try: `reel sheet` (many frames in
@@ -97,40 +224,40 @@ files at the same bitrate, but is slower here. More segments than 3 do not help 
 <!-- table:start -->
 | Scene | Tool | Encode / backend | Time to MP4 (median of 3) | fps | Peak memory | File size | reel's best is |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| title | reel | hw (WebCodecs, VideoToolbox, 3 encoders) | 1.90 s | 157.7 | 520 MB | 2.1 MB |  |
-| title | reel | sw (WebCodecs, OpenH264, 3 encoders) | 0.83 s | 359.8 | 611 MB | 3.5 MB |  |
-| title | remotion | sw (x264, CRF 18) | 8.05 s | 37.2 | 2328 MB | 2.7 MB | 9.7x faster |
-| title | remotion | hw (VideoToolbox) | 7.54 s | 39.8 | 1796 MB | 7.5 MB | 9.0x faster |
-| title | revideo | sw (ffmpeg exporter, x264) | 6.59 s | 45.5 | 1452 MB | 0.7 MB | 7.9x faster |
-| title | fframes | sw (x264, CRF 18), CPU renderer | 2.32 s | 129.1 | 1750 MB | 1.3 MB | 2.8x faster |
-| title | fframes | sw (x264, CRF 18), Skia on Metal | 1.86 s | 161.6 | 2501 MB | 1.3 MB | 2.2x faster |
-| title | fframes | hw (VideoToolbox), Skia on Metal | 1.72 s | 174.5 | 55 MB | 2.1 MB | 2.1x faster |
-| posters | reel | hw (WebCodecs, VideoToolbox, 3 encoders) | 1.95 s | 153.7 | 612 MB | 6.3 MB |  |
-| posters | reel | sw (WebCodecs, OpenH264, 3 encoders) | 1.10 s | 272.3 | 720 MB | 9.8 MB |  |
-| posters | remotion | sw (x264, CRF 18) | 8.25 s | 36.4 | 2657 MB | 3.4 MB | 7.5x faster |
-| posters | remotion | hw (VideoToolbox) | 7.61 s | 39.4 | 2148 MB | 17.6 MB | 6.9x faster |
-| posters | revideo | sw (ffmpeg exporter, x264) | 12.60 s | 23.8 | 1692 MB | 0.8 MB | 11.4x faster |
-| posters | fframes | sw (x264, CRF 18), CPU renderer | 5.53 s | 54.2 | 1801 MB | 2 MB | 5.0x faster |
-| posters | fframes | sw (x264, CRF 18), Skia on Metal | 2.40 s | 125.1 | 2613 MB | 1.9 MB | 2.2x faster |
-| posters | fframes | hw (VideoToolbox), Skia on Metal | 1.76 s | 170.6 | 212 MB | 7.1 MB | 1.6x faster |
-| blur | reel | hw (WebCodecs, VideoToolbox, 3 encoders) | 1.99 s | 150.6 | 651 MB | 8.6 MB |  |
-| blur | reel | sw (WebCodecs, OpenH264, 3 encoders) | 1.15 s | 261.6 | 737 MB | 7.9 MB |  |
-| blur | remotion | sw (x264, CRF 18) | 15.44 s | 19.4 | 2786 MB | 10.9 MB | 13.5x faster |
-| blur | remotion | hw (VideoToolbox) | 13.38 s | 22.4 | 2325 MB | 16.3 MB | 11.7x faster |
-| blur | revideo | sw (ffmpeg exporter, x264) | 17.59 s | 17.1 | 1586 MB | 4.5 MB | 15.3x faster |
-| blur | fframes | sw (x264, CRF 18), CPU renderer | 15.13 s | 19.8 | 2983 MB | 7.4 MB | 13.2x faster |
-| blur | fframes | sw (x264, CRF 18), Skia on Metal | 4.60 s | 65.2 | 2630 MB | 7.9 MB | 4.0x faster |
-| blur | fframes | hw (VideoToolbox), Skia on Metal | 1.75 s | 171 | 142 MB | 8.1 MB | 1.5x faster |
+| title | reel | hw (WebCodecs, VideoToolbox, 1 page) | 1.91 s | 157.3 | 531 MB | 2.6 MB |  |
+| title | reel | sw (WebCodecs, OpenH264, 2 pages) | 1.00 s | 298.8 | 698 MB | 3.5 MB |  |
+| title | remotion | sw (x264, CRF 18) | 8.05 s | 37.2 | 2328 MB | 2.7 MB | 8.0x faster |
+| title | remotion | hw (VideoToolbox) | 7.54 s | 39.8 | 1796 MB | 7.5 MB | 7.5x faster |
+| title | revideo | sw (ffmpeg exporter, x264) | 6.59 s | 45.5 | 1452 MB | 0.7 MB | 6.6x faster |
+| title | fframes | sw (x264, CRF 18), CPU renderer | 2.32 s | 129.1 | 1750 MB | 1.3 MB | 2.3x faster |
+| title | fframes | sw (x264, CRF 18), Skia on Metal | 1.86 s | 161.6 | 2501 MB | 1.3 MB | 1.8x faster |
+| title | fframes | hw (VideoToolbox), Skia on Metal | 1.72 s | 174.5 | 55 MB | 2.1 MB | 1.7x faster |
+| posters | reel | hw (WebCodecs, VideoToolbox, 1 page) | 1.94 s | 154.6 | 640 MB | 8 MB |  |
+| posters | reel | sw (WebCodecs, OpenH264, 2 pages) | 1.25 s | 239.5 | 828 MB | 9.8 MB |  |
+| posters | remotion | sw (x264, CRF 18) | 8.25 s | 36.4 | 2657 MB | 3.4 MB | 6.6x faster |
+| posters | remotion | hw (VideoToolbox) | 7.61 s | 39.4 | 2148 MB | 17.6 MB | 6.1x faster |
+| posters | revideo | sw (ffmpeg exporter, x264) | 12.60 s | 23.8 | 1692 MB | 0.8 MB | 10.1x faster |
+| posters | fframes | sw (x264, CRF 18), CPU renderer | 5.53 s | 54.2 | 1801 MB | 2 MB | 4.4x faster |
+| posters | fframes | sw (x264, CRF 18), Skia on Metal | 2.40 s | 125.1 | 2613 MB | 1.9 MB | 1.9x faster |
+| posters | fframes | hw (VideoToolbox), Skia on Metal | 1.76 s | 170.6 | 212 MB | 7.1 MB | 1.4x faster |
+| blur | reel | hw (WebCodecs, VideoToolbox, 1 page) | 2.12 s | 141.5 | 668 MB | 8.9 MB |  |
+| blur | reel | sw (WebCodecs, OpenH264, 2 pages) | 1.47 s | 203.9 | 851 MB | 7.9 MB |  |
+| blur | remotion | sw (x264, CRF 18) | 15.44 s | 19.4 | 2786 MB | 10.9 MB | 10.5x faster |
+| blur | remotion | hw (VideoToolbox) | 13.38 s | 22.4 | 2325 MB | 16.3 MB | 9.1x faster |
+| blur | revideo | sw (ffmpeg exporter, x264) | 17.59 s | 17.1 | 1586 MB | 4.5 MB | 12.0x faster |
+| blur | fframes | sw (x264, CRF 18), CPU renderer | 15.13 s | 19.8 | 2983 MB | 7.4 MB | 10.3x faster |
+| blur | fframes | sw (x264, CRF 18), Skia on Metal | 4.60 s | 65.2 | 2630 MB | 7.9 MB | 3.1x faster |
+| blur | fframes | hw (VideoToolbox), Skia on Metal | 1.75 s | 171 | 142 MB | 8.1 MB | 1.2x faster |
 
 | Scene | Tool | Still, cold | Still, warm (median of 3) |
 | --- | --- | ---: | ---: |
-| title | reel | 529 ms | 79 ms |
+| title | reel | 446 ms | 80 ms |
 | title | remotion | 7307 ms | 2028 ms |
 | title | fframes | 88 ms | 42 ms |
-| posters | reel | 451 ms | 87 ms |
+| posters | reel | 464 ms | 91 ms |
 | posters | remotion | 6469 ms | 2079 ms |
 | posters | fframes | 225 ms | 64 ms |
-| blur | reel | 492 ms | 91 ms |
+| blur | reel | 652 ms | 91 ms |
 | blur | remotion | 6290 ms | 2157 ms |
 | blur | fframes | 129 ms | 62 ms |
 

@@ -1,5 +1,5 @@
 // The size check: bundles each entry a composition imports, minified, and fails when one grows
-// past its budget or pulls in a module it must not (the core never loads Solid, the renderer,
+// past its budget or pulls in a module it must not (the core never loads Solid, React, the renderer,
 // the muxer or Node built-ins; optional parts live on their own subpaths). Peers stay external,
 // as they are in an app. Run: `pnpm size`. After an intended change, raise the budget here.
 import { gzipSync } from "node:zlib";
@@ -13,7 +13,7 @@ const entries = [
     name: "@js-stack/reel",
     input: src("index.ts"),
     budget: 3_000,
-    forbid: [/solid/, /tv-stack|\.stack\//, /mediabunny/, /^node:/, /\/reel\/src\/(draw|browser|node)\//],
+    forbid: [/solid/, /react/, /tv-stack|\.stack\//, /mediabunny/, /^node:/, /\/reel\/src\/(draw|browser|node)\//],
   },
   {
     name: "@js-stack/reel/solid",
@@ -21,6 +21,13 @@ const entries = [
     budget: 1_500,
     external: [/^solid-js/, /^@solidjs\//, /^@tv-stack\//],
     forbid: [/mediabunny/, /^node:/, /\/reel\/src\/(draw|browser|node)\//],
+  },
+  {
+    name: "@js-stack/reel/react",
+    input: src("react.ts"),
+    budget: 2_500,
+    external: [/^react($|\/)/, /^react-reconciler/, /^@tv-stack\//],
+    forbid: [/solid/, /mediabunny/, /^node:/, /\/reel\/src\/(draw|browser|node)\//],
   },
 ];
 

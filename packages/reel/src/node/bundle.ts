@@ -11,6 +11,7 @@ import type { SourceMapJson } from "./sourcemap.ts";
 const here = dirname(fileURLToPath(import.meta.url));
 const pkgRoot = resolve(here, "../..");
 const runtime = join(pkgRoot, "src/browser/runtime.ts");
+const studioFrame = join(pkgRoot, "src/studio/frame.ts");
 
 /** The renderer's source: REEL_STACK_DIR, or the .stack checkout next to this repo's root. */
 export function rendererEntry(): string {
@@ -44,8 +45,24 @@ function packageDir(name: string, from: string): string | null {
  */
 const SOLID_PACKAGES = ["@solidjs/universal"];
 
-/** Compiles `.tsx`/`.jsx` with Solid's compiler for the renderer (universal mode). */
-function solidJsx(entryDir: string) {
+/** The packages of the React adapter, resolved to one copy (a second React would not share hooks). */
+const REACT_PACKAGES = ["react", "react-reconciler", "scheduler"];
+
+/** Which JSX a `.tsx`/`.jsx` file is written in, from its pragma or its imports; null: neither says. */
+export function jsxFlavor(code: string): "react" | "solid" | null {
+  const pragma = /@jsxImportSource\s+(\S+)/.exec(code)?.[1];
+  if (pragma) return /react/.test(pragma) ? "react" : "solid";
+  if (/from\s+["'](?:@js-stack\/reel\/react|react)(?:\/[^"']*)?["']/.test(code)) return "react";
+  if (/from\s+["'](?:@js-stack\/reel\/solid|solid-js)(?:\/[^"']*)?["']/.test(code)) return "solid";
+  return null;
+}
+
+/**
+ * Compiles `.tsx`/`.jsx`: a file written for React (see `jsxFlavor`) keeps its JSX for the
+ * bundler's own transform (React's automatic runtime); any other goes through Solid's compiler for
+ * the renderer (universal mode). A file that says neither follows the entry.
+ */
+function solidJsx(entryDir: string, entryFlavor: "react" | "solid") {
   return {
     name: "reel-solid-jsx",
     // `solid-js/internal` imports `solid-js` by its own name, and the bundler resolves that
@@ -61,6 +78,7 @@ function solidJsx(entryDir: string) {
     transform: {
       filter: { id: /\.[jt]sx$/ },
       async handler(code: string, id: string) {
+        if ((jsxFlavor(code) ?? entryFlavor) === "react") return null;
         const dir = packageDir("@solidjs/compiler", entryDir) ?? packageDir("@solidjs/compiler", pkgRoot);
         if (!dir) {
           throw new ReelError(
@@ -106,6 +124,8 @@ export interface Bundle {
 export async function bundleModule(
   input: string,
   entryDir: string,
+  /** The composition's own file, whose JSX the files that do not say follow. */
+  entry: string = input,
 ): Promise<{ code: string; map: SourceMapJson | null; moduleIds: string[] }> {
   const { rolldown } = await import("rolldown");
   const renderer = rendererEntry();
@@ -114,6 +134,9 @@ export async function bundleModule(
     "@tv-stack/renderer/solid": join(dirname(renderer), "solid.ts"),
     "@tv-stack/renderer": renderer,
     "@js-stack/reel/browser": join(pkgRoot, "src/browser/index.ts"),
+    "@js-stack/reel/react/jsx-runtime": join(pkgRoot, "src/react/jsx-runtime.ts"),
+    "@js-stack/reel/react/jsx-dev-runtime": join(pkgRoot, "src/react/jsx-dev-runtime.ts"),
+    "@js-stack/reel/react": join(pkgRoot, "src/react.ts"),
     "@js-stack/reel/solid": join(pkgRoot, "src/solid.ts"),
     "@js-stack/reel": join(pkgRoot, "src/index.ts"),
   };
@@ -121,6 +144,11 @@ export async function bundleModule(
     const found = packageDir(name, entryDir) ?? packageDir(name, pkgRoot);
     if (found) alias[name] = found;
   }
+  for (const name of REACT_PACKAGES) {
+    const found = packageDir(name, entryDir) ?? packageDir(name, pkgRoot);
+    if (found) alias[name] = found;
+  }
+  const entryFlavor = /\.[jt]sx$/.test(entry) && existsSync(entry) ? (jsxFlavor(readFileSync(entry, "utf8")) ?? "solid") : "solid";
   let out;
   try {
     const build = await rolldown({
@@ -128,7 +156,17 @@ export async function bundleModule(
       platform: "browser",
       logLevel: "warn",
       resolve: { alias },
-      plugins: [solidJsx(entryDir)],
+      // React's JSX for the files the Solid plugin leaves as they are; React's production build.
+      transform: {
+        jsx: { runtime: "automatic", importSource: "@js-stack/reel/react" },
+        define: { "process.env.NODE_ENV": JSON.stringify("production") },
+      },
+      plugins: [solidJsx(entryDir, entryFlavor)],
+      // A project's tsconfig may say `"jsx": "preserve"` (for Solid): the JSX settings above win,
+      // which the bundler would warn about on every build.
+      onLog(level, log, handler) {
+        if (log.code !== "CONFIGURATION_FIELD_CONFLICT") handler(level, log);
+      },
     });
     // One file: the page loads only `app.js`, so dynamic imports are inlined. The source map
     // names each source by its absolute path, for errors and `reel check`.
@@ -165,10 +203,14 @@ function bundleError(e: unknown): ReelError {
   });
 }
 
-export async function bundle(entry: string, cacheDir: string): Promise<Bundle> {
+/**
+ * Bundles a composition for a page: `cli` with the runtime the CLI drives (stills, renders,
+ * checks), `studio` with the player of `reel preview`.
+ */
+export async function bundle(entry: string, cacheDir: string, kind: "cli" | "studio" = "cli"): Promise<Bundle> {
   const t0 = performance.now();
   const abs = resolve(entry);
-  const key = createHash("sha1").update(abs).digest("hex").slice(0, 12);
+  const key = createHash("sha1").update(kind === "cli" ? abs : `${abs}\u0000studio`).digest("hex").slice(0, 12);
   const dir = join(cacheDir, key);
   const jsFile = join(dir, "app.js");
   const manifestFile = join(dir, "manifest.json");
@@ -192,11 +234,14 @@ export async function bundle(entry: string, cacheDir: string): Promise<Bundle> {
   const main = join(dir, "main.ts");
   writeFileSync(
     main,
-    `import composition from ${JSON.stringify(abs)};\nimport { boot, pageError } from ${JSON.stringify(runtime)};\n` +
-      `boot(composition).catch((e) => { window.__reelError = pageError(e, "setup-failed"); });\n`,
+    kind === "cli"
+      ? `import composition from ${JSON.stringify(abs)};\nimport { boot, pageError } from ${JSON.stringify(runtime)};\n` +
+          `boot(composition).catch((e) => { window.__reelError = pageError(e, "setup-failed"); });\n`
+      : // The composition is imported dynamically: an error while it loads is the player's to show.
+        `import { play } from ${JSON.stringify(studioFrame)};\nplay(() => import(${JSON.stringify(abs)}));\n`,
   );
   // Loaded only when the cache misses: a cached render never pays for the bundler.
-  const chunk = await bundleModule(main, dirname(abs));
+  const chunk = await bundleModule(main, dirname(abs), abs);
   // The bundler itself is part of the key: a change to how bundles are made remakes them.
   const files: Record<string, number> = { [fileURLToPath(import.meta.url)]: statSync(fileURLToPath(import.meta.url)).mtimeMs };
   for (const id of chunk.moduleIds) {

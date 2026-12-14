@@ -13,4 +13,6 @@
 | Animating `stage.blur`'s radius | The radius is fixed at setup | `stage.variableBlur(src, maxRadius, props)` and set `.radius` per frame |
 | Setting props in `setup` only for frame 0 | Later frames keep the last pose | Set every animated prop in the returned function, for every frame |
 | A render to check every change | Slow loop | `reel sheet` (whole timeline) and `reel still` (detail); render once at the end |
+| A JSX `<text>` with a `w` but no `wrap` | It wraps (the renderer's default for JSX), `text-wrapped` | `wrap` if it should wrap, `maxLines={1}` if not |
+| `lineHeight: 1.1` read as a multiplier | The text is squashed into a thin line | It is in pixels: `lineHeight: Math.round(fontSize * 1.1)` |
 | A still looks stale after editing | The daemon kept an old page | It rebuilds on file changes; if not, `reel stop` and run again |

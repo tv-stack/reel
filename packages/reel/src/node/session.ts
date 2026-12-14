@@ -51,6 +51,9 @@ export interface Project {
   refresh(): Promise<boolean>;
   /** `n` ready pages (made as needed, in parallel); kept in the pool. */
   tabs(n: number): Promise<ReelTab[]>;
+  /** Starts making pages up to `n` and returns them each as its own promise, so that work can
+   * start on the first ready page while the others still load. */
+  startTabs(n: number): Promise<ReelTab>[];
   close(): Promise<void>;
 }
 
@@ -157,17 +160,7 @@ async function openProject(
       if (!r.ok) throw project.error(r.error);
       return r.value;
     },
-    error(e) {
-      const place = map?.locate(e.at) ?? map?.locate(e.stack);
-      const code = (codes.has(e.code) ? e.code : "render-failed") as ErrorCode;
-      const message = code === "setup-failed" || code === "pose-failed" ? firstLine(e.message) : e.message;
-      return new ReelError(code, e.frame !== undefined ? `${message} (at frame ${e.frame})` : message, {
-        file: place?.file,
-        line: place?.line,
-        column: place?.column,
-        details: e.stack && (code === "setup-failed" || code === "pose-failed") ? { stack: e.stack } : undefined,
-      });
-    },
+    error: (e) => reelErrorOf(e, map),
     async refresh() {
       const next = await bundle(entry, cacheDir);
       files = next.files;
@@ -179,7 +172,7 @@ async function openProject(
       await dropPages();
       return true;
     },
-    async tabs(n) {
+    startTabs(n) {
       while (pool.length < n) {
         const p = newTab();
         // A page that failed to start leaves the pool, so the next call tries again.
@@ -188,7 +181,10 @@ async function openProject(
         });
         pool.push(p);
       }
-      return Promise.all(pool.slice(0, n));
+      return pool.slice(0, n);
+    },
+    async tabs(n) {
+      return Promise.all(project.startTabs(n));
     },
     async close() {
       await dropPages();
@@ -196,6 +192,19 @@ async function openProject(
     },
   };
   return project;
+}
+
+/** A page error as a ReelError with the source file and line its stack maps to (through `map`). */
+export function reelErrorOf(e: PageError, map: SourceMap | null): ReelError {
+  const place = map?.locate(e.at) ?? map?.locate(e.stack);
+  const code = (codes.has(e.code) ? e.code : "render-failed") as ErrorCode;
+  const message = code === "setup-failed" || code === "pose-failed" ? firstLine(e.message) : e.message;
+  return new ReelError(code, e.frame !== undefined ? `${message} (at frame ${e.frame})` : message, {
+    file: place?.file,
+    line: place?.line,
+    column: place?.column,
+    details: e.stack && (code === "setup-failed" || code === "pose-failed") ? { stack: e.stack } : undefined,
+  });
 }
 
 const codes = new Set(["setup-failed", "pose-failed", "asset-failed", "text-overflow", "composition-invalid", "encoder-unsupported", "browser-failed", "render-failed"]);

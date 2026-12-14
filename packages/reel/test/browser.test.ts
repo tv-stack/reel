@@ -2,12 +2,13 @@
 // it is reached, sequences show at their frames, and a video has every frame. Skipped when no
 // browser is found (REEL_CHROME, or Playwright's cache).
 import { execFile, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { copyFileSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { ALL_FORMATS, BufferSource, FilePathSource, Input } from "mediabunny";
+import { ALL_FORMATS, BufferSource, EncodedPacketSink, FilePathSource, Input } from "mediabunny";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { bundleModule } from "../src/node/bundle.ts";
 import { findChrome, launchChrome } from "../src/node/cdp.ts";
@@ -51,7 +52,7 @@ describe.skipIf(!hasChrome())("in the browser", () => {
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), "reel-test-"));
     copyFileSync(join(fixtures, "scene.ts"), join(dir, "scene.ts"));
-    for (const f of ["solid.tsx", "solid-helpers.tsx", "problems.ts", "blur.ts"]) copyFileSync(join(fixtures, f), join(dir, f));
+    for (const f of ["solid.tsx", "solid-helpers.tsx", "solid-text.tsx", "react.tsx", "react-helpers.tsx", "react-text.tsx", "problems.ts", "blur.ts", "long.ts"]) copyFileSync(join(fixtures, f), join(dir, f));
     cpSync(join(fixtures, "public"), join(dir, "public"), { recursive: true });
   });
 
@@ -72,15 +73,61 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     expect(other.equals(fresh)).toBe(false);
   }, 60_000);
 
-  it("draws a Solid composition and its sequences frame by frame", async () => {
-    const a = await still("solid.tsx", 45, "s1.png");
-    await still("solid.tsx", 5, "s2.png");
-    const b = await still("solid.tsx", 45, "s3.png");
-    expect(b.equals(a)).toBe(true);
-    // Frame 45 shows the second title and the late circle; frame 35 the second title only.
-    const c = await still("solid.tsx", 35, "s4.png");
-    expect(c.equals(a)).toBe(false);
-  }, 60_000);
+  /** The video packets of an MP4: their bytes' hash, key flag, timestamp and duration (µs). */
+  const packets = async (file: string) => {
+    const input = new Input({ formats: ALL_FORMATS, source: new FilePathSource(file) });
+    const track = (await input.getPrimaryVideoTrack())!;
+    const out: { hash: string; key: boolean; t: number; d: number }[] = [];
+    for await (const p of new EncodedPacketSink(track).packets()) {
+      out.push({ hash: createHash("sha1").update(p.data).digest("hex"), key: p.type === "key", t: Math.round(p.timestamp * 1e6), d: Math.round(p.duration * 1e6) });
+    }
+    input.dispose?.();
+    return out;
+  };
+
+  it("joins runs encoded in parallel pages into one file that plays, without encoding again", async () => {
+    const out = join(dir, "long3.mp4");
+    const r = await json("render", "long.ts", "-o", out, "--concurrency", "3", "--no-daemon");
+    expect(r.body.report).toMatchObject({ frames: 300, concurrency: 3, pages: 3, segments: 1 });
+    const list = await packets(out);
+    // Every frame, at its time, each lasting one frame; a key frame every 2 s (where runs join).
+    expect(list.length).toBe(300);
+    list.forEach((p, i) => {
+      expect(p.t).toBe(Math.round((i * 1e6) / 30));
+      expect(p.d).toBe(Math.round(1e6 / 30));
+      expect(p.key).toBe(i % 60 === 0);
+    });
+    // The browser's own decoder plays every frame of the joined file.
+    const { code } = await bundleModule(join(fixtures, "decode.ts"), fixtures);
+    const server = await serve(code, dir);
+    const browser = await launchChrome(findChrome());
+    try {
+      const page = await browser.newPage();
+      await page.navigate(`${server.url}?src=/long3.mp4`);
+      let decoded: { frames: number; timestamps: number[]; width: number } | string | undefined;
+      while (!(decoded = await page.evaluate<typeof decoded>("window.reelDecoded"))) await new Promise((wake) => setTimeout(wake, 100));
+      expect(typeof decoded === "string" ? decoded : "ok").toBe("ok");
+      const d = decoded as { frames: number; timestamps: number[]; width: number };
+      expect(d.frames).toBe(300);
+      expect(d.width).toBe(320);
+      expect(d.timestamps).toEqual(list.map((p) => p.t));
+    } finally {
+      await browser.close();
+      await server.close();
+    }
+    // The same command makes the same file: each run has its own page and encoder.
+    const again = join(dir, "long3b.mp4");
+    await reel("render", "long.ts", "-o", again, "--concurrency", "3", "--no-daemon");
+    expect((await packets(again)).map((p) => p.hash)).toEqual(list.map((p) => p.hash));
+    const sha = (f: string) => createHash("sha1").update(readFileSync(f)).digest("hex");
+    expect(sha(again)).toBe(sha(out));
+    // One run at a time: the same frames and times.
+    const one = join(dir, "long1.mp4");
+    const single = await json("render", "long.ts", "-o", one, "--concurrency", "1", "--no-daemon");
+    expect(single.body.report.concurrency).toBe(1);
+    expect((await packets(one)).map((p) => p.t)).toEqual(list.map((p) => p.t));
+    for (const f of [out, again, one]) rmSync(f);
+  }, 120_000);
 
   it("renders every frame of a video in parallel segments", async () => {
     const out = join(dir, "v.mp4");
@@ -222,21 +269,65 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     const sharp = await still("blur.ts", 0, "blur0.png");
     const soft = await still("blur.ts", 59, "blur59.png");
     expect(soft.equals(sharp)).toBe(false);
-    // Within one page a frame is exact however it is reached. (Across browser processes the
-    // Canvas2D blur made at setup may differ by a bit on some GPUs, as any image decode could.)
+    // Within one page a frame is exact however it is reached.
     const first = await still("blur.ts", 30, "blur30a.png");
     await still("blur.ts", 10, "blur10.png");
     const again = await still("blur.ts", 30, "blur30b.png");
     expect(again.equals(first)).toBe(true);
+    // And in other browser processes: the blurs are integer arithmetic in JavaScript, and images
+    // reach the atlas in the order they were asked for.
+    const other = await still("blur.ts", 30, "blur30c.png", "--no-daemon");
+    const third = await still("blur.ts", 30, "blur30d.png", "--no-daemon");
+    expect(other.equals(first)).toBe(true);
+    expect(third.equals(first)).toBe(true);
   }, 60_000);
 
-  it("loops, freezes and fades with the Solid helpers", async () => {
-    const a = await still("solid-helpers.tsx", 5, "h5.png");
-    const b = await still("solid-helpers.tsx", 25, "h25.png");
-    const c = await still("solid-helpers.tsx", 15, "h15.png");
-    // The loop repeats every 20 frames, and the frozen mover and bar never change.
-    expect(b.equals(a)).toBe(true);
-    expect(c.equals(a)).toBe(false);
+  // The adapters share one suite: each fixture exists for both, with the same scene.
+  describe.each(["solid", "react"])("the %s adapter", (adapter) => {
+    it("draws a composition and its sequences frame by frame", async () => {
+      const a = await still(`${adapter}.tsx`, 45, `${adapter}1.png`);
+      await still(`${adapter}.tsx`, 5, `${adapter}2.png`);
+      const b = await still(`${adapter}.tsx`, 45, `${adapter}3.png`);
+      expect(b.equals(a)).toBe(true);
+      // Frame 45 shows the second title and the late circle; frame 35 the second title only.
+      const c = await still(`${adapter}.tsx`, 35, `${adapter}4.png`);
+      expect(c.equals(a)).toBe(false);
+    }, 60_000);
+
+    it("loops, freezes and fades with the helpers", async () => {
+      const a = await still(`${adapter}-helpers.tsx`, 5, `${adapter}-h5.png`);
+      const b = await still(`${adapter}-helpers.tsx`, 25, `${adapter}-h25.png`);
+      const c = await still(`${adapter}-helpers.tsx`, 15, `${adapter}-h15.png`);
+      // The loop repeats every 20 frames, and the frozen mover and bar never change.
+      expect(b.equals(a)).toBe(true);
+      expect(c.equals(a)).toBe(false);
+    }, 60_000);
+
+    it("reports texts to `reel check`, wrapped ones included, with their names", async () => {
+      const { body } = await json("check", `${adapter}-text.tsx`);
+      const wrapped = body.problems.filter((p: { code: string }) => p.code === "text-wrapped");
+      expect(wrapped).toHaveLength(1);
+      expect(wrapped[0].element.text).toBe("A title that wraps unasked");
+      // The named caption wraps on purpose (`wrap`): no text-wrapped for it.
+      const named = body.problems.filter((p: { element?: { name?: string } }) => p.element?.name === "caption");
+      expect(named.map((p: { code: string }) => p.code)).not.toContain("text-wrapped");
+      expect(body.problems.map((p: { code: string }) => p.code)).not.toContain("text-overflow");
+    }, 60_000);
+
+    it("renders a video", async () => {
+      const out = join(dir, `${adapter}.mp4`);
+      await reel("render", `${adapter}.tsx`, "-o", out);
+      expect((await packets(out)).length).toBe(60);
+      rmSync(out);
+    }, 60_000);
+  });
+
+  it("draws the same pixels with Solid and with React", async () => {
+    for (const [name, frame] of [["", 45], ["", 12], ["-helpers", 15], ["-text", 0]] as const) {
+      const solid = await still(`solid${name}.tsx`, frame, "same-solid.png");
+      const react = await still(`react${name}.tsx`, frame, "same-react.png");
+      expect(react.equals(solid), `${name} ${frame}`).toBe(true);
+    }
   }, 60_000);
 
   it("makes a project from each template that checks clean and renders", async () => {
@@ -264,6 +355,59 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     input.dispose?.();
     rmSync(out);
   }, 120_000);
+
+  it("previews in the studio, reloads on a save on the same frame, and marks check problems", async () => {
+    copyFileSync(join(fixtures, "scene.ts"), join(dir, "studio.ts"));
+    const child = spawn(process.execPath, [bin, "preview", "studio.ts", "solid-text.tsx", "--port", "0", "--json"], { cwd: dir });
+    const browser = await launchChrome(findChrome());
+    try {
+      const started = await new Promise<{ url: string; compositions: { name: string }[] }>((resolve, reject) => {
+        let out = "";
+        child.stdout.setEncoding("utf8");
+        child.stdout.on("data", (d: string) => {
+          out += d;
+          if (out.includes("\n")) resolve(JSON.parse(out.split("\n")[0]!));
+        });
+        child.on("exit", (code) => reject(new Error(`reel preview exited (${code})`)));
+      });
+      expect(started.compositions.map((c) => c.name)).toEqual(["studio.ts", "solid-text.tsx"]);
+      const page = await browser.newPage();
+      const until = async <T>(expression: string, ms = 20_000): Promise<T> => {
+        const t0 = Date.now();
+        for (;;) {
+          const v = await page.evaluate<T>(expression);
+          if (v) return v;
+          if (Date.now() - t0 > ms) throw new Error(`timed out: ${expression}`);
+          await new Promise((wake) => setTimeout(wake, 50));
+        }
+      };
+      await page.navigate(`${started.url}?c=studio.ts`);
+      await until("window.__studio?.config && window.__studio.version === 1");
+      await page.evaluate("window.__studio.seek(40)");
+      await new Promise((wake) => setTimeout(wake, 300));
+      const before = await page.screenshot(800, 500);
+      // A save: the new version is bundled, loads behind the old one, draws frame 40 and is swapped in.
+      writeFileSync(join(dir, "studio.ts"), readFileSync(join(dir, "studio.ts"), "utf8").replace("#101820", "#802010"));
+      const reload = await until<{ version: number; ms: number; frame: number }>("window.__studio.lastReload");
+      expect(reload.version).toBe(2);
+      expect(reload.frame).toBe(40);
+      expect(reload.ms).toBeGreaterThan(0);
+      expect(await page.evaluate("window.__studio.frame")).toBe(40);
+      await new Promise((wake) => setTimeout(wake, 200));
+      expect((await page.screenshot(800, 500)).equals(before)).toBe(false);
+      // The check's problems reach the studio with their frames.
+      await page.navigate(`${started.url}?c=solid-text.tsx`);
+      const codes = await until<string[]>("window.__studio?.problems?.problems.map((p) => p.code)", 40_000);
+      expect(codes).toContain("text-wrapped");
+      // A step with the keys moves one frame.
+      await until("window.__studio.config");
+      await page.evaluate("dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))");
+      expect(await page.evaluate("window.__studio.frame")).toBe(1);
+    } finally {
+      await browser.close();
+      child.kill();
+    }
+  }, 90_000);
 
   it("draws a still again when a file of the composition changes (--watch)", async () => {
     copyFileSync(join(fixtures, "scene.ts"), join(dir, "watched.ts"));

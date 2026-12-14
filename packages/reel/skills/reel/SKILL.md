@@ -1,6 +1,6 @@
 ---
 name: reel
-description: Make, check and render videos as code with reel (@js-stack/reel). Use when asked to make a video, intro, title card, trailer, showcase or animation with reel, or to edit or debug a reel composition (a .ts/.tsx file with defineComposition or defineSolidComposition), or when a `reel` command (still, sheet, check, render) fails.
+description: Make, check and render videos as code with reel (@js-stack/reel). Use when asked to make a video, intro, title card, trailer, showcase or animation with reel, or to edit or debug a reel composition (a .ts/.tsx file with defineComposition, defineSolidComposition or defineReactComposition), or when a `reel` command (still, sheet, check, render, preview) fails.
 ---
 
 # Making a video with reel
@@ -26,7 +26,10 @@ Work in this order. Each step is cheap; skipping one is how videos go out with c
    sampled frames and lists problems with a `code`, the frames, the element (`path`, and the
    `file:line` that made it), and a fix. Exit code 1 means errors. Fix every error; fix warnings
    unless they are on purpose. Codes: [reference/check-codes.md](reference/check-codes.md).
-4. **Render**: `reel render scene.ts -o out/video.mp4` (about 1 s for 10 s of 1080p).
+4. **Render**: `reel render scene.ts -o out/video.mp4` (about 1 s for 10 s of 1080p; it picks
+   how many pages encode at once, `--concurrency N` sets it).
+   For a person watching, `reel preview .` opens a studio (player, timeline, problems, a JSON
+   editor) that reloads on save; an agent reads sheets and stills instead.
 5. **Verify** the result: a final `reel sheet` and `reel check` pass, and the length is right:
    render prints `out/video.mp4: 300 frames in ...` (`--json`: `report.frames`, `report.width`,
    `report.height`, `report.audio`). A video is exactly its `durationInFrames`.
@@ -57,7 +60,10 @@ export default defineComposition({
 ```
 
 - Give nodes a `name`: `reel check` uses it in its paths.
-- `scale` pivots around the node's center (`pivotX`, `pivotY` default 0.5; 0 is the left/top edge).
+- `scale` pivots around the node's center (`pivotX`, `pivotY` default 0.5; 0 is the left/top edge),
+  any number works: 2.5 is 1.5 widths past the right edge). A parent's `x`, `y` and
+  `scale` carry to its children (their `x`, `y` are in the parent's space): nest nodes to move or
+  scale them as a group.
 - Node props: `x y w h scale alpha hidden`, `color colorEnd gradient`, `radius border shadow`,
   `src fit` (images), `text fontSize fontFamily fontWeight lineHeight maxLines textAlign wrap`,
   `layout gap padding justify align` (rows, columns), `clip`. Nest: `stage.node(props, parent)`.

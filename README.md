@@ -7,6 +7,8 @@ Chromium headless, mã hoá H.264 (và AAC cho âm thanh) ngay trong trang bằn
 thành MP4. Không chụp màn hình từng khung.
 
 Giai đoạn 2: dành cho agent (`reel sheet`, `reel check`, lỗi JSON có mã ổn định, skill, template).
+Giai đoạn 3: studio và tốc độ (`reel preview` tải lại nóng giữ nguyên khung, render song song nhiều
+trang ghép thành một MP4 không mã hoá lại, `--hw`, adapter React `@js-stack/reel/react`).
 Tài liệu API đầy đủ: [packages/reel/README.md](packages/reel/README.md). Cấu
 trúc repo và quy tắc cho agent: [AGENTS.md](AGENTS.md). Kết quả đo: [bench/RESULTS.md](bench/RESULTS.md).
 
@@ -39,7 +41,8 @@ export default defineComposition({
 
 ```sh
 pnpm reel still intro.ts --frame 30 -o frame.png   # một khung: ~0,5 s lần đầu, dưới 0,1 s các lần sau (daemon)
-pnpm reel render intro.ts -o intro.mp4             # cả video
+pnpm reel render intro.ts -o intro.mp4             # cả video (song song, số trang tự chọn theo số nhân)
+pnpm reel preview .                                # studio ở http://localhost:3700: player, timeline, lỗi, sửa JSON
 ```
 
 ## Vòng lặp cho agent

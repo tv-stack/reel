@@ -1,7 +1,9 @@
 # Text in reel
 
 - A text node is a node with `text`. Its box starts at `x, y`; its height is its lines'
-  height (`lineHeight`, default 1.2 x `fontSize`) unless you set `h`.
+  height unless you set `h`. `lineHeight` is in **pixels** (`lineHeight: 1.1` squashes the lines
+  into a sliver; write `Math.round(fontSize * 1.1)`); unset, it is 1.2 x `fontSize`.
+- `\n` in `text` starts a new line (with `wrap: true`, or a `maxLines` above 1).
 - **With a `w` and no `wrap`, a text stays on one line.** Too long, it is cut with "…" and
   `reel check` reports `text-overflow` (a still prints `reel: warning: ...`). With
   `textOverflow: "error"` on the composition, a render fails instead.

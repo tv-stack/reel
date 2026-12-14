@@ -18,7 +18,7 @@
   "rules": {
     // Small helpers stay next to their only use.
     "unicorn/consistent-function-scoping": "off",
-    // `window.__reel` and `__reelEmit` are the page's hooks for the CLI.
-    "no-underscore-dangle": ["warn", { "allow": ["__reel", "__reelEmit", "__reelError"] }]
+    // `window.__reel` and `__reelEmit` are the page's hooks for the CLI; `__studio` the studio's state for tests; `__reelBlurCache` turns on the blurs shared by the CLI's pages.
+    "no-underscore-dangle": ["warn", { "allow": ["__reel", "__reelEmit", "__reelError", "__studio", "__reelBlurCache"] }]
   }
 }

@@ -101,6 +101,13 @@ export interface Stage {
   measure(text: string, style?: MeasureStyle): TextLayout;
   /** How a text node's text fits its box now. */
   fit(node: Node): TextFit;
+  /**
+   * Registers nodes made outside `node()` (by a JSX adapter): `root` and every node under it that
+   * the stage does not know yet. Their texts are then checked like the stage's own (a text cut
+   * with an ellipsis warns; `reel check` sees them). A node's `wrap` and `name` props, set on it
+   * as fields, are read here. The Solid and React adapters call it after every frame's update.
+   */
+  adopt(root: Node): void;
   /** Registers work the first frame waits for (a fetch, a decode); returns the same promise. */
   ready<T>(work: Promise<T>): Promise<T>;
   /** Loads a font face (`src` is its URL) before the first frame; text measured after it uses it. */
@@ -309,6 +316,17 @@ export async function mountStage(
       },
       measure,
       fit,
+      adopt(top) {
+        const visit = (n: Node) => {
+          if (!metas.has(n)) {
+            const extra = n as unknown as { wrap?: unknown; name?: unknown };
+            metas.set(n, { kind: "node", wrap: extra.wrap === true, name: typeof extra.name === "string" ? extra.name : undefined });
+            nodes.push(n);
+          }
+          for (const c of n.children) visit(c);
+        };
+        visit(top);
+      },
       ready(work) {
         pending.push(work);
         return work;

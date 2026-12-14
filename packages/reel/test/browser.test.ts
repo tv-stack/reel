@@ -52,7 +52,7 @@ describe.skipIf(!hasChrome())("in the browser", () => {
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), "reel-test-"));
     copyFileSync(join(fixtures, "scene.ts"), join(dir, "scene.ts"));
-    for (const f of ["solid.tsx", "solid-helpers.tsx", "problems.ts", "blur.ts", "long.ts"]) copyFileSync(join(fixtures, f), join(dir, f));
+    for (const f of ["solid.tsx", "solid-helpers.tsx", "solid-text.tsx", "react.tsx", "react-helpers.tsx", "react-text.tsx", "problems.ts", "blur.ts", "long.ts"]) copyFileSync(join(fixtures, f), join(dir, f));
     cpSync(join(fixtures, "public"), join(dir, "public"), { recursive: true });
   });
 
@@ -71,16 +71,6 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     expect(again.equals(fresh)).toBe(true);
     const other = await still("scene.ts", 10, "e.png");
     expect(other.equals(fresh)).toBe(false);
-  }, 60_000);
-
-  it("draws a Solid composition and its sequences frame by frame", async () => {
-    const a = await still("solid.tsx", 45, "s1.png");
-    await still("solid.tsx", 5, "s2.png");
-    const b = await still("solid.tsx", 45, "s3.png");
-    expect(b.equals(a)).toBe(true);
-    // Frame 45 shows the second title and the late circle; frame 35 the second title only.
-    const c = await still("solid.tsx", 35, "s4.png");
-    expect(c.equals(a)).toBe(false);
   }, 60_000);
 
   /** The video packets of an MP4: their bytes' hash, key flag, timestamp and duration (µs). */
@@ -115,7 +105,7 @@ describe.skipIf(!hasChrome())("in the browser", () => {
       const page = await browser.newPage();
       await page.navigate(`${server.url}?src=/long3.mp4`);
       let decoded: { frames: number; timestamps: number[]; width: number } | string | undefined;
-      while (!(decoded = await page.evaluate<typeof decoded>("window.reelDecoded"))) await new Promise((r) => setTimeout(r, 100));
+      while (!(decoded = await page.evaluate<typeof decoded>("window.reelDecoded"))) await new Promise((wake) => setTimeout(wake, 100));
       expect(typeof decoded === "string" ? decoded : "ok").toBe("ok");
       const d = decoded as { frames: number; timestamps: number[]; width: number };
       expect(d.frames).toBe(300);
@@ -290,13 +280,52 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     expect(third.equals(first)).toBe(true);
   }, 60_000);
 
-  it("loops, freezes and fades with the Solid helpers", async () => {
-    const a = await still("solid-helpers.tsx", 5, "h5.png");
-    const b = await still("solid-helpers.tsx", 25, "h25.png");
-    const c = await still("solid-helpers.tsx", 15, "h15.png");
-    // The loop repeats every 20 frames, and the frozen mover and bar never change.
-    expect(b.equals(a)).toBe(true);
-    expect(c.equals(a)).toBe(false);
+  // The adapters share one suite: each fixture exists for both, with the same scene.
+  describe.each(["solid", "react"])("the %s adapter", (adapter) => {
+    it("draws a composition and its sequences frame by frame", async () => {
+      const a = await still(`${adapter}.tsx`, 45, `${adapter}1.png`);
+      await still(`${adapter}.tsx`, 5, `${adapter}2.png`);
+      const b = await still(`${adapter}.tsx`, 45, `${adapter}3.png`);
+      expect(b.equals(a)).toBe(true);
+      // Frame 45 shows the second title and the late circle; frame 35 the second title only.
+      const c = await still(`${adapter}.tsx`, 35, `${adapter}4.png`);
+      expect(c.equals(a)).toBe(false);
+    }, 60_000);
+
+    it("loops, freezes and fades with the helpers", async () => {
+      const a = await still(`${adapter}-helpers.tsx`, 5, `${adapter}-h5.png`);
+      const b = await still(`${adapter}-helpers.tsx`, 25, `${adapter}-h25.png`);
+      const c = await still(`${adapter}-helpers.tsx`, 15, `${adapter}-h15.png`);
+      // The loop repeats every 20 frames, and the frozen mover and bar never change.
+      expect(b.equals(a)).toBe(true);
+      expect(c.equals(a)).toBe(false);
+    }, 60_000);
+
+    it("reports texts to `reel check`, wrapped ones included, with their names", async () => {
+      const { body } = await json("check", `${adapter}-text.tsx`);
+      const wrapped = body.problems.filter((p: { code: string }) => p.code === "text-wrapped");
+      expect(wrapped).toHaveLength(1);
+      expect(wrapped[0].element.text).toBe("A title that wraps unasked");
+      // The named caption wraps on purpose (`wrap`): no text-wrapped for it.
+      const named = body.problems.filter((p: { element?: { name?: string } }) => p.element?.name === "caption");
+      expect(named.map((p: { code: string }) => p.code)).not.toContain("text-wrapped");
+      expect(body.problems.map((p: { code: string }) => p.code)).not.toContain("text-overflow");
+    }, 60_000);
+
+    it("renders a video", async () => {
+      const out = join(dir, `${adapter}.mp4`);
+      await reel("render", `${adapter}.tsx`, "-o", out);
+      expect((await packets(out)).length).toBe(60);
+      rmSync(out);
+    }, 60_000);
+  });
+
+  it("draws the same pixels with Solid and with React", async () => {
+    for (const [name, frame] of [["", 45], ["", 12], ["-helpers", 15], ["-text", 0]] as const) {
+      const solid = await still(`solid${name}.tsx`, frame, "same-solid.png");
+      const react = await still(`react${name}.tsx`, frame, "same-react.png");
+      expect(react.equals(solid), `${name} ${frame}`).toBe(true);
+    }
   }, 60_000);
 
   it("makes a project from each template that checks clean and renders", async () => {

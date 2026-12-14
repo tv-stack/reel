@@ -23,7 +23,15 @@ import type { Composition, CompositionConfig } from "./core/composition.ts";
 import { sequence } from "./core/sequence.ts";
 import type { Stage } from "./draw/stage.ts";
 
-export type { ElementProps } from "@tv-stack/renderer/solid";
+import type { ElementProps as RendererElementProps } from "@tv-stack/renderer/solid";
+
+/** The props of `<view>` and `<text>`: the renderer's, and reel's `wrap` and `name`. */
+export interface ElementProps extends RendererElementProps {
+  /** Text only: lines wrap at `w` (reported by `reel check` as `text-wrapped` when not set). */
+  wrap?: boolean;
+  /** A name for the node in `reel check`'s problems. */
+  name?: string;
+}
 
 interface Timeline {
   /** The frame on this timeline (0 at the start of the innermost sequence). */
@@ -91,6 +99,7 @@ export function Sequence(props: SequenceProps): Element {
   const group = createElement("view") as Node;
   group.w = parent.config.width;
   group.h = parent.config.height;
+  (group as unknown as { name: string }).name = `sequence ${t.from}-${t.end - 1}`;
   createRenderEffect(
     () => t.contains(parent.frame()),
     (on) => {
@@ -209,9 +218,12 @@ export function defineSolidComposition(c: SolidComposition): Composition<Stage> 
         stage.root,
       );
       flush();
+      // Nodes made by JSX join the stage's checks (texts that do not fit, `reel check`).
+      stage.adopt(stage.root);
       return (f: number) => {
         setFrame(f);
         flush();
+        stage.adopt(stage.root);
       };
     },
   };

@@ -29,7 +29,8 @@ Work in this order. Each step is cheap; skipping one is how videos go out with c
    unless they are on purpose. Codes: [reference/check-codes.md](reference/check-codes.md).
 4. **Render**: `reel render scene.ts -o out/video.mp4` (about 1 s for 10 s of 1080p; it picks
    how many encoders run at once, `--concurrency N` sets it). Add `--deterministic` when the
-   file must be the same bytes every time (tests, caches; software only, a little slower).
+   file must be the same bytes every time (tests, caches; software only, a little slower; on a
+   machine without a GPU one group of pictures can still differ, see the README).
    For a person watching, `reel preview .` opens a studio (player, timeline, problems, a JSON
    editor) that reloads on save; an agent reads sheets and stills instead.
 5. **Verify** the result: a final `reel sheet` and `reel check` pass, and the length is right:

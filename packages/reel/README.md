@@ -225,7 +225,10 @@ composition up again) and about as fast on long ones; use it for tests, caches a
 file must not change unless its frames do. Frames never depend on how they were reached, and
 images and blurs reach the GPU in a fixed order, so every page draws the same pixels.
 `--deterministic` is software only: hardware encoders (`--hw`) do not promise the same bytes
-twice, and the command refuses the pair.
+twice, and the command refuses the pair. The pixels must be the same too, which a GPU gives: SwiftShader, the
+rasterizer Chrome uses on machines without a GPU (most CI runners), now and then rounds a few
+pixels of one frame differently from the same drawing calls, and that frame's group of pictures
+(at most 2 s) then differs between runs. Compare such files frame by frame, or render on a GPU.
 
 **Software or hardware.** Measured on an M2 (Chrome's OpenH264 against VideoToolbox, 1080p30,
 `bench/RESULTS.md`):

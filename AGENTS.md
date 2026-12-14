@@ -90,7 +90,9 @@ pnpm reel stop                                                         # stop th
   renderer process. `--deterministic` (software only) cuts fixed runs from the video's length
   alone (about one per 5 s, at most 8) and encodes each in a new page that has never encoded;
   `--concurrency` is then the pages at once. It gives the same bytes on every run, for any
-  `--concurrency`, through the daemon or not (a browser test compares them). Hardware
+  `--concurrency`, through the daemon or not (a browser test compares them). On SwiftShader
+  (no GPU, as on CI) one frame's pixels can round differently now and then, so one group of
+  pictures differs; the test allows that there and nothing more. Hardware
   encoding (`--hw`) is never deterministic. `--pages`/`--segments` are for experiments. The MP4
   has no creation time. `--json` prints the result and the time of each step. `REEL_DEBUG=1`
   prints the page's console. Blurs are kept in `.reel/cache/blur` (by file, size, modification

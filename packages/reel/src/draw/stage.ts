@@ -36,6 +36,11 @@ export interface NodeMeta {
    * one hands over to the next, so `reel check` does not report their texts against each other.
    */
   part?: number;
+  /**
+   * A vector shape (`path`, `circle`, `line` from `@js-stack/reel/svg`, and so a chart's bars,
+   * lines and slices): drawn as an image, but not a picture a text block is placed beside.
+   */
+  shape?: boolean;
   /** A video node: its file, and the frame of the video (absolute) after which it has no new picture. */
   video?: { src: string; end: number };
 }

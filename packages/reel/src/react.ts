@@ -20,7 +20,7 @@ import {
 } from "react";
 import createReconciler from "react-reconciler";
 import { ConcurrentRoot, DefaultEventPriority, NoEventPriority } from "react-reconciler/constants.js";
-import { DIRTY_ALPHA, DIRTY_SIZE, DIRTY_TEXT, DIRTY_TRANSFORM, DIRTY_VISUAL, type Node, type NodeProps } from "@tv-stack/renderer";
+import type { Node, NodeProps } from "@tv-stack/renderer";
 import type { Composition, CompositionConfig } from "./core/composition.ts";
 import { sequence } from "./core/sequence.ts";
 import type { Stage } from "./draw/stage.ts";
@@ -168,16 +168,6 @@ export function StageNode(props: { node: Node }): ReactElement {
   return createElement("reel-node", { node: props.node });
 }
 
-/**
- * Marks a node and everything under it to be drawn again: moving a subtree frees its quads, and
- * nodes that did not change since their last frame would not write them again.
- */
-function redrawTree(n: Node): Node {
-  n.mark(DIRTY_TRANSFORM | DIRTY_ALPHA | DIRTY_VISUAL | DIRTY_TEXT | DIRTY_SIZE);
-  for (const c of n.children) redrawTree(c);
-  return n;
-}
-
 /** A composition whose scene is a React component. */
 export interface ReactComposition extends CompositionConfig {
   /** The scene: JSX of `<view>` and `<text>` (the renderer's node props). */
@@ -239,7 +229,7 @@ const host = {
   extraDevToolsConfig: null,
   createInstance(type: string, props: Record<string, unknown>, root: Container): Node {
     // <StageNode>: a node the stage made, placed as it is.
-    if (type === "reel-node") return redrawTree(props.node as Node);
+    if (type === "reel-node") return props.node as Node;
     if (type !== "view" && type !== "text") throw new Error(`reel/react: unknown element <${type}> (use <view> or <text>)`);
     const node = root.stage.renderer.createNode();
     applyProps(node, type, props, null, root.stage);

@@ -19,9 +19,9 @@ export default defineComposition({
   async setup(stage) {
     const logo = await svg(stage, LOGO, { name: "logo", x: 260, y: 300, w: 240, h: 240 });
     const ring = circle(stage, { name: "ring", cx: 380, cy: 420, r: 170, stroke: "#9ea7ff", strokeWidth: 10, lineCap: "round", progress: 0 });
-    const title = stage.node({ name: "title", x: 700, y: 330, w: 1000, text: "Sharp at any size", fontSize: 96, fontWeight: 800, color: "#ffffff" });
-    const rule = line(stage, { name: "rule", x1: 700, y1: 470, x2: 1500, y2: 470, stroke: "#9ea7ff", strokeWidth: 6, progress: 0 });
-    const sub = stage.node({ name: "subtitle", x: 700, y: 500, w: 1000, text: "SVG files and strings, paths, circles and lines", fontSize: 40, color: "#c9ccdf" });
+    const title = stage.node({ name: "title", x: 700, y: 311, w: 1000, text: "Sharp at any size", fontSize: 96, fontWeight: 800, color: "#ffffff" });
+    const rule = line(stage, { name: "rule", x1: 700, y1: 451, x2: 1500, y2: 451, stroke: "#9ea7ff", strokeWidth: 6, progress: 0 });
+    const sub = stage.node({ name: "subtitle", x: 700, y: 481, w: 1000, text: "SVG files and strings, paths, circles and lines", fontSize: 40, color: "#c9ccdf" });
     const wave = path(stage, {
       name: "wave",
       x: 192,

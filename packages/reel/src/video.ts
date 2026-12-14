@@ -35,7 +35,7 @@ export interface VideoClip {
   readonly height: number;
   /** Seconds of the file. */
   readonly fileDuration: number;
-  /** Frames of the composition the clip plays before it ends (Infinity when it loops). */
+  /** Frames of the composition the clip plays before it ends (Infinity when it loops, or when it did not load). */
   readonly durationInFrames: number;
   /** Whether the file has a sound track (added to the soundtrack unless muted or at volume 0). */
   readonly hasAudio: boolean;
@@ -108,7 +108,8 @@ export async function loadVideo(stage: Stage, src: string, timing: VideoTiming =
   const fileDuration = info?.duration ?? 0;
   const playable = Math.max(0, Math.min(fileDuration - trimStart, timing.duration ?? Infinity));
   const loop = timing.loop === true && playable > 0;
-  const durationInFrames = loop ? Infinity : Math.max(1, Math.round((playable / rate) * fps));
+  // A clip that did not load (already an asset-failed) has no known end.
+  const durationInFrames = loop || !info ? Infinity : Math.max(1, Math.round((playable / rate) * fps));
 
   /** Seconds into the file at `frame` frames after the start. */
   const time = (frame: number) => {

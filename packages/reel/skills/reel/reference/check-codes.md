@@ -37,7 +37,7 @@ when there is an error (`--strict`: or a warning).
 | `asset-failed` | error | An image, font, audio, video or SVG file did not load in the page (or a video the browser cannot decode) | Put it in `public/`, use `"/name.ext"` |
 | `asset-missing` | error | A path like `"/name.jpg"` in the source has no file in `public/` | Add the file or fix the path |
 | `nondeterministic` | error | `Math.random()`, `Date.now()`, `new Date()` or `performance.now()` in the source | `random(seed)`; compute from `frame` |
-| `off-center` | info | Two or more texts beside an image (a title block next to a poster) whose middle is visibly above or below the image's middle, lined up with neither its top nor its bottom | Move the block by the pixels it says, or `stack(stage, items, { x, gap, centerOn: image })` from `@js-stack/reel/layout` |
+| `off-center` | info | Two or more texts beside an image (a title block next to a poster; not a vector shape or a chart) whose middle is visibly above or below the image's middle, lined up with neither its top nor its bottom | Move the block by the pixels it says, or `stack(stage, items, { x, gap, centerOn: image })` from `@js-stack/reel/layout` |
 | `audio-out-of-range` | warning | An audio track starts after the last frame | Lower its `from` |
 | `video-ended` | warning | A clip's node (`@js-stack/reel/video`) is still shown after the clip's last picture: it holds a still | Fade it out or end its sequence by then, `loop: true`, or play a longer part (`trimStart`, `duration`, `playbackRate`) |
 | `bundle-failed`, `composition-invalid`, `setup-failed`, `pose-failed` | error | The composition did not build or start (one problem, with `file:line`) | Fix the code at `file:line` |

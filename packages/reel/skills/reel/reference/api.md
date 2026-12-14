@@ -67,6 +67,19 @@ pragma). Needs `react` and `react-reconciler`.
 In both, a `<text>` with a `w` wraps; set `wrap` if it should, or `maxLines={1}` if it should not
 (else `text-wrapped`).
 
+In both, `<StageNode node={n} />` places a node made in `setup` (a chart, a clip, an SVG).
+
+## `/video`, `/svg`, `/charts`, `/transitions`
+
+| Entry | Main exports |
+| --- | --- |
+| `@js-stack/reel/video` | `await video(stage, "/clip.mp4", { from, trimStart, duration, playbackRate, loop, volume, muted, ...nodeProps })` |
+| `@js-stack/reel/svg` | `await svg(stage, "/logo.svg" or markup, props)`, `path`, `circle`, `line` (`stroke`, `strokeWidth`, `progress`) |
+| `@js-stack/reel/charts` | `barChart`, `lineChart`, `pieChart` (`x y w h`, `data` or `labels` + `series`, `from`, `title`) |
+| `@js-stack/reel/transitions` | `transitionSeries(stage, [{ durationInFrames, build, transition }])` with `fade()`, `crossfade()`, `slide()`, `wipe()`; `<TransitionSeries>` in `/solid/transitions`, `/react/transitions` |
+
+Details and rules: [content.md](content.md).
+
 ## CLI
 
 ```

@@ -283,7 +283,7 @@ export async function checkStage(
    * neither of the image's edges: placed by eye. Only nodes at rest count; the block takes in
    * the boxes and badges beside the image as well as the texts. A block that builds up (its
    * lines fade in one by one) is judged once it is whole: at the samples where it has the most
-   * parts.
+   * parts. Vector shapes (a ring, a chart's slices) are not such images.
    */
   const blocks = new Map<string, { parts: number; frames: number[]; problem: Omit<PageProblem, "frames"> | null }>();
   const offCenter = (seen: Seen[], resting: Seen[]): void => {
@@ -298,7 +298,7 @@ export async function checkStage(
       };
       return o.frames.length === 1 || same(history[e.sample - 1]) || same(history[e.sample + 1]);
     };
-    const images = seen.filter((e) => e.node.src && e.alpha > 0.3 && e.onScreen && settled(e) && !allowed(e.node));
+    const images = seen.filter((e) => e.node.src && !meta(e.node)?.shape && e.alpha > 0.3 && e.onScreen && settled(e) && !allowed(e.node));
     for (const img of images) {
       const r = img.rect;
       const ih = r.y1 - r.y0;

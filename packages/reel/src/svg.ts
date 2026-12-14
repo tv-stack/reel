@@ -128,6 +128,7 @@ export async function svg(stage: Stage, source: string, props: Omit<StageNodePro
 export function path(stage: Stage, props: PathProps, parent?: Node): Shape {
   const { d, fill, stroke, strokeWidth, lineCap, lineJoin, progress, ...box } = props;
   const node = stage.node({ name: "path", ...box }, parent);
+  stage.annotate(node, { shape: true });
   const shape: Shape = {
     node,
     d,

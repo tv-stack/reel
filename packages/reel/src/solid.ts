@@ -18,7 +18,7 @@ import {
   type Element,
 } from "solid-js";
 import { createComponent, createElement, insert, renderInto } from "@tv-stack/renderer/solid";
-import { DIRTY_ALPHA, DIRTY_SIZE, DIRTY_TEXT, DIRTY_TRANSFORM, DIRTY_VISUAL, type Node } from "@tv-stack/renderer";
+import type { Node } from "@tv-stack/renderer";
 import type { Composition, CompositionConfig } from "./core/composition.ts";
 import { sequence } from "./core/sequence.ts";
 import type { Stage } from "./draw/stage.ts";
@@ -204,17 +204,7 @@ Series.Sequence = function SeriesSequence(props: SeriesSequenceProps): Element {
  * `/video`, `/svg`, made in `setup`) at this place in the JSX tree. `node` is read once.
  */
 export function StageNode(props: { node: Node }): Element {
-  return redrawTree(untrack(() => props.node)) as unknown as Element;
-}
-
-/**
- * Marks a node and everything under it to be drawn again: moving a subtree frees its quads, and
- * nodes that did not change since their last frame would not write them again.
- */
-function redrawTree(n: Node): Node {
-  n.mark(DIRTY_TRANSFORM | DIRTY_ALPHA | DIRTY_VISUAL | DIRTY_TEXT | DIRTY_SIZE);
-  for (const c of n.children) redrawTree(c);
-  return n;
+  return untrack(() => props.node) as unknown as Element;
 }
 
 /** A composition whose scene is a Solid component. */

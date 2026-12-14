@@ -52,7 +52,7 @@ describe.skipIf(!hasChrome())("in the browser", () => {
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), "reel-test-"));
     copyFileSync(join(fixtures, "scene.ts"), join(dir, "scene.ts"));
-    for (const f of ["solid.tsx", "solid-helpers.tsx", "solid-text.tsx", "react.tsx", "react-helpers.tsx", "react-text.tsx", "problems.ts", "blur.ts", "long.ts"]) copyFileSync(join(fixtures, f), join(dir, f));
+    for (const f of ["solid.tsx", "solid-helpers.tsx", "solid-text.tsx", "react.tsx", "react-helpers.tsx", "react-text.tsx", "problems.ts", "blur.ts", "long.ts", "fade.ts"]) copyFileSync(join(fixtures, f), join(dir, f));
     cpSync(join(fixtures, "public"), join(dir, "public"), { recursive: true });
   });
 
@@ -218,6 +218,9 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     expect(body.ok).toBe(true);
     expect(body.problems).toEqual([]);
     expect(body.frames.checked).toBeGreaterThan(10);
+    // A fade to black through a cover dims dark text on a light badge: a fade, not low contrast.
+    const fade = await json("check", "fade.ts");
+    expect(fade.body.problems).toEqual([]);
   }, 60_000);
 
   it("reports every problem code of `reel check` with its place and a fix", async () => {

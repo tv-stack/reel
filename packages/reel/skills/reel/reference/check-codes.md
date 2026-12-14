@@ -30,7 +30,7 @@ when there is an error (`--strict`: or a warning).
 | `line-height-small` | warning (error under half the font size) | `lineHeight` under 0.8 x `fontSize`: the lines are squashed (usually a multiplier like `1.1` where pixels are meant) | `lineHeight: Math.round(fontSize * 1.1)`, or leave it out |
 | `text-unsafe` | warning | A text at rest reaches outside the title-safe area (90% by default) | Move it in (x ≥ 96, y ≥ 54 at 1920x1080) |
 | `text-too-small` | warning | A text is under 24 px at 1080p (scale counted) | A larger `fontSize` |
-| `low-contrast` | warning | A text at rest has under 4.5:1 contrast (3:1 at 40 px and up) against the pixels behind it | Lighter/darker text, a shade or box behind it, a `shadow` |
+| `low-contrast` | warning | A text at rest has under 4.5:1 contrast (3:1 at 40 px and up) against the pixels behind it; not judged while a `stage.cover` shows, so a fade to black is fine | Lighter/darker text, a shade or box behind it, a `shadow` |
 | `font-missing` | warning | A `fontFamily` that is not loaded: the text uses a fallback | `await stage.font(family, "/file.woff2")` in setup |
 | `offscreen` | warning | An element is shown but never on screen in any checked frame | Fix its `x`/`y` (or its parent's) |
 | `empty-frame` | warning | A run of frames shows one flat color (not counting a short fade at the start or end) | Fix the timing: `from`, `durationInFrames`, alpha ramps |

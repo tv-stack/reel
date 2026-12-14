@@ -31,3 +31,12 @@
 - **Contrast**: light text on dark (or the reverse) at 4.5:1 or more. Over a photo, put a shade
   (`color: "#000000aa"`) or a gradient box behind the text, or give it a `shadow`.
 - `textAlign: "center"` centers lines inside `w`; to center a box, set `x = (width - w) / 2`.
+- **A label in a box** (a badge, a button): give the box its size and a row layout that centers,
+  and make the text its child without `x`, `y` or `w`; it is centered both ways, whatever the
+  font's height:
+
+  ```ts
+  const badge = stage.node({ x: 220, y: 140, w: 200, h: 80, radius: 12, color: "#f5c518",
+    layout: "row", justify: "center", align: "center" });
+  stage.node({ text: "8.7", fontSize: 40, color: "#111111" }, badge);
+  ```

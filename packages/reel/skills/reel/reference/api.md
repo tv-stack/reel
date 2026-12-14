@@ -28,7 +28,7 @@ The full reference is the package README (`@js-stack/reel`). This is what a comp
 
 Node props: `x y w h scale pivotX pivotY alpha hidden clip`, `color colorEnd gradient`
 (`"vertical"`/`"horizontal"`), `radius border` (`{ width, color }`) `shadow` (`{ color, blur,
-spread, x, y }`), `src fit` (`"fill"`/`"contain"`/`"cover"`), `text fontSize fontFamily
+spread, x, y }`: blur in px, 16 by default; spread grows the box first; x, y offset it), `src fit` (`"fill"`/`"contain"`/`"cover"`), `text fontSize fontFamily
 fontWeight lineHeight maxLines textAlign wrap` (`lineHeight` in pixels), `layout` (`"row"`/`"column"`) `gap padding
 justify align grow`, `name`. Colors: `"#rrggbb"`, `"#rrggbbaa"`. A gradient goes from `color` (top or left) to
 `colorEnd`. The type of a node is `Node` (`import type { Node } from "@js-stack/reel"`).

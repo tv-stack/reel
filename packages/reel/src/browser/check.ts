@@ -183,9 +183,12 @@ export async function checkStage(
     await stage.draw(frame, { lenient: true });
     const seen: Seen[] = [];
     let order = 0;
+    // How far a cover (stage.cover) hides this frame: a fade to a color dims every text with it.
+    let veiled = 0;
     const visit = (n: Node) => {
       if (n.hidden || n.alpha <= 0) return;
       const mm = meta(n);
+      if (mm?.kind === "cover") veiled = Math.max(veiled, n.wa);
       const r = n.screenRect();
       const rect = { x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h };
       const hasContent = n.text != null || !!n.src || ((n.color as number) & 0xff) > 0 || !!n.border || !!n.shadow;
@@ -221,8 +224,9 @@ export async function checkStage(
     if (read() && uniform(at, W, H)) empty.push(frame);
 
     // Contrast: the texts are hidden and the frame drawn again, so the pixels behind each text
-    // are what it is drawn over.
-    const texts = seen.filter((e) => e.text && e.alpha > 0.3 && !e.node.shadow);
+    // are what it is drawn over. Not while a cover shows: a fade to black (or any color) lowers
+    // every contrast on purpose, as a text's own fade does.
+    const texts = veiled > 0.02 ? [] : seen.filter((e) => e.text && e.alpha > 0.3 && !e.node.shadow);
     if (texts.length && gl) {
       for (const e of texts) e.node.hidden = true;
       await stage.debug.redraw();

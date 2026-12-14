@@ -614,7 +614,7 @@ with its own `file` and `line`).
 | `line-height-small` | warning (error under half the font size) | A text's `lineHeight` is under 0.8 x its `fontSize`: the lines are squashed (often a multiplier like `1.2` where pixels are meant) |
 | `text-unsafe` | warning | A text at rest reaches outside the title-safe area (`--title-safe`, 90%) |
 | `text-too-small` | warning | A text is smaller than `--min-font-size` (24 px at 1080p) |
-| `low-contrast` | warning | A text at rest has less contrast than `--min-contrast` (4.5:1; 3:1 at 40 px and up) against the pixels behind it (its tenth worst) |
+| `low-contrast` | warning | A text at rest has less contrast than `--min-contrast` (4.5:1; 3:1 at 40 px and up) against the pixels behind it (its tenth worst); not judged while a `stage.cover` shows (a fade) |
 | `font-missing` | warning | A font family that is not loaded: its texts use a fallback |
 | `offscreen` | warning | An element is shown but outside the picture in every checked frame |
 | `empty-frame` | warning | A run of frames shows one flat color (a run under half a second at the start or end is a fade, not reported) |

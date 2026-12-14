@@ -2,7 +2,8 @@
 
 ## What you need
 
-- **Node 22.18 or later.** reel runs its TypeScript as is (Node strips the types).
+- **Node 22.18 or later.** Compositions are TypeScript (or JavaScript); reel bundles them
+  itself, so there is no build step to set up.
 - **A Chromium.** Point `REEL_CHROME` (or `--chrome`) at a Chrome or Chromium binary, or install
   Playwright's headless shell once: `npx playwright install chromium-headless-shell`. reel finds
   it in Playwright's cache. It drives the browser itself over the DevTools protocol; Playwright

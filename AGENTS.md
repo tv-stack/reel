@@ -38,6 +38,9 @@ docs site, examples, the benchmark page). Numbers: `bench/RESULTS.md`. Full API 
 | `packages/reel/skills/reel/` | The agent skill (`SKILL.md` and `reference/`) that `reel add-skills` installs |
 | `packages/reel/test` | vitest: core units, and browser tests through the CLI (skipped without a Chrome) |
 | `packages/reel/scripts/size.mjs` | The size check (`pnpm size`) |
+| `packages/reel/scripts/pack.mjs`, `pack-smoke.mjs` | The package as published (`pnpm pack:reel` → `packages/reel/.pack`: the CLI as JavaScript, the renderer vendored, bundled entries, declarations) and its smoke test (installs the tarball in an empty folder and renders from it) |
+| `.changeset/`, `packages/reel/CHANGELOG.md`, `RELEASING.md` | Changesets, the changelog and how a release is published (`.github/workflows/release.yml`, by hand or by tag only) |
+| `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `.github/ISSUE_TEMPLATE/` | For contributors |
 | `bench/` | The benchmark: the three scenes in reel and in the other tools, `run.mjs`, results; `encode.mjs` (parallel, hardware, quality), `preview.mjs` (reload time), `reel/scenes/long/` (60 s scenes) |
 | `docs/` | The docs site: Markdown pages, `build.mjs` (pages, API and CLI references generated from the source and README, the benchmark page from `bench/results.json`, examples; `--media` renders their videos), `overflow.ts` (no element on any page wider than the screen, 320 to 1920 px), `style.css`; output in `docs/dist` |
 | `examples/` | Runnable examples, each with a README: `title-intro`, `poster-list` (data.json), `trailer-audio`, `react-intro`, `solid-intro`, `demo`; generated `public/` files are ignored and made by their `tools/*.mjs` |
@@ -211,6 +214,11 @@ What an agent must know:
   are skipped without one; CI runs them on the runner's Chrome with SwiftShader.
 - Comments say what the code does and why, in plain sentences.
 - Other tools are named only inside `bench/` and its results.
+- A change users can see adds a changeset (`pnpm changeset`). Releases follow semantic
+  versioning and are published only by `.github/workflows/release.yml` (RELEASING.md); never
+  run `npm publish` by hand. A new file Node loads at run time must be under `src/node` or
+  `src/shared` (pack.mjs makes JavaScript of those) or plain JS; `pnpm pack:reel` and
+  `pack-smoke.mjs` (both in CI) catch the rest.
 - Never commit videos (`*.mp4` is ignored), `node_modules`, `.reel/` or `.stack/`.
 - The docs site is built from the README, `src/node/errors.js`, the exports and
   `bench/results.json`; a change there shows on the site on its own. A new guide goes in `NAV`

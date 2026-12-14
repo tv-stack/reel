@@ -1,0 +1,32 @@
+name: Bug
+description: Something reel does wrong (a crash, a wrong frame, a wrong error).
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran, what you expected and what you got. Paste the output of the command with --json when you can.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: The smallest composition that shows it
+      description: A scene.ts (or .tsx) and the command. Remove everything that is not needed.
+      render: ts
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: reel, Node, Chrome (`reel render --json` prints the browser), operating system.
+      placeholder: "@js-stack/reel 0.1.0, Node 22.18, Chrome 158, macOS 15"
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: A still, a sheet, the daemon log (.reel/daemon.log), what you tried.

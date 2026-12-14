@@ -11,3 +11,7 @@ bench/*/output/
 
 # Made by the examples' scripts (node tools/*.mjs)
 examples/*/public/
+
+# The folder pnpm pack:reel builds for npm
+packages/reel/.pack/
+packages/reel/.pack-types/

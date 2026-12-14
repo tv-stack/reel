@@ -1,0 +1,21 @@
+name: Feature
+description: Something reel cannot do yet.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What you want to make
+      description: The video or the workflow, and where reel gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+      description: An API, a command or an option, as you imagine it. A few lines of the composition you would like to write are the best description.
+  - type: textarea
+    id: now
+    attributes:
+      label: What you do now
+      description: The workaround, if there is one.

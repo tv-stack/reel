@@ -2,8 +2,36 @@
   "name": "@js-stack/reel",
   "version": "0.0.0",
   "description": "Video as code: every frame a pure function of `frame`, drawn on the GPU and encoded with WebCodecs.",
+  "keywords": [
+    "video",
+    "video-as-code",
+    "webcodecs",
+    "webgl",
+    "mp4",
+    "h264",
+    "animation",
+    "motion-graphics",
+    "render",
+    "cli",
+    "solid",
+    "react",
+    "agents"
+  ],
+  "homepage": "https://tv-stack.github.io/reel/",
+  "bugs": {
+    "url": "https://github.com/tv-stack/reel/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tv-stack/reel.git",
+    "directory": "packages/reel"
+  },
   "license": "MIT",
   "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "sideEffects": false,
   "bin": {
     "reel": "./bin/reel.js"
   },
@@ -52,5 +80,19 @@
     "react-reconciler": {
       "optional": true
     }
+  },
+  "files": [
+    "bin",
+    "dist",
+    "src",
+    "templates",
+    "skills",
+    "types",
+    "vendor",
+    "CHANGELOG.md"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   }
 }

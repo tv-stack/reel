@@ -1,0 +1,64 @@
+name: Release
+
+# Publishes @js-stack/reel to npm with provenance. It runs only by hand (Actions > Release > Run
+# workflow; a dry run by default) or on a pushed tag v*, whose version must match
+# packages/reel/package.json. Nothing else triggers it. RELEASING.md has the steps.
+on:
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Build and check the package, and run npm publish --dry-run only
+        type: boolean
+        default: true
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  # Provenance: npm signs the package with this workflow's identity.
+  id-token: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: npm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.18
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing and provenance need a recent npm.
+      - run: npm install -g npm@11
+      - run: pnpm install --frozen-lockfile
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+        env:
+          REEL_CHROME: /usr/bin/google-chrome
+      - run: pnpm size
+      - name: The tag matches the version
+        if: github.event_name == 'push'
+        run: |
+          version=$(node -p "require('./packages/reel/package.json').version")
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME, package $version"; exit 1; }
+      # Builds packages/reel/.pack (JavaScript for Node, the renderer vendored, declarations) and
+      # installs the tarball in an empty folder to render a still and check a scene from it.
+      - run: pnpm pack:reel
+      - run: node packages/reel/scripts/pack-smoke.mjs
+        env:
+          REEL_CHROME: /usr/bin/google-chrome
+      - run: npm publish ./packages/reel/.pack --provenance --access public --dry-run
+      - if: github.event_name == 'push' || inputs.dry-run == false
+        run: npm publish ./packages/reel/.pack --provenance --access public
+        env:
+          # Leave NPM_TOKEN unset when the package uses npm's trusted publishing (OIDC).
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

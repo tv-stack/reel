@@ -19,9 +19,14 @@
     "bench:reel": "node bench/run.mjs --tool reel",
     "docs": "node docs/build.mjs",
     "docs:media": "node docs/build.mjs --media",
-    "docs:check": "node docs/build.mjs && node docs/overflow.ts"
+    "docs:check": "node docs/build.mjs && node docs/overflow.ts",
+    "pack:reel": "node packages/reel/scripts/pack.mjs",
+    "pack:dry": "node packages/reel/scripts/pack.mjs && npm pack --dry-run ./packages/reel/.pack",
+    "changeset": "changeset",
+    "version-packages": "changeset version"
   },
   "devDependencies": {
+    "@changesets/cli": "^2.31.1",
     "@types/node": "^22.19.0",
     "marked": "^15.0.12",
     "oxlint": "1.97.0",

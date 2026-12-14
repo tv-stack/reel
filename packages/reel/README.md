@@ -26,7 +26,12 @@ from `docs/` in the repository); runnable examples are in `examples/`.
 
 Node 22.18 or later and a Chromium: `REEL_CHROME=/path/to/chrome`, or Playwright's
 (`npx playwright install chromium-headless-shell`). In this repository, `pnpm install` sets
-everything up.
+everything up. From npm (once it is published):
+
+```sh
+npm install --save-dev @js-stack/reel
+npx reel init my-video --template title
+```
 
 ```ts
 // intro.ts

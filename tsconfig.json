@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "paths": {
+      "@js-stack/reel": ["./packages/reel/src/index.ts"],
+      "@js-stack/reel/*": ["./packages/reel/src/*.ts"],
+      "@tv-stack/renderer": ["./.stack/packages/renderer/src/index.ts"]
+    }
+  },
+  "include": ["packages/*/src", "packages/*/test", "bench/reel"]
+}

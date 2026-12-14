@@ -1,0 +1,24 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "import"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn"
+  },
+  "ignorePatterns": [
+    "**/node_modules/**",
+    "**/dist/**",
+    ".stack/**",
+    ".reel/**",
+    "bench/out/**",
+    // The other tools' bench folders have their own dependencies and code style.
+    "bench/*/**",
+    "!bench/reel/**"
+  ],
+  "rules": {
+    // Small helpers stay next to their only use.
+    "unicorn/consistent-function-scoping": "off",
+    // `window.__reel` and `__reelEmit` are the page's hooks for the CLI.
+    "no-underscore-dangle": ["warn", { "allow": ["__reel", "__reelEmit", "__reelError"] }]
+  }
+}

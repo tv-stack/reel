@@ -1,0 +1,19 @@
+[package]
+name = "bench-fframes"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+fframes = { version = "=1.4.5-rc.7", features = ["cli", "h264", "libav-agree-gpl", "videotoolbox"] }
+
+fframes_skia_renderer = { version = "=1.4.5-rc.7", features = ["metal", "cli"] }
+
+[[bin]]
+name = "bench-fframes"
+path = "src/main.rs"
+
+[workspace]
+
+[profile.release]
+codegen-units = 16

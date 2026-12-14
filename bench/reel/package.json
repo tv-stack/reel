@@ -1,0 +1,8 @@
+{
+  "name": "bench-reel",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@js-stack/reel": "workspace:*"
+  }
+}

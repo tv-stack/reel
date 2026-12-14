@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.stack/
+.reel/
+bench/out/
+bench/*/out/
+bench/*/output/
+*.log
+.DS_Store
+*.mp4

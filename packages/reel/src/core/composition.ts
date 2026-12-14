@@ -1,11 +1,20 @@
-/** The frame of a video: size, rate and length. */
+import { normalizeAudioTrack, type AudioTrack } from "./audio.ts";
+
+/** The frame of a video: size, rate and length, and what goes with it. */
 export interface CompositionConfig {
   width: number;
   height: number;
   fps: number;
   durationInFrames: number;
-  /** Background color (`#rrggbb` or `0xRRGGBBAA`). Default black. */
+  /** Background color (`#rrggbb`, `#rrggbbaa` or `0xRRGGBBAA`). Default black. */
   background?: string | number;
+  /** Audio tracks mixed into the video's soundtrack. Default none (a silent video, no audio track). */
+  audio?: AudioTrack[];
+  /**
+   * What a text that does not fit its box does to a render: `warn` (default) prints a warning,
+   * `error` fails the render. See `Stage.node` and `wrap`.
+   */
+  textOverflow?: "warn" | "error";
 }
 
 /** Sets every animated property for `frame`. It must depend on `frame` only. */
@@ -13,10 +22,11 @@ export type Draw = (frame: number) => void;
 
 /**
  * A video: its frame, and `setup`, which builds the scene once (nodes, images) and returns the
- * function that poses it for any frame. `Ctx` is what the drawing layer hands to `setup`.
+ * function that poses it for any frame (or nothing, when sequences pose everything). `Ctx` is
+ * what the drawing layer hands to `setup`.
  */
 export interface Composition<Ctx = unknown> extends CompositionConfig {
-  setup(ctx: Ctx): Draw | Promise<Draw>;
+  setup(ctx: Ctx): Draw | void | Promise<Draw | void>;
 }
 
 /** Checks a composition and returns it (typed). */
@@ -30,6 +40,8 @@ export function defineComposition<Ctx>(composition: Composition<Ctx>): Compositi
   if (!whole(durationInFrames)) {
     throw new Error(`composition: durationInFrames must be a positive integer (got ${durationInFrames})`);
   }
+  if (typeof composition.setup !== "function") throw new Error("composition: setup must be a function");
+  for (const track of composition.audio ?? []) normalizeAudioTrack(track);
   return composition;
 }
 

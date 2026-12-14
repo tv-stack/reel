@@ -1,66 +1,64 @@
-// The page side of a render: mounts the composition on a WebGL canvas, draws frames and encodes
-// them with WebCodecs. Encoded chunks leave the page through `__reelEmit` (a Playwright binding);
-// no frame is ever screenshotted.
+// The page side of the CLI: mounts the composition on a WebGL canvas, draws stills and encodes
+// frames with WebCodecs. Encoded chunks leave the page through `__reelEmit` (a Playwright
+// binding); no frame is ever screenshotted.
 import type { Composition } from "../core/composition.ts";
 import { mountStage, type Stage } from "../draw/stage.ts";
-import { avcCodec } from "../shared/codec.ts";
-
-/** Encoder settings of a render. */
-export interface EncodeOptions {
-  /** `hardware` (VideoToolbox on macOS), `software`, or `auto` (the browser picks). */
-  acceleration: "hardware" | "software" | "auto";
-  /** Bits per second. */
-  bitrate: number;
-  /** A key frame every this many frames. */
-  keyFrameInterval: number;
-  /** First frame, and the frame after the last. */
-  from: number;
-  to: number;
-  /** Encoders working at the same time, each on its own run of frames (at most one per key frame interval). */
-  segments: number;
-}
+import { encodeAudio, mixAudio } from "./audio.ts";
+import { encodeVideo, type VideoEncodeOptions } from "./encode.ts";
 
 /** One encoded chunk, as it crosses to Node (data in base64). */
 export interface WireChunk {
-  /** The run of frames (and encoder) it belongs to; runs are written in order. */
+  /** The segment it belongs to, or -1 for audio. */
   segment: number;
   data: string;
   key: boolean;
   timestamp: number;
   duration: number;
-  /** The avcC record (base64), on the first chunk that has it. */
+  /** The avcC record (base64), on the first chunk of a segment. */
   description?: string;
 }
 
-/** What the render reports at the end. */
-export interface RenderReport {
+/** What a video render of a page reports. */
+export interface PageVideoReport {
   frames: number;
   codec: string;
+  /** The avcC record, base64. */
   description: string | null;
-  width: number;
-  height: number;
-  hardware: boolean | null;
-  /** Encoders that worked at the same time. */
-  segments: number;
   drawMs: number;
   encodeMs: number;
+  warnings: string[];
+}
+
+/** What an audio render reports (its packets went out with segment -1). */
+export interface PageAudioReport {
+  codec: "aac" | "opus";
+  codecString: string;
+  sampleRate: number;
+  numberOfChannels: number;
+  description: string | null;
 }
 
 declare global {
   interface Window {
     __reel?: ReelPage;
+    __reelError?: string;
     __reelEmit?: (chunks: WireChunk[]) => Promise<void>;
   }
 }
 
 /** What the CLI calls in the page. */
 export interface ReelPage {
-  config: { width: number; height: number; fps: number; durationInFrames: number };
-  still(frame: number): Promise<string>;
-  render(options: EncodeOptions): Promise<RenderReport>;
+  config: { width: number; height: number; fps: number; durationInFrames: number; audio: number };
+  /** Milliseconds from navigation to the module's start, of setup, and of loading the images. */
+  timings: { boot: number; setup: number; load: number };
+  /** Draws `frame`, POSTs it as an image file of `type` to `upload` (a URL), and returns the warnings. */
+  still(frame: number, type: string, quality: number, upload: string): Promise<{ warnings: string[] }>;
+  render(options: VideoEncodeOptions): Promise<PageVideoReport>;
+  /** Mixes and encodes the soundtrack of frames `from` to `to`; null when there is none. */
+  audio(from: number, to: number, bitrate: number): Promise<PageAudioReport | null>;
 }
 
-function toBase64(bytes: Uint8Array): string {
+export function toBase64(bytes: Uint8Array): string {
   let s = "";
   for (let i = 0; i < bytes.length; i += 0x8000) {
     s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000) as unknown as number[]);
@@ -69,137 +67,56 @@ function toBase64(bytes: Uint8Array): string {
 }
 
 export async function boot(composition: Composition<Stage>): Promise<void> {
+  const booted = performance.now();
   const canvas = document.createElement("canvas");
   document.body.style.margin = "0";
   document.body.append(canvas);
   const stage = await mountStage(composition, canvas);
   const { width, height, fps, durationInFrames } = composition;
+  const emit = (chunks: WireChunk[]) => window.__reelEmit!(chunks);
 
-  const page: ReelPage = {
-    config: { width, height, fps, durationInFrames },
+  window.__reel = {
+    config: { width, height, fps, durationInFrames, audio: composition.audio?.length ?? 0 },
+    timings: { boot: Math.round(booted), ...stage.timings },
 
-    async still(frame) {
+    async still(frame, type, quality, upload) {
       await stage.draw(frame);
-      const blob = await new Promise<Blob>((resolve, reject) =>
-        canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("toBlob failed"))), "image/png"),
+      const body = await new Promise<Blob>((resolve, reject) =>
+        canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("toBlob failed"))), type, quality),
       );
-      return toBase64(new Uint8Array(await blob.arrayBuffer()));
+      // Binary over HTTP to the CLI's server: no base64, no DevTools message.
+      const res = await fetch(upload, { method: "POST", body });
+      if (!res.ok) throw new Error(`reel: the still upload failed (${res.status})`);
+      return { warnings: stage.takeWarnings() };
     },
 
     async render(o) {
-      const codec = avcCodec(width, height, fps);
-      const config: VideoEncoderConfig = {
-        codec,
-        width,
-        height,
-        framerate: fps,
-        bitrate: o.bitrate,
-        bitrateMode: "variable",
-        latencyMode: "quality",
-        avc: { format: "avc" },
-        hardwareAcceleration:
-          o.acceleration === "hardware"
-            ? "prefer-hardware"
-            : o.acceleration === "software"
-              ? "prefer-software"
-              : "no-preference",
-      };
-      const support = await VideoEncoder.isConfigSupported(config);
-      if (!support.supported) throw new Error(`reel: this browser cannot encode ${codec} (${o.acceleration})`);
-
-      // The frames are cut into `segments` runs, each with its own encoder and starting on a key
-      // frame. Frames are drawn in turn for each run, so the encoders work at the same time;
-      // Node writes the runs to the file one after another.
-      const total = o.to - o.from;
-      const count = Math.max(1, Math.min(o.segments, Math.floor(total / o.keyFrameInterval) || 1));
-      const size = Math.ceil(total / count);
-      let failed: Error | null = null;
-      const sends: Promise<void>[] = [];
-      const runs = Array.from({ length: count }, (_, segment) => {
-        const from = o.from + segment * size;
-        const run = {
-          from,
-          to: Math.min(o.to, from + size),
-          description: null as string | null,
-          batch: [] as WireChunk[],
-          flush() {
-            if (run.batch.length) sends.push(window.__reelEmit!(run.batch));
-            run.batch = [];
-          },
-          encoder: new VideoEncoder({
-            output(chunk, meta) {
-              let fresh: string | undefined;
-              if (meta?.decoderConfig?.description && !run.description) {
-                const d = meta.decoderConfig.description;
-                fresh = run.description = toBase64(
-                  ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : new Uint8Array(d),
-                );
-              }
-              const bytes = new Uint8Array(chunk.byteLength);
-              chunk.copyTo(bytes);
-              run.batch.push({
-                segment,
-                data: toBase64(bytes),
-                key: chunk.type === "key",
-                timestamp: chunk.timestamp,
-                duration: chunk.duration ?? Math.round(1e6 / fps),
-                description: fresh,
-              });
-              if (run.batch.length >= 15) run.flush();
-            },
-            error(e) {
-              failed = e instanceof Error ? e : new Error(String(e));
-            },
-          }),
-        };
-        run.encoder.configure(config);
-        return run;
-      });
-
-      let drawMs = 0;
-      const t0 = performance.now();
-      const frameUs = 1e6 / fps;
-      for (let i = 0; i < size; i++) {
-        for (const run of runs) {
-          const f = run.from + i;
-          if (f >= run.to) continue;
-          if (failed) throw failed;
-          const d0 = performance.now();
-          await stage.draw(f);
-          const frame = new VideoFrame(canvas, {
-            timestamp: Math.round((f - o.from) * frameUs),
-            duration: Math.round(frameUs),
-          });
-          drawMs += performance.now() - d0;
-          run.encoder.encode(frame, { keyFrame: i % o.keyFrameInterval === 0 });
-          frame.close();
-          // Keep a few frames in flight, not the whole video.
-          while (run.encoder.encodeQueueSize > 4) {
-            await new Promise<void>((r) => run.encoder.addEventListener("dequeue", () => r(), { once: true }));
-          }
-        }
-      }
-      await Promise.all(runs.map((r) => r.encoder.flush()));
-      for (const run of runs) run.encoder.close();
-      if (failed) throw failed;
-      const description = runs[0]!.description;
-      if (runs.some((r) => r.description !== description)) {
-        throw new Error("reel: the parallel encoders wrote different stream headers; render with --segments 1");
-      }
-      for (const run of runs) run.flush();
-      await Promise.all(sends);
+      const r = await encodeVideo(stage, canvas, o, (frames) =>
+        emit(
+          frames.map((f) => ({
+            ...f,
+            data: toBase64(f.data),
+            description: f.description && toBase64(f.description),
+          })),
+        ),
+      );
       return {
-        frames: o.to - o.from,
-        codec,
-        description,
-        width,
-        height,
-        hardware: o.acceleration === "auto" ? null : o.acceleration === "hardware",
-        segments: count,
-        drawMs: Math.round(drawMs),
-        encodeMs: Math.round(performance.now() - t0),
+        frames: r.frames,
+        codec: r.codec,
+        description: r.description && toBase64(r.description),
+        drawMs: r.drawMs,
+        encodeMs: r.encodeMs,
+        warnings: stage.takeWarnings(),
       };
     },
+
+    async audio(from, to, bitrate) {
+      const mixed = await mixAudio(composition.audio ?? [], fps, from, to);
+      if (!mixed) return null;
+      const r = await encodeAudio(mixed, bitrate, (packets) =>
+        emit(packets.map((p) => ({ ...p, segment: -1, data: toBase64(p.data) }))),
+      );
+      return { ...r, description: r.description && toBase64(r.description) };
+    },
   };
-  window.__reel = page;
 }

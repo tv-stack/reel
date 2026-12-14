@@ -4,8 +4,11 @@ The full reference is the package README (`@js-stack/reel`). This is what a comp
 
 ## `@js-stack/reel`
 
-- `defineComposition({ width, height, fps, durationInFrames, background?, audio?, textOverflow?, setup })`
+- `defineComposition({ width, height, fps, durationInFrames, background?, audio?, textOverflow?, content?, setup })`
   - `width`/`height` even; `background` `"#rrggbb"`; `textOverflow: "error"` fails renders on cut text.
+  - `content: "detail"` tunes the encoder for graphics and text: about a third of the file size
+    (or sharper at the same size); `--bitrate` is mostly ignored on simple scenes; full-screen
+    titles encode about 10% slower, full-screen blurs and photos 30 to 40%. Same as `reel render --content detail`.
 - `interpolate`, `Easing`, `spring`, `random(seed)`, `createRandom(seed)`, `seconds(s, fps)`,
   `sequence({ from, durationInFrames })`, `series(items, start?)`.
 
@@ -87,7 +90,7 @@ reel init [dir] --template film|title|showcase|trailer|stats   # keeps the folde
 reel sheet scene.ts [--count 12 | --every N | --frames 0,30,90] [--guides] [-o sheet.jpg] [--watch]
 reel still scene.ts --frame N [-o frame.png] [--watch]
 reel check scene.ts [--sheet [-o sheet.jpg]] [--json] [--strict] [--watch]   # --sheet: the sheet too, one call
-reel render scene.ts [-o video.mp4] [--frames a:b] [--concurrency N|auto] [--hw]
+reel render scene.ts [-o video.mp4] [--frames a:b] [--concurrency N|auto] [--hw] [--content detail]
 reel preview [dir or files] [--port 3700] [--open]   # the studio for people: player, timeline, problems
 reel add-skills [dir]          # installs this skill in .claude/skills and .agents/skills
 reel stop                      # stops this folder's daemon

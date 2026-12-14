@@ -9,7 +9,7 @@ export const ERROR_CODES = {
   usage: "Run `reel help` for the commands and options.",
   "entry-not-found": "Check the path of the composition file (relative to the current folder).",
   "bundle-failed": "Fix the syntax or the import at file:line; the bundler could not read it.",
-  "composition-invalid": "width and height must be even positive integers, fps > 0, durationInFrames a positive integer, setup a function.",
+  "composition-invalid": "width and height must be even positive integers, fps > 0, durationInFrames a positive integer, setup a function, content \"default\" or \"detail\".",
   "setup-failed": "setup threw: fix the code at file:line (it runs once in the page, before the first frame).",
   "pose-failed": "The function setup returned threw for a frame: fix the code at file:line.",
   "asset-failed": "Put the file in public/ (served at /) and use its path from there, e.g. src: \"/poster.jpg\".",

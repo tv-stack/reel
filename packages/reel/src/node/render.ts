@@ -5,6 +5,7 @@ import { availableParallelism, totalmem } from "node:os";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, extname, resolve } from "node:path";
 import type { Acceleration, VideoEncodeOptions } from "../browser/encode.ts";
+import type { VideoContent } from "../core/composition.ts";
 import type { PageAudioReport, PageVideoReport, WireChunk } from "../browser/runtime.ts";
 import { avcCodec } from "../shared/codec.ts";
 import { fixedRuns, splitFrames, type Segment } from "../shared/segments.ts";
@@ -42,6 +43,8 @@ export interface VideoOptions {
   to?: number;
   /** See `VideoEncodeOptions.queue`. */
   queue?: number;
+  /** What the encoder is tuned for; default the composition's `content` (see `CompositionConfig.content`). */
+  content?: VideoContent;
 }
 
 export interface VideoReport {
@@ -57,6 +60,8 @@ export interface VideoReport {
   /** The most runs one page encoded at once. */
   segments: number;
   deterministic: boolean;
+  /** What the encoder was tuned for. */
+  content: VideoContent;
   /** Per page: ms drawing, ms encoding. */
   drawMs: number[];
   encodeMs: number[];
@@ -69,6 +74,10 @@ export interface RenderResult {
   timings: Timings;
 }
 
+/** From this length on, encoders that share a page are capped at `LONG_VIDEO_ENCODERS`. */
+export const LONG_VIDEO_SECONDS = 20;
+export const LONG_VIDEO_ENCODERS = 4;
+
 /**
  * How many runs to encode at once when none is asked for. Hardware: 1 (the GPU's media engine is
  * shared: more encoders only queue on it, at the same frames per second). Software, each run in
@@ -77,8 +86,10 @@ export interface RenderResult {
  * the composition's images), and no more than one per 5 s of video (starting a page costs more
  * than it saves on a short video). Software, runs sharing one page: three quarters of the
  * logical cores, at most 8 (another encoder in the page costs next to nothing; on 8 cores a
- * 10 s video is 5% faster with 5 than with 4, a 60 s one the same with 4 or 6). Never more
- * than one run per 2 seconds of video (a run starts on a key frame).
+ * 10 s video is 5% faster with 5 than with 4), and at most 4 from 20 s of video on (on 8 cores
+ * 4 encoders are as fast as 6 there, or faster: 60 s 4.25 s against 4.40 s, and each encoder
+ * holds some 20 to 30 MB). Never more than one run per 2 seconds of video (a run starts on a
+ * key frame).
  */
 export function autoConcurrency(acceleration: Acceleration, frames: number, fps: number, ownPages = true): number {
   const cores = availableParallelism();
@@ -89,7 +100,8 @@ export function autoConcurrency(acceleration: Acceleration, frames: number, fps:
         ? Math.min(Math.max(1, Math.floor(cores / 2)), Math.max(1, Math.floor(totalmem() / 1.5e9)), 8)
         : Math.min(Math.max(1, Math.round((cores * 3) / 4)), 8);
   const seconds = frames / fps;
-  return Math.max(1, Math.min(machine, ownPages ? Math.ceil(seconds / 5) : Infinity, Math.ceil(seconds / 2)));
+  const long = !ownPages && seconds >= LONG_VIDEO_SECONDS ? LONG_VIDEO_ENCODERS : Infinity;
+  return Math.max(1, Math.min(machine, long, ownPages ? Math.ceil(seconds / 5) : Infinity, Math.ceil(seconds / 2)));
 }
 
 export async function renderVideo(project: Project, o: VideoOptions, timings: Timings = {}): Promise<RenderResult> {
@@ -222,6 +234,7 @@ export async function renderVideo(project: Project, o: VideoOptions, timings: Ti
       origin: from,
       segments: job,
       queue: o.queue,
+      content: o.content,
     };
     const r = await project.call<PageVideoReport>(tab, `render(${JSON.stringify(options)})`);
     for (const s of job) done[s.index] = true;
@@ -297,6 +310,7 @@ export async function renderVideo(project: Project, o: VideoOptions, timings: Ti
       pages: pagesUsed,
       segments: Math.max(...jobs.map((p) => p.length)),
       deterministic: fixed,
+      content: reports[0]!.content,
       drawMs: reports.map((r) => r.drawMs),
       encodeMs: reports.map((r) => r.encodeMs),
     },

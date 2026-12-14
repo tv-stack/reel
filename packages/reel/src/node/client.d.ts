@@ -8,9 +8,9 @@ export interface Reply {
   error?: unknown;
 }
 
-export type FastCommand = "still" | "sheet" | "check";
+export type FastCommand = "still" | "sheet" | "check" | "render";
 
-/** The parsed options of a still, sheet or check (strings as typed). */
+/** The parsed options of a still, sheet, check or render (strings as typed). */
 export interface FastValues {
   output?: string;
   frame?: string;
@@ -32,6 +32,16 @@ export interface FastValues {
   idle?: string;
   json?: boolean;
   watch?: boolean;
+  hw?: boolean;
+  sw?: boolean;
+  bitrate?: string;
+  "audio-bitrate"?: string;
+  concurrency?: string;
+  deterministic?: boolean;
+  content?: string;
+  pages?: string;
+  segments?: string;
+  queue?: string;
 }
 
 export interface FastRequestBase {
@@ -58,6 +68,23 @@ export type FastRequest =
   | (FastRequestBase & {
       cmd: "check";
       check: { from?: number; to?: number; step?: number; titleSafe?: number; minFontSize?: number; minContrast?: number; sheet?: FastSheet };
+    })
+  | (FastRequestBase & {
+      cmd: "render";
+      video: {
+        output: string;
+        acceleration: "hardware" | "software";
+        bitrate: number;
+        audioBitrate: number;
+        concurrency: number | "auto";
+        deterministic?: boolean;
+        content?: "default" | "detail";
+        pages?: number;
+        segments?: number;
+        queue?: number;
+        from?: number;
+        to?: number;
+      };
     });
 
 export function socketPath(cwd: string, chrome: string | undefined): string;

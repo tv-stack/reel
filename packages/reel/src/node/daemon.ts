@@ -5,6 +5,7 @@
 import { existsSync, unlinkSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { runCheck, type CheckRunOptions } from "./check.ts";
+import { discardEarly } from "./chrome.js";
 import { request } from "./client.js";
 import { errorJson } from "./errors.js";
 import { renderSheet, renderStill, renderVideo, type SheetOptions, type StillOptions, type VideoOptions } from "./render.ts";
@@ -30,7 +31,10 @@ export type DaemonRequest =
 export async function runDaemon(o: DaemonOptions): Promise<void> {
   if (existsSync(o.socket)) {
     // Another daemon answers: leave it. Otherwise the file is left from a crash.
-    if (await request(o.socket, { cmd: "ping" }).catch(() => null)) return;
+    if (await request(o.socket, { cmd: "ping" }).catch(() => null)) {
+      discardEarly();
+      return;
+    }
     unlinkSync(o.socket);
   }
   const session: Session = launch({ cacheDir: o.cacheDir, executablePath: o.executablePath });

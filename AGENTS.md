@@ -75,6 +75,7 @@ pnpm reel render bench/reel/scenes/title.ts -o out/title.mp4          # whole vi
 pnpm reel render scene.ts --concurrency 1                              # one encoder
 pnpm reel render scene.ts --deterministic                              # the same bytes every time (fresh pages)
 pnpm reel render scene.ts --hw                                         # hardware (VideoToolbox): slower here, better quality per bit
+pnpm reel render scene.ts --content detail                             # encoder tuned for graphics and text: about a third of the size
 pnpm reel preview bench/reel/scenes                                    # the studio at http://localhost:3700 (hot reload on save)
 pnpm reel render scene.ts --frames 60:120                              # a range
 pnpm reel still scene.ts --frame 120 --watch                           # again on every save (sheet and check too)
@@ -85,12 +86,15 @@ pnpm docs:media                                                        # the sit
 pnpm bench:reel                                                        # reel's benchmark rows: a table and bench/results.json
 ```
 
-- **Stills, sheets and checks go to a daemon.** The first one in a folder starts it in the
-  background (about 0.5 s); later stills take under 0.1 s, a 12-frame sheet about 0.09 s and a check of a 10 s video 0.25
-  to 0.4 s. It
-  keeps the browser, page, GL context, images and bundle, and rebuilds the bundle when a source
-  file changes. It exits after 600 s idle (`--idle`). `--no-daemon` renders in the process.
-  `reel render` uses a running daemon but never starts one. Log: `.reel/daemon.log`. If a still
+- **Stills, sheets, checks and renders go to a daemon.** The first one in a folder starts it in
+  the background (about 0.4 s); later stills take under 0.1 s, a 12-frame sheet about 0.09 s, a
+  check of a 10 s video 0.25 to 0.4 s and a 10 s render about 0.6 s (0.85 s with `--no-daemon`).
+  It keeps the browser, page, GL context, images and bundle, and rebuilds the bundle when a
+  source file changes. It exits after 600 s idle (`--idle`). A command a running daemon answers
+  goes through `bin/reel.js` and `client.js` only (plain JS: no type stripping, no CLI import);
+  `bin/reel.js` also starts the daemon. `--no-daemon` runs in the process, and `bin/reel.js`
+  then starts Chrome (`chrome.js`, plain JS) before it imports the CLI, as the daemon does.
+  Log: `.reel/daemon.log`. If a still
   looks stale or hangs, `reel stop` and retry. **After changing reel's own Node code, `reel stop`**:
   a running daemon keeps the old code (page code is rebundled on its own).
 - **JSON.** Every command takes `--json`: the result with `"ok": true`, or `{ "ok": false,
@@ -104,7 +108,7 @@ pnpm bench:reel                                                        # reel's 
 - **Encoders.** `--concurrency n|auto` runs of frames encoded at once, one encoder each, each
   run starting on a key frame (every 2 s); the runs are joined into one MP4 without
   re-encoding. By default the runs share one page (the fastest; auto: three quarters of the logical
-  cores, at most 8, at most one run per 2 s of video, 1 with `--hw`), and the bytes differ a little from
+  cores, at most 8, at most one run per 2 s of video, at most 4 from 20 s on, 1 with `--hw`), and the bytes differ a little from
   run to run: OpenH264 in Chrome gives the same bytes only as the first encoder of a fresh
   renderer process. `--deterministic` (software only) cuts fixed runs from the video's length
   alone (about one per 5 s, at most 8) and encodes each in a new page that has never encoded;
@@ -112,7 +116,10 @@ pnpm bench:reel                                                        # reel's 
   `--concurrency`, through the daemon or not (a browser test compares them). On SwiftShader
   (no GPU, as on CI) one frame's pixels can round differently now and then, so one group of
   pictures differs; the test allows that there and nothing more. Hardware
-  encoding (`--hw`) is never deterministic. `--pages`/`--segments` are for experiments. The MP4
+  encoding (`--hw`) is never deterministic. `--content detail` (or the composition's
+  `content: "detail"`) sets the encoder's `contentHint`: OpenH264's screen-content mode, about a
+  third of the size on titles, sharper at the same size, `--bitrate` mostly ignored on simple
+  scenes, titles about 10% and blurs 30 to 40% slower; deterministic too (tested). `--pages`/`--segments` are for experiments. The MP4
   has no creation time. `--json` prints the result and the time of each step. `REEL_DEBUG=1`
   prints the page's console. Blurs are kept in `.reel/cache/blur` (by file, size, modification
   time and radius), so the next command does not blur again.

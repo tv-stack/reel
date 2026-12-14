@@ -39,7 +39,8 @@ There is no need to `reel stop`: the daemon exits after 10 idle minutes.
 `reel still scene.ts --frame 150 -o out/f150.png` shows one frame at full size, for a detail
 the sheet's tiles are too small for. Every command takes `--json` (`{ ok, ... }`, or
 `{ ok: false, error: { code, message, hint, file, line } }`). The first call starts a daemon
-(about 0.5 s); later ones take 0.1 to 0.5 s.
+(about 0.4 s); later ones take 0.1 to 0.5 s, and a render about 0.6 s for 10 s of 1080p. For a
+small file of graphics and text, add `--content detail` (about a third of the size).
 
 ## Writing a composition
 

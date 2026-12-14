@@ -31,8 +31,13 @@ try {
   if (!(statSync(join(project, "f.png")).size > 1000)) throw new Error("pack-smoke: the still is empty");
   const check = JSON.parse(run(reel, ["check", "scene.ts", "--no-daemon", "--json"], project));
   if (!check.ok || check.problems.length) throw new Error(`pack-smoke: reel check: ${JSON.stringify(check)}`);
-  const render = JSON.parse(run(reel, ["render", "scene.ts", "-o", "v.mp4", "--frames", "0:60", "--json"], project));
-  if (!render.ok || render.report.frames !== 60) throw new Error(`pack-smoke: reel render: ${JSON.stringify(render)}`);
+  // The render goes to the folder's daemon (started here), as it does for users; then stop it.
+  try {
+    const render = JSON.parse(run(reel, ["render", "scene.ts", "-o", "v.mp4", "--frames", "0:60", "--json"], project));
+    if (!render.ok || render.report.frames !== 60) throw new Error(`pack-smoke: reel render: ${JSON.stringify(render)}`);
+  } finally {
+    run(reel, ["stop"], project);
+  }
 
   // In a folder with no package.json: @js-stack/reel resolves to the CLI's own copy.
   const loose = join(dir, "loose");

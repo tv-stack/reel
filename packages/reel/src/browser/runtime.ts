@@ -1,7 +1,7 @@
 // The page side of the CLI: mounts the composition on a WebGL canvas, draws stills and encodes
 // frames with WebCodecs. Encoded chunks leave the page through `__reelEmit` (a Playwright
 // binding); no frame is ever screenshotted.
-import type { Composition } from "../core/composition.ts";
+import type { Composition, VideoContent } from "../core/composition.ts";
 import { mountStage, type Stage } from "../draw/stage.ts";
 import { encodeAudio, mixAudio } from "./audio.ts";
 import { checkStage, type CheckOptions, type PageProblem } from "./check.ts";
@@ -28,6 +28,8 @@ export interface PageVideoReport {
   description: string | null;
   drawMs: number;
   encodeMs: number;
+  /** What the encoder was tuned for. */
+  content: VideoContent;
   warnings: string[];
 }
 
@@ -145,7 +147,9 @@ export async function boot(composition: Composition<Stage>): Promise<void> {
     check: (o) => guard(() => checkStage(stage, composition as Composition<unknown>, canvas, o)),
 
     render: (o) => guard(async () => {
-      const r = await encodeVideo(stage, canvas, o, (frames) =>
+      // The CLI's --content, else the composition's.
+      const content = o.content ?? composition.content ?? "default";
+      const r = await encodeVideo(stage, canvas, { ...o, content }, (frames) =>
         emit(
           frames.map((f) => ({
             ...f,
@@ -160,6 +164,7 @@ export async function boot(composition: Composition<Stage>): Promise<void> {
         description: r.description && toBase64(r.description),
         drawMs: r.drawMs,
         encodeMs: r.encodeMs,
+        content,
         warnings: stage.takeWarnings(),
       };
     }),

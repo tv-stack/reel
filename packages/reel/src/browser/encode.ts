@@ -2,6 +2,7 @@
 // `renderToBlob` (chunks go to a muxer in the page).
 import type { MountedStage } from "../draw/stage.ts";
 import { avcCodec } from "../shared/codec.ts";
+import type { VideoContent } from "../core/composition.ts";
 import type { Segment } from "../shared/segments.ts";
 
 /** Which encoder: `hardware` (VideoToolbox on macOS), `software` (OpenH264), or `auto` (the browser picks). */
@@ -20,6 +21,8 @@ export interface VideoEncodeOptions {
   segments: Segment[];
   /** Encoded frames an encoder may hold before drawing waits. Default 4. */
   queue?: number;
+  /** What the encoder is tuned for (see `CompositionConfig.content`). Default `default`. */
+  content?: VideoContent;
 }
 
 /** One encoded frame. */
@@ -51,8 +54,15 @@ export async function videoConfig(
   fps: number,
   bitrate: number,
   acceleration: Acceleration,
+  content: VideoContent = "default",
 ): Promise<VideoEncoderConfig> {
   const codec = avcCodec(width, height, fps);
+  // Checked here, not in defineComposition: the core stays small, and every render passes here.
+  if (content !== "default" && content !== "detail") {
+    throw Object.assign(new Error(`composition: content is "default" or "detail" (got ${JSON.stringify(content)})`), {
+      code: "composition-invalid",
+    });
+  }
   const config: VideoEncoderConfig = {
     codec,
     width,
@@ -64,6 +74,9 @@ export async function videoConfig(
     avc: { format: "avc" },
     hardwareAcceleration:
       acceleration === "hardware" ? "prefer-hardware" : acceleration === "software" ? "prefer-software" : "no-preference",
+    // Screen content: OpenH264 switches to its screen-content mode, which keeps edges and flat
+    // colors for far fewer bits and holds a quality rather than the bitrate on simple scenes.
+    ...(content === "detail" ? { contentHint: "detail" } : {}),
   };
   const support = await VideoEncoder.isConfigSupported(config);
   if (!support.supported) throw new Error(`reel: this browser cannot encode ${codec} (${acceleration})`);
@@ -85,7 +98,7 @@ export async function encodeVideo(
   emit: (frames: EncodedFrame[]) => void | Promise<void>,
 ): Promise<VideoEncodeResult> {
   const { width, height, fps } = stage.config;
-  const config = await videoConfig(width, height, fps, o.bitrate, o.acceleration);
+  const config = await videoConfig(width, height, fps, o.bitrate, o.acceleration, o.content);
   const queue = o.queue ?? 4;
   const frameUs = 1e6 / fps;
   let failed: Error | null = null;

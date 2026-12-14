@@ -15,7 +15,18 @@ export interface CompositionConfig {
    * `error` fails the render. See `Stage.node` and `wrap`.
    */
   textOverflow?: "warn" | "error";
+  /**
+   * What the H.264 encoder is tuned for. `default`: motion, at the bitrate asked for. `detail`
+   * (screen content): graphics, text and flat colors keep sharper edges, and the files are much
+   * smaller (a third of the size on typical titles) or much better at the same size; but
+   * `--bitrate` is mostly ignored on simple scenes, and scenes with large blurs or photos encode
+   * 30 to 40% slower (titles about 10%). `reel render --content` overrides it.
+   */
+  content?: VideoContent;
 }
+
+/** What the encoder is tuned for: see `CompositionConfig.content`. */
+export type VideoContent = "default" | "detail";
 
 /** Sets every animated property for `frame`. It must depend on `frame` only. */
 export type Draw = (frame: number) => void;

@@ -11,6 +11,7 @@ export {
   seconds,
   type Composition,
   type CompositionConfig,
+  type VideoContent,
   type Draw,
 } from "./core/composition.ts";
 export type { MeasureStyle, SequenceBuild, Stage, StageNodeProps, TextFit } from "./draw/stage.ts";

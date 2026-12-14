@@ -1,5 +1,52 @@
 # Bench results
 
+## Speed, batch 1: render through the daemon, early Chrome, encoder cap, `--content detail`
+
+Same machine (Apple M2, 8 cores, 16 GB), Chrome's headless shell, 1080p30, software encoding.
+Before: `main` at 9c68c83; after: this change. Median of 5 (wall time of the whole command,
+peak memory of the process tree, Chrome included).
+
+| Case | Before | After |
+| --- | ---: | ---: |
+| Render 10 s title / posters / blur, cold (`--no-daemon`) | 0.83 / 1.10 / 1.05 s | 0.81 / 1.09 / 1.04 s |
+| Memory, same | 707 / 798 / 784 MB | 697 / 790 / 781 MB |
+| Render 10 s title / posters / blur, `reel render` with a daemon running | 0.83 / 1.10 / 1.05 s (always in the process) | **0.56 / 0.81 / 0.76 s** |
+| Render 60 s posters, cold | 4.34 s, 946 MB | 4.27 s, 852 MB |
+| Render 60 s blur, cold | 4.54 s, 1014 MB | 4.45 s, 915 MB |
+| Render 60 s posters / blur, warm daemon | 4.11 / 4.26 s | 4.13 / 4.20 s |
+| Render 60 s `--deterministic`, warm daemon | 4.53 s | 4.44 s |
+| First render in a folder (starts the daemon) | 0.83 s (in the process) | 0.89 s (once) |
+| Still title / posters / blur, cold | 446 / 464 / 652 ms | 436 / 420 / 603 ms |
+| Still, warm daemon | 77 to 91 ms | the same |
+| Still `--no-daemon` (posters) | 380 ms | 330 ms |
+| Content scenes: clip / chart (default) | 1.78 / 1.07 s | 1.78 / 1.07 s |
+| Content scenes: clip / chart (`--deterministic`) | 1.58 / 1.18 s | 1.58 / 1.17 s |
+
+- **Render through the daemon.** `reel render` now goes to the folder's daemon like `still`,
+  `sheet` and `check` (plain JS on that path: `bin/reel.js` and `client.js`, no CLI import), so
+  the browser, page, images and bundle are already there: 0.27 to 0.29 s less per 10 s render.
+  The first command in a folder pays the daemon's start (about +50 ms, once). `--no-daemon` keeps
+  the old path; the benchmark's comparison rows use it.
+- **Chrome starts before the CLI loads.** `bin/reel.js` spawns Chrome when the command will need
+  one in this process (the daemon, or `--no-daemon`) and the session adopts it: 40 to 50 ms off
+  cold stills and `--no-daemon` commands. Cold renders are encoder-bound and barely move.
+- **Rolldown** was already loaded only on a bundle cache miss; nothing to change there.
+- **At most 4 encoders from 20 s on.** The posters scene at 4 / 5 / 6 encoders (ms): 300 frames
+  1067 / 1011 / 1009; 450 frames 1584 / 1340 / 1321; 600 frames 1621 / 1690 / 1650; 900 frames
+  2292 / 2349 / 2291; 1800 frames 4252 / 4370 / 4401. Below 20 s more encoders still win;
+  from 20 s on, 4 are as fast or faster and hold less memory (about 90 to 100 MB less at 60 s).
+- **`--content detail`** (`contentHint: "detail"`, OpenH264's screen-content mode), 10 s, 8 Mbit/s:
+
+  | Scene | default: time, size, PSNR | detail: time, size, PSNR |
+  | --- | --- | --- |
+  | title | 823 ms, 3.46 MB, 55.8 dB | 909 ms, 1.20 MB, 49.2 dB |
+  | posters | 1104 ms, 9.77 MB, 51.1 dB | 1068 ms, 3.37 MB, 46.1 dB |
+  | blur | 1060 ms, 7.89 MB, 36.9 dB | 1411 ms, 5.31 MB, 40.5 dB |
+
+  On the title the bitrate is mostly ignored (4 and 16 Mbit/s give the same file); the blur
+  follows it (4 Mbit/s: 4.10 MB, 38.5 dB; 16 Mbit/s: 6.68 MB, 42.7 dB). It stays deterministic
+  (a browser test compares `--deterministic` renders by flag, by composition and through the daemon).
+
 ## Phase 5: agents faster than with Remotion
 
 <!-- agent5:start -->
@@ -375,45 +422,48 @@ every core (about 740 MB peak). Hardware encoding leaves the CPU nearly idle and
 files at the same bitrate, but is slower here. More segments than 3 do not help on 8 cores.
 
 <!-- table:start -->
-| Scene | Tool | Encode / backend | Time to MP4 (median of 3) | fps | Peak memory | File size | reel's best is |
+| Scene | Tool | Encode / backend | Time to MP4 (median of the runs) | fps | Peak memory | File size | reel's best is |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| title | reel | hw (WebCodecs, VideoToolbox, 1 encoder) | 1.88 s | 159.2 | 532 MB | 2.6 MB |  |
-| title | reel | sw --deterministic (WebCodecs, OpenH264, a fresh page per 5 s) | 0.96 s | 311.5 | 794 MB | 3.5 MB |  |
-| title | reel | sw (WebCodecs, OpenH264, one page, an encoder per 2 s up to 3/4 of the cores) | 0.83 s | 362.2 | 697 MB | 3.5 MB |  |
-| title | remotion | sw (x264, CRF 18) | 8.05 s | 37.2 | 2328 MB | 2.7 MB | 9.7x faster |
-| title | remotion | hw (VideoToolbox) | 7.54 s | 39.8 | 1796 MB | 7.5 MB | 9.1x faster |
-| title | revideo | sw (ffmpeg exporter, x264) | 6.59 s | 45.5 | 1452 MB | 0.7 MB | 8.0x faster |
-| title | fframes | sw (x264, CRF 18), CPU renderer | 2.32 s | 129.1 | 1750 MB | 1.3 MB | 2.8x faster |
-| title | fframes | sw (x264, CRF 18), Skia on Metal | 1.86 s | 161.6 | 2501 MB | 1.3 MB | 2.2x faster |
+| title | reel | hw (WebCodecs, VideoToolbox, 1 encoder) | 1.88 s | 159.8 | 533 MB | 2.6 MB |  |
+| title | reel | sw --deterministic (WebCodecs, OpenH264, a fresh page per 5 s) | 0.95 s | 314.5 | 789 MB | 3.5 MB |  |
+| title | reel | sw (WebCodecs, OpenH264, one page, an encoder per 2 s up to 3/4 of the cores) | 0.81 s | 369.3 | 697 MB | 3.5 MB |  |
+| title | reel | sw, warm daemon (the render after a render: browser, page and images kept) | 0.56 s | 535.8 | 920 MB | 3.5 MB |  |
+| title | remotion | sw (x264, CRF 18) | 8.05 s | 37.2 | 2328 MB | 2.7 MB | 9.9x faster |
+| title | remotion | hw (VideoToolbox) | 7.54 s | 39.8 | 1796 MB | 7.5 MB | 9.3x faster |
+| title | revideo | sw (ffmpeg exporter, x264) | 6.59 s | 45.5 | 1452 MB | 0.7 MB | 8.1x faster |
+| title | fframes | sw (x264, CRF 18), CPU renderer | 2.32 s | 129.1 | 1750 MB | 1.3 MB | 2.9x faster |
+| title | fframes | sw (x264, CRF 18), Skia on Metal | 1.86 s | 161.6 | 2501 MB | 1.3 MB | 2.3x faster |
 | title | fframes | hw (VideoToolbox), Skia on Metal | 1.72 s | 174.5 | 55 MB | 2.1 MB | 2.1x faster |
-| posters | reel | hw (WebCodecs, VideoToolbox, 1 encoder) | 1.92 s | 156.7 | 644 MB | 8 MB |  |
-| posters | reel | sw --deterministic (WebCodecs, OpenH264, a fresh page per 5 s) | 1.26 s | 238.6 | 987 MB | 9.8 MB |  |
-| posters | reel | sw (WebCodecs, OpenH264, one page, an encoder per 2 s up to 3/4 of the cores) | 1.10 s | 272.3 | 780 MB | 9.8 MB |  |
-| posters | remotion | sw (x264, CRF 18) | 8.25 s | 36.4 | 2657 MB | 3.4 MB | 7.5x faster |
-| posters | remotion | hw (VideoToolbox) | 7.61 s | 39.4 | 2148 MB | 17.6 MB | 6.9x faster |
-| posters | revideo | sw (ffmpeg exporter, x264) | 12.60 s | 23.8 | 1692 MB | 0.8 MB | 11.4x faster |
-| posters | fframes | sw (x264, CRF 18), CPU renderer | 5.53 s | 54.2 | 1801 MB | 2 MB | 5.0x faster |
+| posters | reel | hw (WebCodecs, VideoToolbox, 1 encoder) | 1.91 s | 157.2 | 646 MB | 8 MB |  |
+| posters | reel | sw --deterministic (WebCodecs, OpenH264, a fresh page per 5 s) | 1.24 s | 242.2 | 987 MB | 9.8 MB |  |
+| posters | reel | sw (WebCodecs, OpenH264, one page, an encoder per 2 s up to 3/4 of the cores) | 1.09 s | 276.4 | 790 MB | 9.8 MB |  |
+| posters | reel | sw, warm daemon (the render after a render: browser, page and images kept) | 0.81 s | 371.3 | 993 MB | 9.8 MB |  |
+| posters | remotion | sw (x264, CRF 18) | 8.25 s | 36.4 | 2657 MB | 3.4 MB | 7.6x faster |
+| posters | remotion | hw (VideoToolbox) | 7.61 s | 39.4 | 2148 MB | 17.6 MB | 7.0x faster |
+| posters | revideo | sw (ffmpeg exporter, x264) | 12.60 s | 23.8 | 1692 MB | 0.8 MB | 11.6x faster |
+| posters | fframes | sw (x264, CRF 18), CPU renderer | 5.53 s | 54.2 | 1801 MB | 2 MB | 5.1x faster |
 | posters | fframes | sw (x264, CRF 18), Skia on Metal | 2.40 s | 125.1 | 2613 MB | 1.9 MB | 2.2x faster |
 | posters | fframes | hw (VideoToolbox), Skia on Metal | 1.76 s | 170.6 | 212 MB | 7.1 MB | 1.6x faster |
-| blur | reel | hw (WebCodecs, VideoToolbox, 1 encoder) | 1.92 s | 156.6 | 634 MB | 8.9 MB |  |
-| blur | reel | sw --deterministic (WebCodecs, OpenH264, a fresh page per 5 s) | 1.24 s | 242.1 | 935 MB | 7.9 MB |  |
-| blur | reel | sw (WebCodecs, OpenH264, one page, an encoder per 2 s up to 3/4 of the cores) | 1.05 s | 285.6 | 788 MB | 7.9 MB |  |
-| blur | remotion | sw (x264, CRF 18) | 15.44 s | 19.4 | 2786 MB | 10.9 MB | 14.7x faster |
-| blur | remotion | hw (VideoToolbox) | 13.38 s | 22.4 | 2325 MB | 16.3 MB | 12.7x faster |
-| blur | revideo | sw (ffmpeg exporter, x264) | 17.59 s | 17.1 | 1586 MB | 4.5 MB | 16.7x faster |
-| blur | fframes | sw (x264, CRF 18), CPU renderer | 15.13 s | 19.8 | 2983 MB | 7.4 MB | 14.4x faster |
+| blur | reel | hw (WebCodecs, VideoToolbox, 1 encoder) | 1.91 s | 156.8 | 635 MB | 8.9 MB |  |
+| blur | reel | sw --deterministic (WebCodecs, OpenH264, a fresh page per 5 s) | 1.22 s | 246.6 | 936 MB | 7.9 MB |  |
+| blur | reel | sw (WebCodecs, OpenH264, one page, an encoder per 2 s up to 3/4 of the cores) | 1.04 s | 289.3 | 781 MB | 7.9 MB |  |
+| blur | reel | sw, warm daemon (the render after a render: browser, page and images kept) | 0.76 s | 396.6 | 978 MB | 7.9 MB |  |
+| blur | remotion | sw (x264, CRF 18) | 15.44 s | 19.4 | 2786 MB | 10.9 MB | 14.9x faster |
+| blur | remotion | hw (VideoToolbox) | 13.38 s | 22.4 | 2325 MB | 16.3 MB | 12.9x faster |
+| blur | revideo | sw (ffmpeg exporter, x264) | 17.59 s | 17.1 | 1586 MB | 4.5 MB | 17.0x faster |
+| blur | fframes | sw (x264, CRF 18), CPU renderer | 15.13 s | 19.8 | 2983 MB | 7.4 MB | 14.6x faster |
 | blur | fframes | sw (x264, CRF 18), Skia on Metal | 4.60 s | 65.2 | 2630 MB | 7.9 MB | 4.4x faster |
 | blur | fframes | hw (VideoToolbox), Skia on Metal | 1.75 s | 171 | 142 MB | 8.1 MB | 1.7x faster |
 
 | Scene | Tool | Still, cold | Still, warm (median of 3) |
 | --- | --- | ---: | ---: |
-| title | reel | 446 ms | 80 ms |
+| title | reel | 436 ms | 78 ms |
 | title | remotion | 7307 ms | 2028 ms |
 | title | fframes | 88 ms | 42 ms |
-| posters | reel | 464 ms | 91 ms |
+| posters | reel | 420 ms | 90 ms |
 | posters | remotion | 6469 ms | 2079 ms |
 | posters | fframes | 225 ms | 64 ms |
-| blur | reel | 652 ms | 91 ms |
+| blur | reel | 603 ms | 91 ms |
 | blur | remotion | 6290 ms | 2157 ms |
 | blur | fframes | 129 ms | 62 ms |
 

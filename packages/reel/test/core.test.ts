@@ -114,6 +114,10 @@ describe("composition", () => {
     expect(() => defineComposition({ ...base, durationInFrames: 10.5 })).toThrow();
   });
 
+  it("takes the encoder's content (checked when the video is encoded)", () => {
+    expect(defineComposition({ ...base, content: "detail" }).content).toBe("detail");
+  });
+
   it("converts seconds to frames", () => {
     expect(seconds(2, 30)).toBe(60);
     expect(seconds(0.5, 25)).toBe(13);

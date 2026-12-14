@@ -6,7 +6,8 @@ import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import type { PageError, PageResult, ReelPage, WireChunk } from "../browser/runtime.ts";
 import { bundle } from "./bundle.ts";
-import { findChrome, launchChrome, type CdpBrowser, type CdpPage } from "./cdp.ts";
+import { launchChrome, type CdpBrowser, type CdpPage } from "./cdp.ts";
+import { findChrome, takeEarly } from "./chrome.js";
 import { ReelError, type ErrorCode } from "./errors.js";
 import { serve, type Server } from "./server.ts";
 import { SourceMap } from "./sourcemap.ts";
@@ -78,7 +79,9 @@ export interface SessionOptions {
 
 /** Starts the browser; it comes up while the first composition is bundled. */
 export function launch(o: SessionOptions): Session {
-  const browser = launchChrome(findChrome(o.executablePath));
+  const executable = findChrome(o.executablePath);
+  // The Chrome bin/reel.js started before the CLI loaded, if it is the one asked for.
+  const browser = launchChrome(takeEarly(executable) ?? executable);
   browser.catch(() => {});
   const projects = new Map<string, Promise<Project>>();
   return {

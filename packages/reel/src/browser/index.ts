@@ -1,6 +1,6 @@
 // @js-stack/reel/browser: render a composition to an MP4 inside any web page (WebCodecs, and
 // mediabunny to mux), or mount it on a canvas to preview frames. Nothing leaves the page.
-import type { Composition } from "../core/composition.ts";
+import type { Composition, VideoContent } from "../core/composition.ts";
 import { mountStage, type MountedStage, type Stage } from "../draw/stage.ts";
 import { splitFrames } from "../shared/segments.ts";
 import { encodeAudio, mixAudio } from "./audio.ts";
@@ -28,6 +28,8 @@ export interface BrowserRenderOptions {
   bitrate?: number;
   /** Audio bits per second. Default 192 kbit/s. */
   audioBitrate?: number;
+  /** What the encoder is tuned for. Default the composition's `content`, else `default`. */
+  content?: VideoContent;
   /** Frames `from` to `to` (the frame after the last). Default the whole video. */
   from?: number;
   to?: number;
@@ -57,7 +59,14 @@ export async function renderToBlob(composition: Composition<Stage>, o: BrowserRe
   const video = await encodeVideo(
     stage,
     stage.canvas,
-    { acceleration: o.acceleration ?? "auto", bitrate: o.bitrate ?? 8e6, keyFrameInterval, origin: from, segments },
+    {
+      acceleration: o.acceleration ?? "auto",
+      bitrate: o.bitrate ?? 8e6,
+      keyFrameInterval,
+      origin: from,
+      segments,
+      content: o.content ?? composition.content,
+    },
     (frames) => {
       for (const f of frames) {
         held[f.segment]!.push(f);

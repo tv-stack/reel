@@ -44,3 +44,8 @@ node bench/preview.mjs                         # writes bench/out/preview.json
 ```
 
 Videos go to `bench/out/` and are deleted once measured (`--keep` keeps them).
+
+reel's rows run with `--no-daemon` (a new process, browser and page per render), as the other
+tools do. One more row, "sw, warm daemon", renders through the folder's daemon after one
+unmeasured render (the browser, page and images kept, as when an agent renders again); its
+memory counts the daemon. It is not counted as reel's best.

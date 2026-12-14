@@ -33,7 +33,7 @@
   },
   "sideEffects": false,
   "bin": {
-    "reel": "./bin/reel.js"
+    "reel": "bin/reel.js"
   },
   "exports": {
     ".": "./src/index.ts",

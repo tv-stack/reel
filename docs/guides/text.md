@@ -62,3 +62,17 @@ font: check them in a still.
 - **Nothing on top**: an image or a box drawn after a text must not cover it, even for a moment
   while it scales (`text-covered`). A node grows around its center, so leave room for its largest
   `scale`. Mark a deliberate overlap with `allowOverlap: true`.
+
+## A label in a box
+
+A badge or a button: give the box its size and a row layout that centers, and make the text its
+child without `x`, `y` or `w`. The text is centered both ways, whatever the font's height.
+
+```ts
+const badge = stage.node({ x: 220, y: 140, w: 200, h: 80, radius: 12, color: "#f5c518",
+  layout: "row", justify: "center", align: "center" });
+stage.node({ text: "8.7", fontSize: 40, color: "#111111" }, badge);
+```
+
+A `shadow` takes `{ color, blur, spread, x, y }`: `blur` in pixels (16 by default), `spread`
+grows the box before the blur, `x` and `y` move it.

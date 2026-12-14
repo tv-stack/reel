@@ -53,6 +53,33 @@ A fresh page per run costs its setup again (about 250 ms, at 4 at once): determi
 13% slower than the default on 60 s, and still faster than phase 3.
 <!-- ten4:end -->
 
+<!-- agent4:start -->
+**Agent test, phase 4.** The same brief as phases 0, 2 and 3 ("10-second intro for a film:
+poster, title, rating, fade out", 1920x1080, 30 fps, the same poster), three fresh Claude agents
+at the same time, each in its own folder with only the documentation (the docs site's guides and
+getting started, and the package README it builds its references from) and the skill; no reel
+source, no examples. Each logged every command in `LOG.md`.
+
+| Run | Wall time | Renders | Stills | Sheets | Checks | Fixes | What was fixed | Frame at 5 s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| 1 | 102 s | 1 | 2 | 2 | 2 | 1 | a lighter shade over the blurred backdrop (a taste fix; no problem was reported) | [reel-phase4-1.jpg](agent/reel-phase4-1.jpg) |
+| 2 | 114 s | 1 | 2 | 2 | 2 | 2 | the text column moved down to center it on the poster, labels centered in their boxes by hand; the score faded out before the final fade (`low-contrast` during the fade to black) | [reel-phase4-2.jpg](agent/reel-phase4-2.jpg) |
+| 3 | 100 s | 1 | 2 | 2 | 2 | 2 | the score faded out before the final fade (`low-contrast` during the fade to black); the text block moved down to line up with the poster | [reel-phase4-3.jpg](agent/reel-phase4-3.jpg) |
+| **Median** | **102 s** | 1 | 2 | 2 | 2 | **2** | | |
+
+The median of fixes is 2, down from 3 in phase 3, and no run hit a bug the docs caused (phase 3's
+`lineHeight` read as a multiplier is now in the docs and caught by `line-height-small`). Every
+run rendered once, on the first try, with a final `reel check` clean. The median time, 102 s, is
+a little above phase 3's 86 s; the three ran at once on one machine and read more
+documentation. What the agents found, fixed in the same pull requests: two of three were warned
+of `low-contrast` on dark text over a light badge during an ordinary fade to black (the check now
+skips contrast while a `stage.cover` shows); two of three centered a label in a box by trial and
+error (a recipe is now in the text guide and the skill, with the `shadow` fields). Left as they
+are: a symbol font for stars (the docs already say symbols depend on the font) and the skill's
+pointers to `examples/` and the templates, which an agent outside the repository cannot open
+(`reel init --template` makes them). Sources and logs: `bench/agent/reel-phase4-{1,2,3}/`.
+<!-- agent4:end -->
+
 ## Phase 3: the studio and speed
 
 Phase 3 added `reel preview` (a studio with hot reload), parallel renders joined without

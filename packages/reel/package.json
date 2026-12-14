@@ -38,6 +38,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./browser": "./src/browser/index.ts",
+    "./layout": "./src/layout.ts",
     "./solid": "./src/solid.ts",
     "./solid/jsx-runtime": "./src/solid/jsx-runtime.ts",
     "./react": "./src/react.ts",

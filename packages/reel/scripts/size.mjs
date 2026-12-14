@@ -29,6 +29,12 @@ const entries = [
     external: [/^react($|\/)/, /^react-reconciler/, /^@tv-stack\//],
     forbid: [/solid/, /mediabunny/, /^node:/, /\/reel\/src\/(draw|browser|node)\//],
   },
+  {
+    name: "@js-stack/reel/layout",
+    input: src("layout.ts"),
+    budget: 1_200,
+    forbid: [/solid/, /react/, /tv-stack|\.stack\//, /mediabunny/, /^node:/, /\/reel\/src\/(draw|browser|node)\//],
+  },
 ];
 
 let failed = false;

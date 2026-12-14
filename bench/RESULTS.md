@@ -1,5 +1,59 @@
 # Bench results
 
+## Phase 5: agents faster than with Remotion
+
+<!-- agent5:start -->
+**Agent test, phase 5.** The same brief as phases 0 to 4 ("10-second intro for a film: poster,
+title, rating, fade out", 1920x1080, 30 fps, the same poster), now written down in
+[`agent/brief.md`](agent/brief.md) and run by [`agent/run.mjs`](agent/run.mjs): three fresh
+Claude agents (Claude Code 2.1.346 in print mode, `claude-opus-5-5`) at the same time on the
+same machine, each in its own folder with only the poster, the documentation (the docs site's
+getting started and guides, and the package README its references are built from) and the
+skill; no reel source, no examples. Each logged its commands in `LOG.md` between a `start` and
+an `end` time, as in phases 2 to 4.
+
+| Run | Wall time (logged) | Agent process | Commands | Renders | Stills | Sheets | Checks | Fixes | Frame at 5 s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 1 | 36 s | 47 s | 4 | 1 | 1 | 1 (with the check) | 1 (`check --sheet`) | 0 | [reel-phase5-1.jpg](agent/reel-phase5-1.jpg) |
+| 2 | 36 s | 47 s | 4 | 1 | 1 | 1 (with the check) | 1 (`check --sheet`) | 0 | [reel-phase5-2.jpg](agent/reel-phase5-2.jpg) |
+| 3 | 49 s | 61 s | 4 | 1 | 1 | 1 (with the check) | 1 (`check --sheet`) | 0 | [reel-phase5-3.jpg](agent/reel-phase5-3.jpg) |
+| **Median** | **36 s** | **47 s** | **4** | 1 | 1 | 1 | 1 | **0** | |
+
+| Agent test | Wall time | Fixes | reel commands |
+| --- | ---: | ---: | ---: |
+| **reel, phase 5** (median of 3) | **36 s** | **0** | **4** |
+| Remotion, phase 0 (one run) | 61 s | 0 | 2 (a render and a still) |
+| reel, phase 4 (median of 3) | 102 s | 2 | 8 |
+| reel, phase 3 (median of 3) | 86 s | 3 | 9 |
+| reel, phase 2 (one run) | 67 s | 1 | 6 |
+| reel, phase 0 (one run) | 80 s | 2 | 4 |
+
+"Agent process" is the whole `claude -p` run, from its start (before the agent wrote `start`) to
+its exit (after it wrote `end`): even counted that way, every run is at or under Remotion's
+61 s. Every run took the same four commands: `reel init . --template film` (which kept the
+folder's `public/poster.jpg`), `reel check intro.ts --sheet` (0 errors, 0 warnings, 0 info, and
+the sheet read from the same call), one `reel still` at frame 150 to read the rating row at full
+size, and `reel render` (300 frames in 0.57 to 0.72 s). No run opened the docs folder beyond a
+template guide; two read nothing but `SKILL.md`. The template is close to the brief, so the
+agents changed its constants (title, kicker, meta, score; one changed the accent color) and
+nothing else: the time went to two or three model turns, not to placing things by eye.
+
+**What changed for it** (phase 4's logs, `bench/agent/reel-phase4-*`): each run did a sheet and
+a check twice and stopped the daemon (8 commands); two of three moved the text column to center
+it on the poster by eye, and two of three centered labels in their boxes by trial and error.
+Now: `reel check --sheet` prints the problems and writes the sheet in one call (with the first
+frame of each problem added); `@js-stack/reel/layout` (`stack`, `row`, `centerIn`, `boxOf`)
+places a block on a poster, a rating row and a label in its badge from measured sizes; the
+`off-center` check (info) reports a text block beside an image that sits visibly off its middle
+(it finds the 38 px that phase 4's run 3 fixed by eye, and nothing in the final sources of
+phases 2 to 4); the `film` template is the brief's layout built on those; and the skill is
+shorter and starts with the three commands, tells the agent not to check again after the render
+or to stop the daemon. What the agents still noted, fixed in the same pull request: `reel init`
+copied the template's `still.jpg` preview into the project (it no longer does). Left as they
+are: the template's comments name `scene.ts` after the agent renames it, and the timings a still
+prints as JSON are not explained. Sources and logs: `bench/agent/reel-phase5-{1,2,3}/`.
+<!-- agent5:end -->
+
 ## Phase 4: speed back for short videos, deterministic for any concurrency
 
 Same machine (Apple M2, 8 cores, 16 GB), Chrome's headless shell 1259 (Chrome for Testing 160).

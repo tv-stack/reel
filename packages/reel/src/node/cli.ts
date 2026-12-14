@@ -26,15 +26,16 @@ const usage = `reel: video as code, drawn on the GPU, encoded with WebCodecs.
   reel render <entry.ts> [-o out.mp4] [--hw | --sw] [--bitrate 8M] [--concurrency auto] [--deterministic] [--frames 0:90]
   reel still  <entry.ts> [--frame N] [-o out.png] [--watch]
   reel sheet  <entry.ts> [--count 12 | --every N | --frames 0,30,90 | --frames a:b] [--columns 4] [--guides] [-o sheet.jpg] [--watch]
-  reel check  <entry.ts> [--step N] [--frames a:b] [--title-safe 90] [--min-font-size 24] [--min-contrast 4.5] [--strict] [--watch]
+  reel check  <entry.ts> [--sheet [-o sheet.jpg]] [--step N] [--frames a:b] [--title-safe 90] [--min-font-size 24] [--min-contrast 4.5] [--strict] [--watch]
   reel preview [entry.ts | dir ...] [--port 3700] [--no-check] [--open]
-  reel init   [dir] [--template title|showcase|trailer] [--list] [--force]
+  reel init   [dir] [--template title|film|showcase|trailer] [--list] [--force]
   reel add-skills [dir] [--to .claude/skills,.agents/skills]
   reel daemon            Runs the daemon in the foreground (a still, sheet or check starts one in the background)
   reel stop              Stops this folder's daemon
 
 Options:
-  -o, --output    Output file (default out/<entry>.mp4, out/<entry>-<N>.png, out/<entry>-sheet.jpg)
+  -o, --output    Output file (default out/<entry>.mp4, out/<entry>-<N>.png, out/<entry>-sheet.jpg;
+                  with check, the sheet's)
   --hw            Hardware H.264 encoder (VideoToolbox on macOS; not deterministic)
   --sw            Software H.264 encoder (the default: the fastest)
   --bitrate       Video bits per second, with k or M (default 8M)
@@ -57,6 +58,8 @@ Options:
   --min-font-size check: smallest text size, in px of a 1080-line picture (default 24)
   --min-contrast  check: lowest text contrast ratio (default 4.5; 3 for text of 40 px and up)
   --strict        check: warnings fail too (exit code 1)
+  --sheet         check: also writes the contact sheet (12 frames and each problem's first frame)
+                  from the same page: the whole loop in one call (-o, --count, --every, --guides apply)
   --watch         still, sheet, check: runs again whenever a file of the composition changes
   --port          preview: the studio's port (default 3700; 0 for any free one)
   --no-check      preview: do not run reel check after each change
@@ -185,8 +188,9 @@ async function run(argv: string[]): Promise<number> {
       const r = init(resolve(entry ?? "."), values.template ?? "title", { force: values.force });
       print(
         { ...r, dir: rel(r.dir, cwd) },
-        `reel: made ${rel(r.dir, cwd) || "."} from the ${r.template} template (${r.files.length} files).\n` +
-          `Next: reel still ${rel(r.entry, cwd)} --frame 60, reel sheet ${rel(r.entry, cwd)}, reel check ${rel(r.entry, cwd)}`,
+        `reel: made ${rel(r.dir, cwd) || "."} from the ${r.template} template (${r.files.length} files` +
+          `${r.kept ? `; kept your ${r.kept.join(", ")}` : ""}).\n` +
+          `Next: edit the text at the top of ${rel(r.entry, cwd)}, then reel check ${rel(r.entry, cwd)} --sheet, then reel render ${rel(r.entry, cwd)}`,
       );
       return 0;
     }

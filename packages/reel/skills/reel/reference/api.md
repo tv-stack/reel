@@ -34,6 +34,21 @@ justify align grow`, `name`. Colors: `"#rrggbb"`, `"#rrggbbaa"`. A gradient goes
 `colorEnd`. The type of a node is `Node` (`import type { Node } from "@js-stack/reel"`).
 `stage.blur`, `stage.image` and `stage.font` return promises: `await` them in `setup`.
 
+## `@js-stack/reel/layout`
+
+Places items by their measured sizes; each function sets the items' `x` and `y` (nodes, or props
+objects in JSX: `const stage = useStage()`) and returns the boxes.
+
+| Function | What |
+| --- | --- |
+| `stack(stage, items, { x?, y?, gap?, centerOn?, align? })` | A column, `gap` apart (a number, or one per pair); `centerOn: poster` puts its middle on the poster's; `align` `"start"`/`"center"`/`"end"` |
+| `row(stage, items, { x?, y?, gap?, centerOn?, align? })` | Side by side, middles in line (`align: "center"` by default) |
+| `centerIn(stage, item, box, { axis? })` | An item in the middle of a box (a label in a badge); inside it when `box` is the item's parent |
+| `boxOf(stage, item)` | `{ x, y, w, h }`: a text's laid-out lines, a box's size, a group's children |
+
+A group node with no size of its own (`stage.node({ name: "rating" })`) measures as the union of
+its children, so a row can go in a stack.
+
 ## `@js-stack/reel/solid` (`.tsx` entries)
 
 `defineSolidComposition({ ...config, component, setup? })`; `<view>` and `<text>` with the same
@@ -55,10 +70,10 @@ In both, a `<text>` with a `w` wraps; set `wrap` if it should, or `maxLines={1}`
 ## CLI
 
 ```
-reel init [dir] --template title|showcase|trailer
+reel init [dir] --template film|title|showcase|trailer   # keeps the folder's public/ files
 reel sheet scene.ts [--count 12 | --every N | --frames 0,30,90] [--guides] [-o sheet.jpg] [--watch]
 reel still scene.ts --frame N [-o frame.png] [--watch]
-reel check scene.ts [--json] [--strict] [--watch]
+reel check scene.ts [--sheet [-o sheet.jpg]] [--json] [--strict] [--watch]   # --sheet: the sheet too, one call
 reel render scene.ts [-o video.mp4] [--frames a:b] [--concurrency N|auto] [--hw]
 reel preview [dir or files] [--port 3700] [--open]   # the studio for people: player, timeline, problems
 reel add-skills [dir]          # installs this skill in .claude/skills and .agents/skills

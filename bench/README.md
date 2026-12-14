@@ -10,7 +10,7 @@ runner that measures them. Results and method: [RESULTS.md](RESULTS.md).
 | `revideo/` | The scenes in Revideo 0.11.0 (npm), `render.mjs` renders one |
 | `fframes/` | The scenes in FFrames 1.4.5-rc.7 (Rust), `build.sh` builds `bin/bench-fframes` |
 | `assets/` | The posters and photos (made with `make-assets.sh`) |
-| `agent/` | The agent test: each agent's source, log and a frame of its video |
+| `agent/` | The agent test: `brief.md` (the brief), `run.mjs` (three fresh Claude agents at once: `node bench/agent/run.mjs --label phase5 --claude <binary>`), and each agent's source, log and a frame of its video |
 | `run.mjs` | The runner; writes `results.json` and the table of `RESULTS.md` |
 | `reel/scenes/long/` | 60 s versions of posters and blur (1800 frames), for the parallel render |
 | `encode.mjs` | reel's encoders: `--parallel` (60 s scenes at several concurrencies, software and hardware) and `--quality` (software against hardware at 2, 4 and 8 Mbit/s: PSNR and SSIM against lossless stills, with FFmpeg); writes `encode.json` |

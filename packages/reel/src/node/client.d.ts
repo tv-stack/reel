@@ -25,6 +25,7 @@ export interface FastValues {
   "min-font-size"?: string;
   "min-contrast"?: string;
   strict?: boolean;
+  sheet?: boolean;
   public?: string;
   chrome?: string;
   "no-daemon"?: boolean;
@@ -38,25 +39,25 @@ export interface FastRequestBase {
   publicDir: string | null;
 }
 
+/** A contact sheet's options (`reel sheet`, `reel check --sheet`). */
+export interface FastSheet {
+  output: string;
+  frames?: number[];
+  from?: number;
+  to?: number;
+  count?: number;
+  every?: number;
+  columns?: number;
+  tileWidth?: number;
+  guides?: number;
+}
+
 export type FastRequest =
   | (FastRequestBase & { cmd: "still"; still: { frame: number; output: string } })
-  | (FastRequestBase & {
-      cmd: "sheet";
-      sheet: {
-        output: string;
-        frames?: number[];
-        from?: number;
-        to?: number;
-        count?: number;
-        every?: number;
-        columns?: number;
-        tileWidth?: number;
-        guides?: number;
-      };
-    })
+  | (FastRequestBase & { cmd: "sheet"; sheet: FastSheet })
   | (FastRequestBase & {
       cmd: "check";
-      check: { from?: number; to?: number; step?: number; titleSafe?: number; minFontSize?: number; minContrast?: number };
+      check: { from?: number; to?: number; step?: number; titleSafe?: number; minFontSize?: number; minContrast?: number; sheet?: FastSheet };
     });
 
 export function socketPath(cwd: string, chrome: string | undefined): string;

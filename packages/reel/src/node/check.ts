@@ -6,7 +6,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CheckOptions, PageProblem, Severity } from "../browser/check.ts";
 import { ReelError, errorJson, rel } from "./errors.js";
+import { renderSheet, type SheetOptions } from "./render.ts";
 import { stopwatch, type Project, type Timings } from "./session.ts";
+import { sheetFrames } from "../shared/frames.ts";
 import { isUserFile } from "./sourcemap.ts";
 
 export interface CheckRunOptions {
@@ -19,6 +21,12 @@ export interface CheckRunOptions {
   minFontSize?: number;
   minContrast?: number;
   minContrastLarge?: number;
+  /**
+   * Also writes a contact sheet of the checked range (`reel check --sheet`), from the same page:
+   * 12 frames spread over it (or `count`, `every`, `frames`), plus the first frame of each error
+   * and warning, so one call shows the problems and the timeline.
+   */
+  sheet?: SheetOptions;
 }
 
 export interface Problem {
@@ -47,6 +55,8 @@ export interface CheckReport {
   frames: { from: number; to: number; step: number; checked: number };
   summary: { errors: number; warnings: number; info: number };
   problems: Problem[];
+  /** The sheet `--sheet` wrote: its file and frames (null: the composition did not start). */
+  sheet?: { output: string; frames: number[]; problemFrames: number[] } | null;
   timings: Timings;
 }
 
@@ -114,7 +124,21 @@ export async function runCheck(
   problems.sort((a, b) => order[a.severity] - order[b.severity] || (a.frames?.[0] ?? -1) - (b.frames?.[0] ?? -1));
   const count = (s: Severity) => problems.filter((p) => p.severity === s).length;
   const summary = { errors: count("error"), warnings: count("warning"), info: count("info") };
-  return { ok: summary.errors === 0, entry, frames, summary, problems, timings };
+  let sheet: CheckReport["sheet"];
+  if (o.sheet) {
+    sheet = null;
+    if (opened && frames.checked) {
+      // The first frame of each error and warning joins the sheet, so its tile shows the problem.
+      const problemFrames = [...new Set(problems.filter((p) => p.severity !== "info" && p.frames).map((p) => p.frames![0]))];
+      const base = o.sheet.frames?.length ? o.sheet.frames : sheetFrames(frames.from, frames.to, o.sheet);
+      const list = [...new Set([...base, ...problemFrames])].toSorted((a, b) => a - b);
+      const sheetTimings: Timings = {};
+      const s = await renderSheet(opened, { ...o.sheet, frames: list, lenient: true }, sheetTimings);
+      timings.sheet = Object.values(sheetTimings).reduce((a, b) => a + b, 0);
+      sheet = { output: s.output, frames: s.frames, problemFrames: problemFrames.filter((f) => !base.includes(f)) };
+    }
+  }
+  return { ok: summary.errors === 0, entry, frames, summary, problems, ...(o.sheet ? { sheet } : {}), timings };
 }
 
 function toProblem(p: PageProblem, sampled: number[], project: Project): Problem {

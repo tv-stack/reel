@@ -139,6 +139,7 @@ export async function bundleModule(
     "@tv-stack/renderer/solid": join(dirname(renderer), "solid.ts"),
     "@tv-stack/renderer": renderer,
     "@js-stack/reel/browser": join(pkgRoot, "src/browser/index.ts"),
+    "@js-stack/reel/layout": join(pkgRoot, "src/layout.ts"),
     "@js-stack/reel/react/jsx-runtime": join(pkgRoot, "src/react/jsx-runtime.ts"),
     "@js-stack/reel/react/jsx-dev-runtime": join(pkgRoot, "src/react/jsx-dev-runtime.ts"),
     "@js-stack/reel/react": join(pkgRoot, "src/react.ts"),

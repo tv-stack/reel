@@ -1,8 +1,9 @@
 // Bundles a composition and the page runtime into one ES module with rolldown, cached by the
 // files it read: a second run with no file changed reuses the bundle.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -23,6 +24,60 @@ export function rendererEntry(): string {
   throw new Error(
     "reel: @tv-stack/renderer source not found. Run `pnpm stack` (clones tv-stack/stack into .stack/) or set REEL_STACK_DIR.",
   );
+}
+
+/** The folder of package `name` seen from `from` (walking up `node_modules`), or null. */
+function packageDir(name: string, from: string): string | null {
+  for (let dir = from; ; dir = dirname(dir)) {
+    const candidate = join(dir, "node_modules", name);
+    if (existsSync(join(candidate, "package.json"))) return realpathSync(candidate);
+    if (dirname(dir) === dir) return null;
+  }
+}
+
+/**
+ * The package the renderer's Solid binding imports, which its source folder (.stack) does not
+ * have installed: found from the composition, then from reel. (It finds its own solid-js.)
+ */
+const SOLID_PACKAGES = ["@solidjs/universal"];
+
+/** Compiles `.tsx`/`.jsx` with Solid's compiler for the renderer (universal mode). */
+function solidJsx(entryDir: string) {
+  return {
+    name: "reel-solid-jsx",
+    // `solid-js/internal` imports `solid-js` by its own name, and the bundler resolves that
+    // self-import with Node's conditions (the server build). Two copies of Solid would not share
+    // their reactive graph, so every bare `solid-js` goes to the browser build of one copy.
+    resolveId: {
+      filter: { id: /^solid-js$/ },
+      handler(id: string) {
+        const dir = packageDir(id, entryDir) ?? packageDir(id, pkgRoot);
+        return dir ? join(dir, "dist/solid.js") : null;
+      },
+    },
+    transform: {
+      filter: { id: /\.[jt]sx$/ },
+      async handler(code: string, id: string) {
+        const dir = packageDir("@solidjs/compiler", entryDir) ?? packageDir("@solidjs/compiler", pkgRoot);
+        if (!dir) {
+          throw new Error(
+            "reel: a .tsx/.jsx composition needs Solid: install solid-js, @solidjs/universal and @solidjs/compiler",
+          );
+        }
+        // A native module (CommonJS): loaded only for a composition with JSX.
+        const { transformAsync } = createRequire(import.meta.url)(dir) as {
+          transformAsync(code: string, o: object): Promise<{ code: string }>;
+        };
+        const out = await transformAsync(code, {
+          filename: id,
+          generate: "universal",
+          moduleName: "@tv-stack/renderer/solid",
+          sourceMap: false,
+        });
+        return { code: out.code, moduleType: id.endsWith(".tsx") ? "ts" : "js" };
+      },
+    },
+  };
 }
 
 interface Manifest {
@@ -58,22 +113,32 @@ export async function bundle(entry: string, cacheDir: string): Promise<Bundle> {
   );
   // Loaded only when the cache misses: a cached render never pays for the bundler.
   const { rolldown } = await import("rolldown");
+  const renderer = rendererEntry();
+  const alias: Record<string, string> = {
+    "@tv-stack/renderer/solid/jsx-runtime": join(dirname(renderer), "solid/jsx-runtime.ts"),
+    "@tv-stack/renderer/solid": join(dirname(renderer), "solid.ts"),
+    "@tv-stack/renderer": renderer,
+    "@js-stack/reel/browser": join(pkgRoot, "src/browser/index.ts"),
+    "@js-stack/reel/solid": join(pkgRoot, "src/solid.ts"),
+    "@js-stack/reel": join(pkgRoot, "src/index.ts"),
+  };
+  for (const name of SOLID_PACKAGES) {
+    const found = packageDir(name, dirname(abs)) ?? packageDir(name, pkgRoot);
+    if (found) alias[name] = found;
+  }
   const build = await rolldown({
     input: main,
     platform: "browser",
     logLevel: "warn",
-    resolve: {
-      alias: {
-        "@tv-stack/renderer": rendererEntry(),
-        "@js-stack/reel": join(pkgRoot, "src/index.ts"),
-      },
-    },
+    resolve: { alias },
+    plugins: [solidJsx(dirname(abs))],
   });
   const out = await build.generate({ format: "esm", minify: false });
   await build.close();
   const chunk = out.output.find((o) => o.type === "chunk");
   if (!chunk || chunk.type !== "chunk") throw new Error("reel: bundle produced no chunk");
-  const files: Record<string, number> = {};
+  // The bundler itself is part of the key: a change to how bundles are made remakes them.
+  const files: Record<string, number> = { [fileURLToPath(import.meta.url)]: statSync(fileURLToPath(import.meta.url)).mtimeMs };
   for (const id of chunk.moduleIds) {
     if (existsSync(id) && id !== main) files[id] = statSync(id).mtimeMs;
   }

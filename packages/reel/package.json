@@ -9,10 +9,33 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./browser": "./src/browser/index.ts"
+    "./browser": "./src/browser/index.ts",
+    "./solid": "./src/solid.ts",
+    "./solid/jsx-runtime": "./src/solid/jsx-runtime.ts"
   },
   "dependencies": {
     "mediabunny": "^1.66.7",
     "rolldown": "^1.5.0"
+  },
+  "devDependencies": {
+    "@solidjs/compiler": "^2.0.4",
+    "@solidjs/universal": "^2.0.5",
+    "solid-js": "^2.0.5"
+  },
+  "peerDependencies": {
+    "solid-js": "^2.0.5",
+    "@solidjs/universal": "^2.0.5",
+    "@solidjs/compiler": "^2.0.4"
+  },
+  "peerDependenciesMeta": {
+    "solid-js": {
+      "optional": true
+    },
+    "@solidjs/universal": {
+      "optional": true
+    },
+    "@solidjs/compiler": {
+      "optional": true
+    }
   }
 }

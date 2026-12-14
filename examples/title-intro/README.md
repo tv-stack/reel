@@ -1,0 +1,15 @@
+# Title intro
+
+A 6-second title card on the stage API: a kicker, a title that springs in from the left, an
+accent line that draws itself, a subtitle that rises in, and a fade to black with
+`stage.cover`. 1920x1080, 30 fps, no assets.
+
+```sh
+pnpm reel still examples/title-intro/scene.ts --frame 60
+pnpm reel check examples/title-intro/scene.ts
+pnpm reel render examples/title-intro/scene.ts -o out/title-intro.mp4
+```
+
+**Change**: `TEXT` and `COLORS` at the top. The title shrinks until it fits on one line
+(`stage.fit`), and the line and subtitle are placed under its real height, so a longer title
+never runs into them.

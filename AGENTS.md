@@ -6,7 +6,9 @@ in the page with WebCodecs (H.264, and AAC or Opus for audio); encoded chunks st
 are muxed to MP4. No frame is ever screenshotted. Phase 1: an MVP (API, CLI with a still daemon,
 audio, a Solid adapter, a browser entry). Phase 2: agent-first (`reel sheet`, `reel check`, JSON
 errors with stable codes, skills, templates). Phase 3: studio and speed (`reel preview`, parallel
-pages joined without re-encoding, `--hw`, the React adapter, deterministic images and blurs). Numbers: `bench/RESULTS.md`. Full API reference:
+pages joined without re-encoding, `--hw`, the React adapter, deterministic images and blurs). Phase 4: launch readiness (fast renders by default with
+`--deterministic` for identical bytes, the `text-covered` and `line-height-small` checks, the
+docs site, examples, the benchmark page). Numbers: `bench/RESULTS.md`. Full API reference:
 `packages/reel/README.md`.
 
 ## Layout
@@ -37,6 +39,8 @@ pages joined without re-encoding, `--hw`, the React adapter, deterministic image
 | `packages/reel/test` | vitest: core units, and browser tests through the CLI (skipped without a Chrome) |
 | `packages/reel/scripts/size.mjs` | The size check (`pnpm size`) |
 | `bench/` | The benchmark: the three scenes in reel and in the other tools, `run.mjs`, results; `encode.mjs` (parallel, hardware, quality), `preview.mjs` (reload time), `reel/scenes/long/` (60 s scenes) |
+| `docs/` | The docs site: Markdown pages, `build.mjs` (pages, API and CLI references generated from the source and README, the benchmark page from `bench/results.json`, examples; `--media` renders their videos), `overflow.ts` (no element on any page wider than the screen, 320 to 1920 px), `style.css`; output in `docs/dist` |
+| `examples/` | Runnable examples, each with a README: `title-intro`, `poster-list` (data.json), `trailer-audio`, `react-intro`, `solid-intro`, `demo`; generated `public/` files are ignored and made by their `tools/*.mjs` |
 | `scripts/stack.mjs` | Puts tv-stack/stack (the renderer's source) in `.stack/` at a pinned commit |
 
 ## The renderer
@@ -64,6 +68,9 @@ pnpm reel render scene.ts --frames 60:120                              # a range
 pnpm reel still scene.ts --frame 120 --watch                           # again on every save (sheet and check too)
 pnpm reel add-skills                                                   # the agent skill into .claude/skills and .agents/skills
 pnpm reel stop                                                         # stop this folder's daemon
+pnpm docs:check                                                        # build the docs site and check it for sideways scrolling
+pnpm docs:media                                                        # the site with every example's still and video (docs/dist)
+pnpm bench:reel                                                        # reel's benchmark rows: a table and bench/results.json
 ```
 
 - **Stills, sheets and checks go to a daemon.** The first one in a folder starts it in the
@@ -205,6 +212,11 @@ What an agent must know:
 - Comments say what the code does and why, in plain sentences.
 - Other tools are named only inside `bench/` and its results.
 - Never commit videos (`*.mp4` is ignored), `node_modules`, `.reel/` or `.stack/`.
+- The docs site is built from the README, `src/node/errors.js`, the exports and
+  `bench/results.json`; a change there shows on the site on its own. A new guide goes in `NAV`
+  in `docs/build.mjs`. `pnpm docs:check` (in CI) fails on a broken link or on any element that
+  reaches past the screen at any of its twelve widths. Every example under `examples/` must pass
+  `reel check` with no problems (a browser test runs them all).
 
 ## Bench
 

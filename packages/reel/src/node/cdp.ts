@@ -95,6 +95,8 @@ export interface CdpPage {
   onLog(fn: (type: string, text: string) => void): void;
   /** A PNG of the page as shown, at `width` x `height` CSS pixels (for tests of the studio). */
   screenshot(width: number, height: number): Promise<Buffer>;
+  /** Sets the viewport to `width` x `height` CSS pixels (the docs' overflow check). */
+  setViewport(width: number, height: number): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -244,6 +246,9 @@ export async function launchChrome(executablePath: string): Promise<CdpBrowser> 
         },
         onLog(fn) {
           logs.push(fn);
+        },
+        async setViewport(width, height) {
+          await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
         },
         async screenshot(width, height) {
           await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);

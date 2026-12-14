@@ -1,0 +1,24 @@
+# Examples
+
+Small reel projects, each a folder with a `scene.ts` (or `scene.tsx`) and a README. None needs a
+`package.json` to run in this repository: the CLI resolves `@js-stack/reel` (and React or Solid)
+itself. Run any of them from the repository root:
+
+```sh
+pnpm reel sheet examples/title-intro/scene.ts      # the whole timeline in one image
+pnpm reel check examples/title-intro/scene.ts      # problems, if any
+pnpm reel render examples/title-intro/scene.ts -o out/title-intro.mp4
+```
+
+| Example | What it shows |
+| --- | --- |
+| [title-intro](title-intro/) | The stage API: a title that springs in, a line that draws itself, a fade to black (6 s) |
+| [poster-list](poster-list/) | A video driven by `data.json`: one row per film, staggered; the length follows the data |
+| [trailer-audio](trailer-audio/) | Cuts on the beat of a music track, mixed into an AAC track (10 s) |
+| [react-intro](react-intro/) | The same intro written in React (`@js-stack/reel/react`) |
+| [solid-intro](solid-intro/) | The same intro written in Solid (`@js-stack/reel/solid`) |
+| [demo](demo/) | A 27 s showcase in Vietnamese: carousel, variable blur, facts, music |
+
+Examples with music or images make them with a script in `tools/` (nothing is downloaded); the
+`public/` folders they write are not committed. A browser test runs `reel check` on every
+example and fails on any problem.

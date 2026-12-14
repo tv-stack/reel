@@ -8,6 +8,7 @@ import { dirname, extname, join, normalize, sep } from "node:path";
 
 const types: Record<string, string> = {
   ".html": "text/html",
+  ".css": "text/css",
   ".js": "text/javascript",
   ".json": "application/json",
   ".png": "image/png",

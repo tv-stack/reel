@@ -37,3 +37,8 @@ jobs:
             /tmp/reel-test-*/*.png
             /tmp/reel-test-*/.reel/daemon.log
       - run: pnpm size
+      # The docs site: every page builds, every link resolves, and no element on any page reaches
+      # past the screen at twelve widths from 320 to 1920 px.
+      - run: pnpm docs:check
+        env:
+          REEL_CHROME: /usr/bin/google-chrome

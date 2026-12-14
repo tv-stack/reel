@@ -1,0 +1,52 @@
+name: Docs
+
+# Builds the docs site with its example videos and publishes it to GitHub Pages. It runs by hand,
+# or on a push to main once the repository variable DOCS_DEPLOY is "true" (Settings > Pages >
+# Source must be "GitHub Actions" first).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || vars.DOCS_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.18
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+      # --media renders a still and a small MP4 of every example into the site.
+      - run: pnpm docs:media
+        env:
+          REEL_CHROME: /usr/bin/google-chrome
+      - run: node docs/overflow.ts
+        env:
+          REEL_CHROME: /usr/bin/google-chrome
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs/dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

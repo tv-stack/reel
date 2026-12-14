@@ -33,6 +33,7 @@
   "include": [
     "packages/*/src",
     "packages/*/test",
-    "bench/reel"
+    "bench/reel",
+    "examples"
   ]
 }

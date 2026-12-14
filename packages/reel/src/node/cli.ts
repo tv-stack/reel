@@ -2,7 +2,7 @@
 // by a warm daemon never loads the browser driver or the bundler. Every command takes --json:
 // the result, or `{ ok: false, error: { code, message, hint, file, line } }`, on stdout.
 import { existsSync, watch as watchFiles } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import {
   fastOptions,
@@ -268,7 +268,8 @@ async function fast(command: FastCommand, entry: string | undefined, values: Fas
 /** Runs `once` now and again after each change of a file under the entry's folder (or its public folder). */
 async function watchLoop(entry: string | undefined, values: FastValues, once: () => Promise<number>): Promise<number> {
   const entryAbs = resolve(entry ?? "");
-  const dirs = [dirname(entryAbs), publicDirOf(entryAbs, values.public)].filter((d): d is string => !!d);
+  const publicDir = publicDirOf(entryAbs, values.public);
+  const dirs = [dirname(entryAbs), publicDir].filter((d): d is string => !!d);
   const roots = dirs.filter((d, i) => !dirs.some((o, j) => j !== i && d.startsWith(o + "/")));
   const step = async () => {
     try {
@@ -282,9 +283,13 @@ async function watchLoop(entry: string | undefined, values: FastValues, once: ()
   let timer: NodeJS.Timeout | undefined;
   let running = Promise.resolve();
   for (const root of new Set(roots)) {
+    const isPublic = root === publicDir;
     watchFiles(root, { recursive: true }, (_event, file) => {
-      // Outputs and caches change on every run: not a reason to run again.
-      if (!file || /(^|[\\/])(out|\.reel|node_modules|\.git)([\\/]|$)/.test(String(file))) return;
+      // Outputs and caches change on every run: not a reason to run again. Outside the public
+      // folder only source files count (a still written next to the entry is not a change).
+      const name = String(file ?? "");
+      if (!name || /(^|[\\/])(out|\.reel|node_modules|\.git)([\\/]|$)/.test(name)) return;
+      if (!(isPublic || name.startsWith(`public${sep}`)) && !/\.(?:[cm]?[jt]sx?|json)$/.test(name)) return;
       clearTimeout(timer);
       timer = setTimeout(() => {
         running = running.then(step);

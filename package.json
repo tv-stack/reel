@@ -14,7 +14,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "reel": "node packages/reel/bin/reel.js",
-    "bench": "node bench/run.mjs"
+    "bench": "node bench/run.mjs",
+    "size": "node packages/reel/scripts/size.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.19.0",

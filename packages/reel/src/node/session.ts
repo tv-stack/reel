@@ -1,0 +1,161 @@
+// A browser and the compositions open in it. Each composition has its own static server and a
+// pool of pages, each in its own browser context (its own renderer process and GL context), with
+// the composition set up and its images on the GPU. A one-shot command opens one and closes it;
+// the daemon keeps them, so the next still or render starts warm.
+import { createHash } from "node:crypto";
+import { resolve } from "node:path";
+import type { ReelPage, WireChunk } from "../browser/runtime.ts";
+import { bundle } from "./bundle.ts";
+import { findChrome, launchChrome, type CdpBrowser, type CdpPage } from "./cdp.ts";
+import { serve, type Server } from "./server.ts";
+
+export interface Timings {
+  [step: string]: number;
+}
+
+/** A stopwatch whose laps go into `timings`. */
+export function stopwatch(timings: Timings): (name: string) => void {
+  let t = performance.now();
+  return (name) => {
+    const now = performance.now();
+    timings[name] = (timings[name] ?? 0) + Math.round(now - t);
+    t = now;
+  };
+}
+
+/** A page with the composition set up in it. */
+export interface ReelTab {
+  page: CdpPage;
+  config: ReelPage["config"];
+  /** Milliseconds: the page's start (see `ReelPage.timings`) and its whole start, from Node. */
+  timings: ReelPage["timings"] & { page: number };
+  /** Where the page's chunks go now. */
+  sink: ((chunks: WireChunk[]) => Promise<void>) | null;
+}
+
+/** One composition, open in the browser. */
+export interface Project {
+  entry: string;
+  publicDir: string | null;
+  server: Server;
+  /** Rebuilds the bundle if a file changed; the pages reload then. Returns whether it did. */
+  refresh(): Promise<boolean>;
+  /** `n` ready pages (made as needed, in parallel); kept in the pool. */
+  tabs(n: number): Promise<ReelTab[]>;
+  close(): Promise<void>;
+}
+
+export interface Session {
+  open(entry: string, publicDir: string | null): Promise<Project>;
+  close(): Promise<void>;
+}
+
+export interface SessionOptions {
+  cacheDir: string;
+  /** A Chrome or Chromium binary; see `findChrome`. */
+  executablePath?: string;
+}
+
+/** Starts the browser; it comes up while the first composition is bundled. */
+export function launch(o: SessionOptions): Session {
+  const browser = launchChrome(findChrome(o.executablePath));
+  browser.catch(() => {});
+  const projects = new Map<string, Promise<Project>>();
+  return {
+    open(entry, publicDir) {
+      const key = `${resolve(entry)}\u0000${publicDir ?? ""}`;
+      let p = projects.get(key);
+      if (!p) {
+        p = openProject(browser, o.cacheDir, resolve(entry), publicDir);
+        p.catch(() => projects.delete(key));
+        projects.set(key, p);
+      }
+      return p;
+    },
+    async close() {
+      for (const p of projects.values()) await (await p.catch(() => null))?.close();
+      await (await browser.catch(() => null))?.close();
+    },
+  };
+}
+
+async function openProject(
+  browserReady: Promise<CdpBrowser>,
+  cacheDir: string,
+  entry: string,
+  publicDir: string | null,
+): Promise<Project> {
+  const built = await bundle(entry, cacheDir);
+  let hash = createHash("sha1").update(built.code).digest("hex");
+  const server: Server = await serve(built.code, publicDir ? resolve(publicDir) : null);
+  let pool: Promise<ReelTab>[] = [];
+  const pages: CdpPage[] = [];
+
+  async function newTab(): Promise<ReelTab> {
+    const t0 = performance.now();
+    const page = await (await browserReady).newPage();
+    pages.push(page);
+    const tab = { page, sink: null } as ReelTab;
+    await page.bind("__reelEmit", (chunks) => (tab.sink ? tab.sink(chunks as WireChunk[]) : undefined));
+    const errors: string[] = [];
+    page.onLog((type, text) => {
+      if (type === "error") errors.push(text);
+      if (process.env.REEL_DEBUG) console.error(`[page ${type}] ${text}`);
+    });
+    await page.navigate(server.url);
+    // Resolves when the composition is set up (or failed): `boot` sets one or the other.
+    const started = await page.evaluate<{ error?: string; config?: ReelPage["config"]; timings?: ReelPage["timings"] }>(`
+      new Promise((resolve) => {
+        const t0 = performance.now();
+        const check = () => {
+          if (window.__reel) resolve({ config: window.__reel.config, timings: window.__reel.timings });
+          else if (window.__reelError) resolve({ error: window.__reelError });
+          else if (performance.now() - t0 > 60000) resolve({ error: "the composition did not start within 60 s" });
+          else setTimeout(check, 2);
+        };
+        check();
+      })`);
+    if (started.error) {
+      throw new Error(`reel: setup failed in the page:\n${started.error}${errors.length ? "\n" + errors.join("\n") : ""}`);
+    }
+    tab.config = started.config!;
+    tab.timings = { ...started.timings!, page: Math.round(performance.now() - t0) };
+    return tab;
+  }
+
+  async function dropPages(): Promise<void> {
+    const old = pages.splice(0);
+    pool = [];
+    await Promise.all(old.map((p) => p.close().catch(() => {})));
+  }
+
+  return {
+    entry,
+    publicDir,
+    server,
+    async refresh() {
+      const next = await bundle(entry, cacheDir);
+      const h = createHash("sha1").update(next.code).digest("hex");
+      if (h === hash) return false;
+      hash = h;
+      server.setCode(next.code);
+      await dropPages();
+      return true;
+    },
+    async tabs(n) {
+      while (pool.length < n) {
+        const p = newTab();
+        // A page that failed to start leaves the pool, so the next call tries again.
+        p.catch(() => {
+          pool = pool.filter((x) => x !== p);
+        });
+        pool.push(p);
+      }
+      return Promise.all(pool.slice(0, n));
+    },
+    async close() {
+      await dropPages();
+      await server.close();
+    },
+  };
+}

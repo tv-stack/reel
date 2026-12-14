@@ -1,11 +1,38 @@
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
+    "jsx": "preserve",
+    "jsxImportSource": "@js-stack/reel/solid",
     "paths": {
-      "@js-stack/reel": ["./packages/reel/src/index.ts"],
-      "@js-stack/reel/*": ["./packages/reel/src/*.ts"],
-      "@tv-stack/renderer": ["./.stack/packages/renderer/src/index.ts"]
+      "@js-stack/reel": [
+        "./packages/reel/src/index.ts"
+      ],
+      "@js-stack/reel/*": [
+        "./packages/reel/src/*.ts"
+      ],
+      "@tv-stack/renderer": [
+        "./.stack/packages/renderer/src/index.ts"
+      ],
+      "@tv-stack/renderer/solid": [
+        "./.stack/packages/renderer/src/solid.ts"
+      ],
+      "@tv-stack/renderer/solid/jsx-runtime": [
+        "./.stack/packages/renderer/src/solid/jsx-runtime.ts"
+      ],
+      "@tv-stack/focus": [
+        "./.stack/packages/focus/src/index.ts"
+      ],
+      "solid-js": [
+        "./packages/reel/node_modules/solid-js"
+      ],
+      "@solidjs/universal": [
+        "./packages/reel/node_modules/@solidjs/universal"
+      ]
     }
   },
-  "include": ["packages/*/src", "packages/*/test", "bench/reel"]
+  "include": [
+    "packages/*/src",
+    "packages/*/test",
+    "bench/reel"
+  ]
 }

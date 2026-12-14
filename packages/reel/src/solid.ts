@@ -1,0 +1,173 @@
+// @js-stack/reel/solid: write a composition as Solid 2 JSX on the reel stage. Import it from
+// "@js-stack/reel/solid"; the core never imports it. `solid-js`, `@solidjs/universal` and
+// `@solidjs/compiler` are optional peers: install them to use this subpath. The CLI compiles
+// `.tsx`/`.jsx` files with Solid's compiler (universal mode). For TypeScript, set
+// `"jsx": "preserve"` and `"jsxImportSource": "@js-stack/reel/solid"`.
+//
+// Every frame sets one signal, the frame, and flushes: everything that reads `useCurrentFrame()`
+// updates synchronously before the frame is drawn, so a frame still depends on its number only.
+import {
+  createContext,
+  createMemo,
+  createRenderEffect,
+  createSignal,
+  flush,
+  untrack,
+  useContext,
+  type Accessor,
+  type Element,
+} from "solid-js";
+import { createComponent, createElement, insert, renderInto } from "@tv-stack/renderer/solid";
+import type { Node } from "@tv-stack/renderer";
+import type { Composition, CompositionConfig } from "./core/composition.ts";
+import { sequence } from "./core/sequence.ts";
+import type { Stage } from "./draw/stage.ts";
+
+export type { ElementProps } from "@tv-stack/renderer/solid";
+
+interface Timeline {
+  /** The frame on this timeline (0 at the start of the innermost sequence). */
+  frame: Accessor<number>;
+  config: CompositionConfig;
+  stage: Stage;
+}
+
+const TimelineContext = createContext<Timeline>();
+
+/** `<Ctx value={value}>{children}</Ctx>` without JSX (a Solid 2 context is its own provider). */
+function provide<T>(context: unknown, value: T, children: () => Element): Element {
+  const provider = context as Parameters<typeof createComponent>[0];
+  return createComponent(provider, {
+    value,
+    get children() {
+      return children();
+    },
+  }) as Element;
+}
+
+function timeline(): Timeline {
+  const t = useContext(TimelineContext);
+  if (!t) throw new Error("reel/solid: use this inside a composition made with defineSolidComposition");
+  return t;
+}
+
+/**
+ * The current frame as a signal: 0 at the start of the video, or of the `<Sequence>` it is in.
+ * Read it in JSX or in a memo; it changes once per drawn frame.
+ */
+export function useCurrentFrame(): Accessor<number> {
+  return timeline().frame;
+}
+
+/** The composition's size, rate and length. */
+export function useVideoConfig(): CompositionConfig {
+  return timeline().config;
+}
+
+/** The stage the composition draws on (to `measure` text, `blur` an image, register `ready` work). */
+export function useStage(): Stage {
+  return timeline().stage;
+}
+
+export interface SequenceProps {
+  /** First frame, on the parent's timeline. Default 0. */
+  from?: number;
+  /** Length in frames. Default: to the end. */
+  durationInFrames?: number;
+  children?: Element;
+}
+
+/**
+ * Shows its children during frames `from` to `from + durationInFrames - 1`, where
+ * `useCurrentFrame()` counts from 0. The children stay mounted (hidden outside the run), so their
+ * images load before the first frame. `from` and `durationInFrames` are read once.
+ */
+export function Sequence(props: SequenceProps): Element {
+  const parent = timeline();
+  const t = untrack(() => sequence({ from: props.from, durationInFrames: props.durationInFrames }));
+  const local = createMemo(() => t.local(parent.frame()));
+  const group = createElement("view") as Node;
+  group.w = parent.config.width;
+  group.h = parent.config.height;
+  createRenderEffect(
+    () => t.contains(parent.frame()),
+    (on) => {
+      group.hidden = !on;
+    },
+  );
+  insert(
+    group,
+    provide(TimelineContext, { ...parent, frame: local }, () => props.children),
+  );
+  return group as unknown as Element;
+}
+
+interface SeriesState {
+  next(durationInFrames: number, offset: number): number;
+}
+const SeriesContext = createContext<SeriesState | null>(null);
+
+/** Plays its `<Series.Sequence>` children one after the other. */
+export function Series(props: { from?: number; children?: Element }): Element {
+  let at = untrack(() => props.from ?? 0);
+  const state: SeriesState = {
+    next(duration, offset) {
+      const from = at + offset;
+      at = from + duration;
+      return from;
+    },
+  };
+  return provide(SeriesContext, state, () => props.children);
+}
+
+export interface SeriesSequenceProps {
+  durationInFrames: number;
+  /** Frames from the end of the previous part: negative overlaps (a cross-fade). Default 0. */
+  offset?: number;
+  children?: Element;
+}
+
+/** One part of a `<Series>`: starts where the previous part ends (plus `offset`). */
+Series.Sequence = function SeriesSequence(props: SeriesSequenceProps): Element {
+  const series = useContext(SeriesContext);
+  if (!series) throw new Error("reel/solid: <Series.Sequence> must be inside <Series>");
+  const from = untrack(() => series.next(props.durationInFrames, props.offset ?? 0));
+  return Sequence({
+    from,
+    get durationInFrames() {
+      return props.durationInFrames;
+    },
+    get children() {
+      return props.children;
+    },
+  });
+};
+
+/** A composition whose scene is a Solid component. */
+export interface SolidComposition extends CompositionConfig {
+  /** The scene: JSX of `<view>` and `<text>` (the renderer's node props). */
+  component: () => Element;
+  /** Runs before the component (load fonts, blur images: `await stage.blur(...)`), and its result is passed to it. */
+  setup?: (stage: Stage) => unknown;
+}
+
+/** Makes a composition drawn by a Solid component. */
+export function defineSolidComposition(c: SolidComposition): Composition<Stage> {
+  const { component, setup, ...config } = c;
+  return {
+    ...config,
+    async setup(stage) {
+      await setup?.(stage);
+      const [frame, setFrame] = createSignal(0);
+      renderInto(
+        () => provide(TimelineContext, { frame, config, stage }, component),
+        stage.root,
+      );
+      flush();
+      return (f: number) => {
+        setFrame(f);
+        flush();
+      };
+    },
+  };
+}

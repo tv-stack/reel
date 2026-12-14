@@ -6,7 +6,8 @@ Mỗi khung hình là một hàm thuần của `frame`, vẽ trên GPU bằng `@
 Chromium headless, mã hoá H.264 (và AAC cho âm thanh) ngay trong trang bằng WebCodecs, rồi ghép
 thành MP4. Không chụp màn hình từng khung.
 
-Giai đoạn 1 (MVP). Tài liệu API đầy đủ: [packages/reel/README.md](packages/reel/README.md). Cấu
+Giai đoạn 2: dành cho agent (`reel sheet`, `reel check`, lỗi JSON có mã ổn định, skill, template).
+Tài liệu API đầy đủ: [packages/reel/README.md](packages/reel/README.md). Cấu
 trúc repo và quy tắc cho agent: [AGENTS.md](AGENTS.md). Kết quả đo: [bench/RESULTS.md](bench/RESULTS.md).
 
 ## Bắt đầu nhanh
@@ -41,6 +42,24 @@ pnpm reel still intro.ts --frame 30 -o frame.png   # một khung: ~0,5 s lần �
 pnpm reel render intro.ts -o intro.mp4             # cả video
 ```
 
+## Vòng lặp cho agent
+
+```sh
+pnpm reel init intro --template title     # bắt đầu từ template: title, showcase, trailer
+pnpm reel sheet intro/scene.ts            # 12 khung của cả video trong một ảnh, có số khung (~0,09 s khi daemon ấm)
+pnpm reel check intro/scene.ts            # lỗi và cảnh báo: mã, khung, phần tử, file:dòng, cách sửa
+pnpm reel render intro/scene.ts           # MP4
+pnpm reel add-skills                      # cài skill cho agent vào .claude/skills và .agents/skills
+```
+
+Mọi lệnh có `--json`: kết quả, hoặc `{ "ok": false, "error": { "code", "message", "hint", "file",
+"line" } }`. `--watch` vẽ lại `still`/`sheet`/`check` mỗi khi lưu file.
+
+| `title` | `showcase` | `trailer` |
+| --- | --- | --- |
+| ![title](packages/reel/templates/title/still.jpg) | ![showcase](packages/reel/templates/showcase/still.jpg) | ![trailer](packages/reel/templates/trailer/still.jpg) |
+
 Có thêm: `Sequence`/`Series`, âm thanh (offset, cắt, âm lượng, fade), kiểm tra chữ tràn,
-viết cảnh bằng Solid (`@js-stack/reel/solid`) và render ngay trong trình duyệt
+blur có bán kính đổi theo khung (`stage.variableBlur`), viết cảnh bằng Solid
+(`@js-stack/reel/solid`, có `Loop`, `Freeze`, `useProgress`, `useFade`) và render ngay trong trình duyệt
 (`@js-stack/reel/browser`). Xem [packages/reel/README.md](packages/reel/README.md).

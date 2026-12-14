@@ -1,10 +1,11 @@
 // The daemon client, in plain JavaScript on purpose: `bin/reel.js` loads it before anything
-// else, so a still that a running daemon serves costs Node's start and one round trip, with no
-// TypeScript to strip and no browser driver to load. Types: client.d.ts.
+// else, so a still, sheet or check that a running daemon serves costs Node's start and one round
+// trip, with no TypeScript to strip and no browser driver to load. Types: client.d.ts.
 import { existsSync, mkdirSync, openSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { ReelError, rel } from "./errors.js";
 
 /** Two 32-bit FNV-1a hashes of a string, as 16 hex digits (`node:crypto` costs a still 6 ms to load). */
 function hash(text) {
@@ -49,9 +50,16 @@ export function request(socket, message) {
     });
     c.on("error", (e) => (connected ? reject(e) : resolvePromise(null)));
     c.on("close", () => {
-      if (connected && !data.includes("\n")) reject(new Error("reel: the daemon closed the connection"));
+      if (connected && !data.includes("\n")) reject(new ReelError("daemon-failed", "the daemon closed the connection"));
     });
   });
+}
+
+/** The error a daemon's reply carries, as a ReelError with its code, place and hint. */
+export function replyError(reply) {
+  const e = reply.error ?? {};
+  if (typeof e === "string") return new ReelError("internal", e);
+  return new ReelError(e.code ?? "internal", e.message ?? "unknown error", e);
 }
 
 /** Starts a daemon in the background for this folder and waits until it answers. */
@@ -75,18 +83,41 @@ export async function startDaemon(socket, cwd, args, logFile) {
     if (child.exitCode !== null) break;
     await new Promise((wake) => setTimeout(wake, 20));
   }
-  throw new Error(`reel: the daemon did not start; see ${logFile}`);
+  throw new ReelError("daemon-failed", `the daemon did not start; see ${rel(logFile)}`);
 }
 
-/** The options of `reel still`, for `parseArgs`. */
-export const stillOptions = {
-  output: { type: "string", short: "o" },
-  frame: { type: "string", default: "0" },
+/** Options every command that renders takes. */
+const common = {
   public: { type: "string" },
   chrome: { type: "string" },
   "no-daemon": { type: "boolean" },
   idle: { type: "string", default: "600" },
   json: { type: "boolean" },
+  watch: { type: "boolean" },
+};
+
+/** The options of `reel still`, `reel sheet` and `reel check`, for `parseArgs`. */
+export const fastOptions = {
+  still: { ...common, output: { type: "string", short: "o" }, frame: { type: "string", default: "0" } },
+  sheet: {
+    ...common,
+    output: { type: "string", short: "o" },
+    frames: { type: "string" },
+    count: { type: "string" },
+    every: { type: "string" },
+    columns: { type: "string" },
+    "tile-width": { type: "string" },
+    guides: { type: "boolean" },
+  },
+  check: {
+    ...common,
+    frames: { type: "string" },
+    step: { type: "string" },
+    "title-safe": { type: "string" },
+    "min-font-size": { type: "string" },
+    "min-contrast": { type: "string" },
+    strict: { type: "boolean" },
+  },
 };
 
 /** The composition's public folder: `--public`, else `<entry dir>/public`, else `./public`. */
@@ -95,28 +126,98 @@ export function publicDirOf(entryAbs, flag) {
   return [join(dirname(entryAbs), "public"), resolve("public")].find((d) => existsSync(d)) ?? null;
 }
 
-/** The daemon request of `reel still <entry>` with these parsed options. */
-export function stillRequest(entry, values) {
+function entryOf(entry) {
+  if (!entry) throw new ReelError("usage", "which composition? Pass its file, e.g. `reel still scene.ts`");
   const entryAbs = resolve(entry);
-  if (!existsSync(entryAbs)) throw new Error(`reel: ${entry} not found`);
-  const frame = Number(values.frame);
-  if (!Number.isInteger(frame) || frame < 0) throw new Error(`reel: --frame must be a frame number (got ${values.frame})`);
+  if (!existsSync(entryAbs)) throw new ReelError("entry-not-found", `${entry} not found`, { file: entryAbs });
   const name = entryAbs.replace(/^.*[\\/]/, "").replace(/\.[^.]+$/, "");
-  return {
-    cmd: "still",
-    entry: entryAbs,
-    publicDir: publicDirOf(entryAbs, values.public),
-    still: { frame, output: resolve(values.output ?? `out/${name}-${frame}.png`) },
-  };
+  return { entryAbs, name };
 }
 
-/** Prints a still's result as `reel still` does. */
-export function printStill(result, json, cwd) {
+function int(value, flag, min = 0) {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < min) throw new ReelError("usage", `--${flag} must be a whole number >= ${min} (got ${value})`);
+  return n;
+}
+
+function num(value, flag, min, max) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < min || n > max) throw new ReelError("usage", `--${flag} must be a number from ${min} to ${max} (got ${value})`);
+  return n;
+}
+
+/** `a:b` (frames a to b - 1), or undefined. */
+export function frameRange(value) {
+  if (!value) return {};
+  const m = /^(\d+):(\d+)$/.exec(value);
+  if (!m) throw new ReelError("usage", `--frames is a:b, frames a to b - 1 (got ${value})`);
+  return { from: Number(m[1]), to: Number(m[2]) };
+}
+
+/** The daemon request of `reel still|sheet|check <entry>` with these parsed options. */
+export function fastRequest(command, entry, values) {
+  const { entryAbs, name } = entryOf(entry);
+  const base = { entry: entryAbs, publicDir: publicDirOf(entryAbs, values.public) };
+  if (command === "still") {
+    const frame = int(values.frame ?? "0", "frame");
+    return { cmd: "still", ...base, still: { frame, output: resolve(values.output ?? `out/${name}-${frame}.png`) } };
+  }
+  if (command === "sheet") {
+    const sheet = { output: resolve(values.output ?? `out/${name}-sheet.jpg`) };
+    if (values.frames && !values.frames.includes(":")) sheet.frames = values.frames.split(",").map((f) => int(f.trim(), "frames"));
+    else Object.assign(sheet, frameRange(values.frames));
+    if (values.count) sheet.count = int(values.count, "count", 1);
+    if (values.every) sheet.every = int(values.every, "every", 1);
+    if (values.columns) sheet.columns = int(values.columns, "columns", 1);
+    if (values["tile-width"]) sheet.tileWidth = int(values["tile-width"], "tile-width", 32);
+    if (values.guides) sheet.guides = 0.9;
+    return { cmd: "sheet", ...base, sheet };
+  }
+  const check = { ...frameRange(values.frames) };
+  if (values.step) check.step = int(values.step, "step", 1);
+  if (values["title-safe"]) {
+    const v = num(values["title-safe"], "title-safe", 0.5, 100);
+    check.titleSafe = v > 1 ? v / 100 : v;
+  }
+  if (values["min-font-size"]) check.minFontSize = num(values["min-font-size"], "min-font-size", 0, 1000);
+  if (values["min-contrast"]) check.minContrast = num(values["min-contrast"], "min-contrast", 1, 21);
+  return { cmd: "check", ...base, check };
+}
+
+/** Prints the result of a still, sheet or check as the CLI does; returns the exit code. */
+export function printResult(command, result, values, cwd) {
   for (const w of result.warnings ?? []) process.stderr.write(`reel: warning: ${w}\n`);
-  const rel = result.output.startsWith(cwd + "/") ? result.output.slice(cwd.length + 1) : result.output;
+  if (command === "check") return printCheck(result, values, cwd);
+  if (values.json) {
+    process.stdout.write(JSON.stringify({ ok: true, ...result, output: rel(result.output, cwd) }) + "\n");
+    return 0;
+  }
+  const what =
+    command === "sheet"
+      ? `${result.frames.length} frames (${result.frames.join(", ")})`
+      : `frame ${result.frame}`;
   process.stdout.write(
-    json
-      ? JSON.stringify(result) + "\n"
-      : `${rel}: frame ${result.frame} in ${result.timings.total} ms${result.daemon ? " (daemon)" : ""} ${JSON.stringify(result.timings)}\n`,
+    `${rel(result.output, cwd)}: ${what} in ${result.timings.total} ms${result.daemon ? " (daemon)" : ""} ${JSON.stringify(result.timings)}\n`,
   );
+  return 0;
+}
+
+function printCheck(report, values, cwd) {
+  const failed = report.summary.errors > 0 || (values.strict && report.summary.warnings > 0);
+  if (values.json) {
+    process.stdout.write(JSON.stringify({ ...report, ok: !failed, entry: rel(report.entry, cwd) }) + "\n");
+    return failed ? 1 : 0;
+  }
+  const { errors, warnings, info } = report.summary;
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  let out = `${rel(report.entry, cwd)}: ${plural(errors, "error")}, ${plural(warnings, "warning")}, ${info} info ` +
+    `(${report.frames.checked} frames checked, every ${report.frames.step}; ${report.timings.total} ms${report.daemon ? ", daemon" : ""})\n`;
+  for (const p of report.problems) {
+    const frames = p.frames ? (p.frames[0] === p.frames[1] ? `frame ${p.frames[0]}` : `frames ${p.ranges.map((r) => (r[0] === r[1] ? r[0] : `${r[0]}-${r[1]}`)).join(", ")}`) : "";
+    const where = p.file ? `${p.file}${p.line ? `:${p.line}` : ""}${p.calledFrom ? ` (called from ${p.calledFrom.join(", ")})` : ""}` : "";
+    const head = [p.severity.padEnd(7), p.code, frames, p.element ? `[${p.element.path}]` : "", where].filter(Boolean).join("  ");
+    out += `\n${head}\n  ${p.message}\n  fix: ${p.suggestion}\n`;
+  }
+  process.stdout.write(out);
+  return failed ? 1 : 0;
 }

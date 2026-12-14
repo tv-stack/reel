@@ -5,11 +5,15 @@ drawn on the GPU (WebGL, through `@tv-stack/renderer`) in headless Chromium, enc
 with WebCodecs (H.264, and AAC or Opus for audio) and muxed to MP4. No frame is screenshotted.
 
 - [Quick start](#quick-start)
+- [The agent loop](#the-agent-loop): `sheet`, `still`, `check`, JSON errors, skills
+- [Templates](#templates)
 - [The CLI](#the-cli)
 - [Core API](#core-api-js-stackreel) (`@js-stack/reel`)
 - [The stage](#the-stage) (what `setup` gets)
 - [Solid](#solid-js-stackreelsolid) (`@js-stack/reel/solid`)
 - [In a web page](#in-a-web-page-js-stackreelbrowser) (`@js-stack/reel/browser`)
+- [Error codes](#error-codes)
+- [Check codes](#check-codes)
 - [Rules](#rules)
 
 ## Quick start
@@ -41,40 +45,105 @@ reel still intro.ts --frame 30 -o frame.png     # one frame (about 0.5 s cold, u
 reel render intro.ts -o intro.mp4               # the video
 ```
 
+## The agent loop
+
+reel is made to be driven by an agent (or a person) in a tight loop: write, look, check, render.
+
+```sh
+reel init intro --template title         # a starting point (see Templates)
+reel sheet intro/scene.ts                # 12 frames of the whole video in one labelled image
+reel still intro/scene.ts --frame 75     # one frame at full size
+reel check intro/scene.ts                # problems: code, frames, element, file:line, fix
+reel render intro/scene.ts               # the MP4
+```
+
+- **`reel sheet`** draws a grid of frames (12 spread evenly by default, first and last in), each
+  labelled with its frame number and time, as one image: the whole timeline in one look. It goes
+  to the daemon like a still: a sheet of 12 frames of a 10 s, 30 fps, 1080p composition takes
+  80 to 90 ms warm (about 0.5 s cold), and a check of 61 frames 0.25 to 0.4 s (numbers:
+  `bench/RESULTS.md`).
+- **`reel check`** renders sampled frames and reads the source, and lists each problem with a
+  stable `code`, a `severity`, the frames, the element (its `path` of names, and the `file:line`
+  that made it) and a `suggestion`. It exits with 1 when there is an error. See
+  [Check codes](#check-codes).
+- **`--json`** on every command prints the result, or `{ "ok": false, "error": { "code",
+  "message", "hint", "file", "line", "column" } }`. See [Error codes](#error-codes).
+- **`--watch`** (still, sheet, check) runs again whenever a file under the entry's folder or its
+  public folder changes.
+- **Skills.** `reel add-skills [dir]` copies the agent skill (`skills/reel/SKILL.md` and its
+  references: the loop, text, timing, audio, check codes, common mistakes) into
+  `.claude/skills/reel` and `.agents/skills/reel` (`--to` for other folders).
+
+## Templates
+
+`reel init [dir] --template <name>` writes a ready composition (`scene.ts`, its `README.md` and
+anything it needs; a `package.json` and `tsconfig.json` when the folder has none). `reel init
+--list` lists them. Each checks clean with `reel check`.
+
+| Template | What | |
+| --- | --- | --- |
+| [`title`](templates/title/README.md) | A title card: kicker, a title shrunk to fit one line, a line, a subtitle, a fade to black (5 s) | ![title](templates/title/still.jpg) |
+| [`showcase`](templates/showcase/README.md) | Cards from `data.json` (poster or gradient, title, meta, rating) sliding in and lit in turn; the length follows the data | ![showcase](templates/showcase/still.jpg) |
+| [`trailer`](templates/trailer/README.md) | A product trailer cut on the beat of a music track it writes (`public/music.wav`): name, features, a number, a call to action (12 s) | ![trailer](templates/trailer/still.jpg) |
+
 ## The CLI
 
 ```
 reel render <entry> [-o out.mp4] [--hw | --sw] [--bitrate 8M] [--audio-bitrate 192k]
                     [--segments 3] [--pages 1] [--frames a:b] [--json]
-reel still  <entry> [--frame N] [-o out.png|.jpg|.webp] [--no-daemon] [--json]
+reel still  <entry> [--frame N] [-o out.png|.jpg|.webp] [--watch] [--no-daemon] [--json]
+reel sheet  <entry> [--count 12 | --every N | --frames 0,30,90 | --frames a:b] [--columns 4]
+                    [--tile-width 480] [--guides] [-o sheet.jpg|.png|.webp] [--watch] [--json]
+reel check  <entry> [--step N] [--frames a:b] [--title-safe 90] [--min-font-size 24]
+                    [--min-contrast 4.5] [--strict] [--watch] [--json]
+reel init   [dir] [--template title|showcase|trailer] [--list] [--force] [--json]
+reel add-skills [dir] [--to .claude/skills,.agents/skills] [--json]
 reel daemon         # the daemon in the foreground
 reel stop           # stops this folder's daemon
 ```
 
 | Option | What | Default |
 | --- | --- | --- |
-| `-o, --output` | Output file | `out/<entry>.mp4`, `out/<entry>-<N>.png` |
+| `-o, --output` | Output file | `out/<entry>.mp4`, `out/<entry>-<N>.png`, `out/<entry>-sheet.jpg` |
 | `--sw` / `--hw` | Software H.264 (OpenH264) or hardware (VideoToolbox on macOS) | `--sw` (the faster) |
 | `--bitrate` | Video bits per second (`k`, `M`) | `8M` |
 | `--audio-bitrate` | Audio bits per second | `192k` |
 | `--segments` | Encoders at once, each on its own run of frames starting on a key frame | `3` |
 | `--pages` | Browser pages (renderer processes) sharing the runs | `1` |
-| `--frames a:b` | Render frames `a` to `b - 1` | all |
+| `--frames` | render, check: `a:b` renders frames `a` to `b - 1`; sheet: also a list, `0,30,90` | all |
 | `--frame` | The frame of a still | `0` |
+| `--count` | sheet: frames spread evenly, first and last in | `12` |
+| `--every` | sheet: one frame every N | |
+| `--columns` | sheet: tiles per row | 4 (3 for up to 9 tiles) |
+| `--tile-width` | sheet: tile width in pixels | `480` |
+| `--guides` | sheet: draws the 90% title-safe box on each tile | off |
+| `--step` | check: checks every Nth frame (and the last) | `fps / 6` (5 at 30 fps) |
+| `--title-safe` | check: title-safe area, % of width and height | `90` |
+| `--min-font-size` | check: smallest text, in px of a 1080-line picture | `24` |
+| `--min-contrast` | check: lowest text contrast ratio (3 for text of 40 px and up) | `4.5` |
+| `--strict` | check: warnings fail too | off |
+| `--watch` | still, sheet, check: runs again on every change | off |
+| `--template`, `--list`, `--force` | init: the template; list them; write into a folder with files | `title` |
+| `--to` | add-skills: comma-separated skill folders | `.claude/skills,.agents/skills` |
 | `--public` | Folder served at `/` (images, fonts, audio) | `<entry dir>/public`, else `./public` |
 | `--chrome` | Chrome or Chromium binary | `REEL_CHROME`, else Playwright's |
-| `--no-daemon` | A still renders in this process | off |
+| `--no-daemon` | still, sheet, check: render in this process | off |
 | `--idle` | Seconds an idle daemon waits before it exits | `600` |
-| `--json` | Print the result (and the time of each step) as JSON | off |
+| `--json` | Print the result (and the time of each step), or the error, as JSON | off |
 
-**The daemon.** `reel still` sends the frame to a daemon for the current folder (a Unix socket),
-and starts one in the background the first time. The daemon keeps the browser, the page, the GL
-context, the decoded images and the bundle, so a warm still only poses, draws and encodes one
-frame. It rebuilds the bundle when a file of the composition changes. `reel render` uses a
-running daemon too, but never starts one. Its log is `.reel/daemon.log`.
+Exit codes: `0` done; `1` failed, or `reel check` found an error (`--strict`: or a warning); `2`
+bad usage.
 
-**Bundles.** The entry is bundled with rolldown into `.reel/cache/` (kept until a file changes).
-`.tsx`/`.jsx` entries are compiled with Solid's compiler (see [Solid](#solid-js-stackreelsolid)).
+**The daemon.** `reel still`, `reel sheet` and `reel check` go to a daemon for the current
+folder (a Unix socket), and start one in the background the first time. The daemon keeps the
+browser, the page, the GL context, the decoded images and the bundle, so a warm still only
+poses, draws and encodes one frame. It rebuilds the bundle when a file of the composition
+changes. `reel render` uses a running daemon too, but never starts one. Its log is
+`.reel/daemon.log`.
+
+**Bundles.** The entry is bundled with rolldown into `.reel/cache/` (kept until a file changes),
+with a source map: errors and check problems name the source `file:line`. `.tsx`/`.jsx` entries
+are compiled with Solid's compiler (see [Solid](#solid-js-stackreelsolid)).
 
 **Environment.** `REEL_CHROME` (browser binary), `REEL_DEBUG=1` (print the page's console).
 
@@ -182,9 +251,11 @@ at `t` seconds into it (the mix uses the same ramps).
 | `font(family, src, descriptors?)` | Loads a font face before the first frame |
 | `image(src)` | Loads and decodes an image before the first frame; resolves `{ width, height }` |
 | `blur(src, radius)` | A blurred copy of an image (made once), as a URL for `src` |
+| `variableBlur(src, maxRadius, props?, parent?)` | An image whose blur radius can change per frame (below): resolves a `VariableBlur`, `{ node, radius, maxRadius, levels }` |
 | `config`, `renderer`, `root` | The composition's config, the renderer, and the node new nodes go under |
 
-**Node props** (`StageNodeProps`, the renderer's `NodeProps` plus `wrap`): `x y w h scale alpha
+**Node props** (`StageNodeProps`, the renderer's `NodeProps` plus `wrap` and `name`; `name`
+labels the node in `reel check`'s problems): `x y w h scale alpha
 hidden`; `color colorEnd gradient` (`"vertical"` or `"horizontal"`); `radius border shadow`;
 `src fit` (images); `text fontSize fontFamily fontWeight lineHeight maxLines textAlign wrap`
 (text); `layout gap padding justify align` (rows and columns); `clip`. Set any of them on the
@@ -229,6 +300,15 @@ async setup(stage) {
 }
 ```
 
+**Variable blur.** `stage.blur` blurs once at setup, so its radius is fixed. `variableBlur` makes
+blurred copies at setup, at 0 and at radii that double up to `maxRadius` (32 gives 0, 2, 4, 8,
+16, 32), and cross-fades the two around the radius you set: any radius costs two image draws.
+
+```ts
+const bg = await stage.variableBlur("/photo.jpg", 32, { w: 1920, h: 1080, fit: "cover" });
+return (frame) => { bg.radius = interpolate(frame, [0, 60], [32, 0]); };   // comes into focus
+```
+
 ## Solid (`@js-stack/reel/solid`)
 
 Write the scene as Solid 2 JSX of the renderer's `<view>` and `<text>` elements. Install the
@@ -271,6 +351,10 @@ export default defineSolidComposition({
 | `useStage()` | The `Stage` (to `measure`, `blur`, `ready`) |
 | `<Sequence from? durationInFrames?>` | Shows its children during its run; inside it, the frame counts from 0. Children stay mounted (hidden outside the run), so their images load before the first frame. `from` and `durationInFrames` are read once |
 | `<Series>`, `<Series.Sequence durationInFrames offset?>` | Parts one after the other; a negative `offset` overlaps the previous part |
+| `<Loop durationInFrames>` | Plays its children's first `durationInFrames` frames over and over |
+| `<Freeze frame>` | Holds its children on one frame |
+| `useProgress()` | 0 at the first frame of the current sequence (or the video), 1 at its last, as a signal |
+| `useFade({ fadeIn?, fadeOut? })` | An alpha that fades in over the first `fadeIn` frames of the current sequence and out over its last `fadeOut`, as a signal |
 | `ElementProps` | The props of `<view>` and `<text>` |
 
 Each frame sets the frame signal and flushes, so everything updates synchronously before the
@@ -300,10 +384,78 @@ await preview.draw(42);                                                        /
 It needs WebGL and WebCodecs with an H.264 encoder (current Chrome and Edge). The page's
 bundler must resolve `@tv-stack/renderer` (not on npm yet: see the repository's AGENTS.md).
 
+## Error codes
+
+A failed command prints `reel: error [code] (file:line): message` and a hint on stderr, or with
+`--json` one object on stdout: `{ "ok": false, "error": { "code", "message", "hint", "file"?,
+"line"?, "column"?, "details"? } }`. `file` and `line` point at the composition's source (through
+the bundle's source map) when the error comes from it. A code never changes meaning.
+
+| Code | When | Hint |
+| --- | --- | --- |
+| `usage` | Unknown command or option, a bad value (exit code 2) | `reel help` |
+| `entry-not-found` | The composition file does not exist | Check the path |
+| `bundle-failed` | A syntax error or an import that does not resolve (`file:line` of it) | Fix the file |
+| `composition-invalid` | `defineComposition` refused the config (odd size, fps, length, no setup) | Fix the config |
+| `setup-failed` | `setup` threw (`file:line` of the throw; `details.stack`) | Fix setup |
+| `pose-failed` | The function setup returned threw for a frame (the message says which) | Fix the pose |
+| `asset-failed` | An image, font or audio file did not load | Put it in `public/`, use `"/name"` |
+| `text-overflow` | A text did not fit, with `textOverflow: "error"` | Wrap, widen or shrink it |
+| `chrome-not-found` | No browser: `REEL_CHROME`, `--chrome` or Playwright's cache | Install or point to one |
+| `browser-failed` | The browser exited or lost its GL context | Run again; `reel stop` |
+| `encoder-unsupported` | No H.264 encoder for this setup | `--sw`, a smaller size |
+| `daemon-failed` | The daemon did not start or answer | `reel stop`, `--no-daemon`, `.reel/daemon.log` |
+| `output-invalid` | An output with the wrong extension | `.mp4`; `.png`, `.jpg`, `.webp` |
+| `template-not-found` | `reel init --template` with an unknown name | `reel init --list` |
+| `target-not-empty` | `reel init` into a folder with files of the same names | Another folder, or `--force` |
+| `render-failed` | Rendering failed in the page for another reason | `REEL_DEBUG=1` |
+| `internal` | A bug in reel | Report it |
+
+## Check codes
+
+`reel check` prints problems in this shape (`--json`: the whole report, `{ ok, entry, frames:
+{ from, to, step, checked }, summary: { errors, warnings, info }, problems, timings }`):
+
+```json
+{
+  "code": "text-overflow", "severity": "error",
+  "message": "text \"THE SALT ORCHARD\" is 1210 px wide on one line, its box 1000 px: it is cut with an ellipsis",
+  "suggestion": "Set wrap: true (with room below for the lines), a w of at least 1210, or a smaller fontSize.",
+  "frames": [0, 299], "ranges": [[0, 299]],
+  "element": { "id": 7, "path": "intro > title", "name": "title", "text": "THE SALT ORCHARD" },
+  "file": "scene.ts", "line": 14, "column": 19
+}
+```
+
+`frames` are the first and last frame it was seen at, `ranges` the runs of checked frames, and
+`file:line` the line that made the element (`calledFrom` lists the callers when it was made in a
+helper function). A text that moves or fades is judged on safe area, contrast and overlap only
+where it rests.
+
+| Code | Severity | What |
+| --- | --- | --- |
+| `text-overflow` | error | A text is cut with an ellipsis (too wide for one line, a word wider than its box, or more lines than `maxLines`) |
+| `text-too-tall` | error | A wrapped text is taller than its `h` |
+| `text-wrapped` | warning | A stage text wraps though `wrap` is not set (it has a `maxLines` above 1) |
+| `text-orphan` | info | A wrapped text leaves one word alone on its last line |
+| `text-overlap` | warning | Two texts at rest overlap by more than a quarter of a line |
+| `text-unsafe` | warning | A text at rest reaches outside the title-safe area (`--title-safe`, 90%) |
+| `text-too-small` | warning | A text is smaller than `--min-font-size` (24 px at 1080p) |
+| `low-contrast` | warning | A text at rest has less contrast than `--min-contrast` (4.5:1; 3:1 at 40 px and up) against the pixels behind it (its tenth worst) |
+| `font-missing` | warning | A font family that is not loaded: its texts use a fallback |
+| `offscreen` | warning | An element is shown but outside the picture in every checked frame |
+| `empty-frame` | warning | A run of frames shows one flat color (a run under half a second at the start or end is a fade, not reported) |
+| `asset-failed` | error | An image, font or audio file did not load in the page |
+| `asset-missing` | error | A path like `"/name.jpg"` in the source (or a JSON file it imports) has no file in the public folder |
+| `nondeterministic` | error | `Math.random()`, `Date.now()`, `new Date()` or `performance.now()` in the source |
+| `audio-out-of-range` | warning | An audio track starts after the last frame |
+| `bundle-failed`, `composition-invalid`, `setup-failed`, `pose-failed` | error | The composition did not build or start: one problem with its `file:line` |
+
 ## Rules
 
 - Every frame depends on `frame` only: no clocks, no `Math.random()`, no state carried between
   frames. That is what makes stills, ranges and parallel encoders exact (a test checks that a
   frame renders the same pixels however it is reached).
 - Load everything in `setup` (or through `stage.ready`); a `Draw` function only sets props.
-- Check text with a still: a text that does not fit warns (or fails with `textOverflow: "error"`).
+- Check with `reel sheet` and `reel check` before rendering: a text that does not fit warns (or
+  fails with `textOverflow: "error"`), and the check lists every problem it sees.

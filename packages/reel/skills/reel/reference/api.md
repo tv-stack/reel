@@ -1,0 +1,51 @@
+# reel API in brief
+
+The full reference is the package README (`@js-stack/reel`). This is what a composition uses.
+
+## `@js-stack/reel`
+
+- `defineComposition({ width, height, fps, durationInFrames, background?, audio?, textOverflow?, setup })`
+  - `width`/`height` even; `background` `"#rrggbb"`; `textOverflow: "error"` fails renders on cut text.
+- `interpolate`, `Easing`, `spring`, `random(seed)`, `createRandom(seed)`, `seconds(s, fps)`,
+  `sequence({ from, durationInFrames })`, `series(items, start?)`.
+
+## The stage (`setup(stage)`)
+
+| Member | What |
+| --- | --- |
+| `node(props, parent?)` | A node; props below. `name` labels it for `reel check` |
+| `sequence({ from, durationInFrames }, build)` | A scene shown in its run; `build(s)` returns `(local) => {}` |
+| `cover(color)` | A full-size node above everything, alpha 0: fade it in to fade to `color` |
+| `fit(node)` | `{ lines, width, height, naturalWidth, truncated, overflowsHeight, fits }` |
+| `measure(text, style)` | Lays out a string: `{ lines, width, height }` |
+| `font(family, src, descriptors?)` | Loads a font before the first frame |
+| `image(src)` | Loads an image; resolves `{ width, height }` |
+| `blur(src, radius)` | A blurred copy (fixed radius) as a URL for `src` |
+| `variableBlur(src, maxRadius, props?, parent?)` | `{ node, radius }`: set `radius` (0..max) per frame |
+| `ready(promise)` | Work the first frame waits for |
+| `config`, `root`, `renderer` | The composition, the root node, the renderer |
+
+Node props: `x y w h scale pivotX pivotY alpha hidden clip`, `color colorEnd gradient`
+(`"vertical"`/`"horizontal"`), `radius border` (`{ width, color }`) `shadow` (`{ color, blur,
+spread, x, y }`), `src fit` (`"fill"`/`"contain"`/`"cover"`), `text fontSize fontFamily
+fontWeight lineHeight maxLines textAlign wrap`, `layout` (`"row"`/`"column"`) `gap padding
+justify align grow`, `name`. Colors: `"#rrggbb"`, `"#rrggbbaa"`.
+
+## `@js-stack/reel/solid` (`.tsx` entries)
+
+`defineSolidComposition({ ...config, component, setup? })`; `<view>` and `<text>` with the same
+props; `useCurrentFrame()` (a signal: call it), `useVideoConfig()`, `useStage()`,
+`<Sequence from durationInFrames>`, `<Series>` + `<Series.Sequence durationInFrames offset>`,
+`<Loop durationInFrames>`, `<Freeze frame>`, `useProgress()`, `useFade({ fadeIn, fadeOut })`.
+
+## CLI
+
+```
+reel init [dir] --template title|showcase|trailer
+reel sheet scene.ts [--count 12 | --every N | --frames 0,30,90] [--guides] [-o sheet.jpg] [--watch]
+reel still scene.ts --frame N [-o frame.png] [--watch]
+reel check scene.ts [--json] [--strict] [--watch]
+reel render scene.ts [-o video.mp4] [--frames a:b]
+reel add-skills [dir]          # installs this skill in .claude/skills and .agents/skills
+reel stop                      # stops this folder's daemon
+```

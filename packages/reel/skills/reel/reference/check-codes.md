@@ -1,0 +1,42 @@
+# `reel check` codes
+
+`reel check scene.ts [--json] [--step N] [--frames a:b] [--title-safe 90] [--min-font-size 24]
+[--min-contrast 4.5] [--strict]` renders every Nth frame (default 6 per second, and the last
+frame) and runs static checks on the source. Each problem:
+
+```json
+{
+  "code": "text-overflow", "severity": "error",
+  "message": "text \"THE SALT ORCHARD\" is 1210 px wide on one line, its box 1000 px: it is cut with an ellipsis",
+  "suggestion": "Set wrap: true (with room below for the lines), a w of at least 1210, or a smaller fontSize.",
+  "frames": [0, 299], "ranges": [[0, 299]],
+  "element": { "id": 7, "path": "intro > title", "name": "title", "text": "THE SALT ORCHARD" },
+  "file": "scene.ts", "line": 14, "column": 19, "calledFrom": ["scene.ts:40"]
+}
+```
+
+`frames` is the first and last frame seen, `ranges` the runs of checked frames; `file:line` is
+where the element was made (`calledFrom`: the callers, when it was made in a helper). Exit code 1
+when there is an error (`--strict`: or a warning).
+
+| Code | Severity | What | Fix |
+| --- | --- | --- | --- |
+| `text-overflow` | error | A text is cut with "…": too wide for one line, or a word wider than its box, or more lines than `maxLines` | `wrap: true` with room below, a wider `w`, a smaller `fontSize`, a higher `maxLines` |
+| `text-too-tall` | error | A wrapped text's lines are taller than its `h` | Raise `h`, lower `fontSize` or `lineHeight` |
+| `text-wrapped` | warning | A stage text wraps though `wrap` is not set (it has a `maxLines` above 1) | `wrap: true` if wanted, else `maxLines: 1` or a wider `w` |
+| `text-orphan` | info | A wrapped text leaves one word alone on its last line | Change `w` a little |
+| `text-overlap` | warning | Two texts at rest overlap (often a title that wrapped onto the line below) | Move one, or keep the title on one line |
+| `text-unsafe` | warning | A text at rest reaches outside the title-safe area (90% by default) | Move it in (x ≥ 96, y ≥ 54 at 1920x1080) |
+| `text-too-small` | warning | A text is under 24 px at 1080p (scale counted) | A larger `fontSize` |
+| `low-contrast` | warning | A text at rest has under 4.5:1 contrast (3:1 at 40 px and up) against the pixels behind it | Lighter/darker text, a shade or box behind it, a `shadow` |
+| `font-missing` | warning | A `fontFamily` that is not loaded: the text uses a fallback | `await stage.font(family, "/file.woff2")` in setup |
+| `offscreen` | warning | An element is shown but never on screen in any checked frame | Fix its `x`/`y` (or its parent's) |
+| `empty-frame` | warning | A run of frames shows one flat color (not counting a short fade at the start or end) | Fix the timing: `from`, `durationInFrames`, alpha ramps |
+| `asset-failed` | error | An image, font or audio file did not load in the page | Put it in `public/`, use `"/name.ext"` |
+| `asset-missing` | error | A path like `"/name.jpg"` in the source has no file in `public/` | Add the file or fix the path |
+| `nondeterministic` | error | `Math.random()`, `Date.now()`, `new Date()` or `performance.now()` in the source | `random(seed)`; compute from `frame` |
+| `audio-out-of-range` | warning | An audio track starts after the last frame | Lower its `from` |
+| `bundle-failed`, `composition-invalid`, `setup-failed`, `pose-failed` | error | The composition did not build or start (one problem, with `file:line`) | Fix the code at `file:line` |
+
+Motion is not judged: a text sliding in from the edge or fading is checked for safe area,
+contrast and overlap only where it rests (same box and alpha as a neighbouring checked frame).

@@ -4,10 +4,12 @@
 // the daemon keeps them, so the next still or render starts warm.
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
-import type { ReelPage, WireChunk } from "../browser/runtime.ts";
+import type { PageError, PageResult, ReelPage, WireChunk } from "../browser/runtime.ts";
 import { bundle } from "./bundle.ts";
 import { findChrome, launchChrome, type CdpBrowser, type CdpPage } from "./cdp.ts";
+import { ReelError, type ErrorCode } from "./errors.js";
 import { serve, type Server } from "./server.ts";
+import { SourceMap } from "./sourcemap.ts";
 
 export interface Timings {
   [step: string]: number;
@@ -38,6 +40,13 @@ export interface Project {
   entry: string;
   publicDir: string | null;
   server: Server;
+  /** The bundle's source map (page places to source lines), and the files the bundle read. */
+  readonly map: SourceMap | null;
+  readonly files: string[];
+  /** Calls `window.__reel.<expression>` in a page and returns its value; a page error becomes a ReelError. */
+  call<T>(tab: ReelTab, expression: string): Promise<T>;
+  /** A page error as a ReelError with the source file and line its stack maps to. */
+  error(e: PageError): ReelError;
   /** Rebuilds the bundle if a file changed; the pages reload then. Returns whether it did. */
   refresh(): Promise<boolean>;
   /** `n` ready pages (made as needed, in parallel); kept in the pool. */
@@ -87,6 +96,8 @@ async function openProject(
 ): Promise<Project> {
   const built = await bundle(entry, cacheDir);
   let hash = createHash("sha1").update(built.code).digest("hex");
+  let map = built.map ? new SourceMap(built.map) : null;
+  let files = built.files;
   const server: Server = await serve(built.code, publicDir ? resolve(publicDir) : null);
   let pool: Promise<ReelTab>[] = [];
   const pages: CdpPage[] = [];
@@ -104,7 +115,7 @@ async function openProject(
     });
     await page.navigate(server.url);
     // Resolves when the composition is set up (or failed): `boot` sets one or the other.
-    const started = await page.evaluate<{ error?: string; config?: ReelPage["config"]; timings?: ReelPage["timings"] }>(`
+    const started = await page.evaluate<{ error?: PageError; config?: ReelPage["config"]; timings?: ReelPage["timings"] }>(`
       new Promise((resolve) => {
         const t0 = performance.now();
         const check = () => {
@@ -116,7 +127,9 @@ async function openProject(
         check();
       })`);
     if (started.error) {
-      throw new Error(`reel: setup failed in the page:\n${started.error}${errors.length ? "\n" + errors.join("\n") : ""}`);
+      const e = project.error(started.error);
+      if (errors.length && !e.details) e.details = { console: errors };
+      throw e;
     }
     tab.config = started.config!;
     tab.timings = { ...started.timings!, page: Math.round(performance.now() - t0) };
@@ -129,15 +142,39 @@ async function openProject(
     await Promise.all(old.map((p) => p.close().catch(() => {})));
   }
 
-  return {
+  const project: Project = {
     entry,
     publicDir,
     server,
+    get map() {
+      return map;
+    },
+    get files() {
+      return files;
+    },
+    async call<T>(tab: ReelTab, expression: string) {
+      const r = await tab.page.evaluate<PageResult<T>>(`window.__reel.${expression}`);
+      if (!r.ok) throw project.error(r.error);
+      return r.value;
+    },
+    error(e) {
+      const place = map?.locate(e.at) ?? map?.locate(e.stack);
+      const code = (codes.has(e.code) ? e.code : "render-failed") as ErrorCode;
+      const message = code === "setup-failed" || code === "pose-failed" ? firstLine(e.message) : e.message;
+      return new ReelError(code, e.frame !== undefined ? `${message} (at frame ${e.frame})` : message, {
+        file: place?.file,
+        line: place?.line,
+        column: place?.column,
+        details: e.stack && (code === "setup-failed" || code === "pose-failed") ? { stack: e.stack } : undefined,
+      });
+    },
     async refresh() {
       const next = await bundle(entry, cacheDir);
+      files = next.files;
       const h = createHash("sha1").update(next.code).digest("hex");
       if (h === hash) return false;
       hash = h;
+      map = next.map ? new SourceMap(next.map) : null;
       server.setCode(next.code);
       await dropPages();
       return true;
@@ -158,4 +195,11 @@ async function openProject(
       await server.close();
     },
   };
+  return project;
+}
+
+const codes = new Set(["setup-failed", "pose-failed", "asset-failed", "text-overflow", "composition-invalid", "encoder-unsupported", "browser-failed", "render-failed"]);
+
+function firstLine(text: string): string {
+  return text.split("\n")[0]!;
 }

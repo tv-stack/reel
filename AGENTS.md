@@ -4,7 +4,8 @@
 `frame`. It is drawn on the GPU with `@tv-stack/renderer` (WebGL) in headless Chromium and encoded
 in the page with WebCodecs (H.264, and AAC or Opus for audio); encoded chunks stream to Node and
 are muxed to MP4. No frame is ever screenshotted. Phase 1: an MVP (API, CLI with a still daemon,
-audio, a Solid adapter, a browser entry). Numbers: `bench/RESULTS.md`. Full API reference:
+audio, a Solid adapter, a browser entry). Phase 2: agent-first (`reel sheet`, `reel check`, JSON
+errors with stable codes, skills, templates). Numbers: `bench/RESULTS.md`. Full API reference:
 `packages/reel/README.md`.
 
 ## Layout
@@ -14,15 +15,21 @@ audio, a Solid adapter, a browser entry). Numbers: `bench/RESULTS.md`. Full API 
 | `packages/reel/src/index.ts` | The core entry (`@js-stack/reel`): imports no renderer, Solid or muxer |
 | `packages/reel/src/core` | Framework-agnostic: composition, `interpolate`, `Easing`, `spring`, seeded `random`, `sequence`/`series`, audio tracks |
 | `packages/reel/src/draw/stage.ts` | The stage `setup` gets: nodes, sequences, covers, text checks, loads (`ready`, `font`, `image`, `blur`) |
-| `packages/reel/src/browser/runtime.ts` | The page the CLI drives: stills, video segments, audio |
+| `packages/reel/src/browser/runtime.ts` | The page the CLI drives: stills, sheets, checks, video segments, audio; every call returns its value or a coded error |
+| `packages/reel/src/browser/check.ts`, `sheet.ts` | The rendered half of `reel check` (text boxes, safe area, sizes, contrast from pixels, off-screen, empty frames); the contact sheet |
 | `packages/reel/src/browser/encode.ts`, `audio.ts` | `VideoEncoder` on runs of frames; the audio mix (`OfflineAudioContext`) and `AudioEncoder` |
 | `packages/reel/src/browser/index.ts` | `@js-stack/reel/browser`: `mount`, `renderToBlob` (MP4 in any page) |
 | `packages/reel/src/solid.ts` | `@js-stack/reel/solid`: `defineSolidComposition`, `useCurrentFrame`, `Sequence`, `Series` |
-| `packages/reel/src/shared` | Code both sides use: codec string, `splitFrames` |
+| `packages/reel/src/shared` | Code both sides use: codec string, `splitFrames`, `sheetFrames` |
 | `packages/reel/src/node/cdp.ts` | Finds Chrome and drives it over the DevTools protocol on a pipe (no Playwright) |
 | `packages/reel/src/node/session.ts`, `render.ts`, `mux.ts`, `server.ts` | Browser and pages, render and still, MP4 muxer (mediabunny), the static server |
 | `packages/reel/src/node/bundle.ts` | rolldown bundle of the entry, cached in `.reel/cache`; Solid JSX compile |
-| `packages/reel/src/node/daemon.ts`, `client.js`, `cli.ts` | The still daemon, its client (plain JS: the warm path loads no TypeScript), the CLI |
+| `packages/reel/src/node/daemon.ts`, `client.js`, `cli.ts` | The daemon (still, sheet, check, render), its client (plain JS: the warm path loads no TypeScript), the CLI |
+| `packages/reel/src/node/errors.js` | `ReelError` and the error codes (plain JS, like client.js); printed as text or `--json` |
+| `packages/reel/src/node/check.ts`, `sourcemap.ts` | `reel check`: static checks, merging the page's problems into frame ranges, mapping stacks to `file:line` |
+| `packages/reel/src/node/init.ts` | `reel init` (templates) and `reel add-skills` |
+| `packages/reel/templates/` | The templates of `reel init`: `title`, `showcase` (data.json), `trailer` (music); each with a README and a still |
+| `packages/reel/skills/reel/` | The agent skill (`SKILL.md` and `reference/`) that `reel add-skills` installs |
 | `packages/reel/test` | vitest: core units, and browser tests through the CLI (skipped without a Chrome) |
 | `packages/reel/scripts/size.mjs` | The size check (`pnpm size`) |
 | `bench/` | The benchmark: the three scenes in reel and in the other tools, `run.mjs`, results |
@@ -40,18 +47,29 @@ tv-stack/stack at the commit pinned in that file into `.stack/` (gitignored); th
 
 ```sh
 pnpm install
+pnpm reel init my-video --template title                               # a starting point (title, showcase, trailer)
+pnpm reel sheet bench/reel/scenes/title.ts                             # 12 labelled frames in one image (~0.09 s warm)
+pnpm reel still bench/reel/scenes/title.ts --frame 120 -o frame.png    # one PNG (.jpg, .webp too)
+pnpm reel check bench/reel/scenes/title.ts                             # problems with code, frames, file:line, fix
 pnpm reel render bench/reel/scenes/title.ts -o out/title.mp4          # whole video (software, 3 encoders)
 pnpm reel render scene.ts --hw                                         # hardware (VideoToolbox): slower here, lighter on CPU
 pnpm reel render scene.ts --frames 60:120                              # a range
-pnpm reel still scene.ts --frame 120 -o frame.png                      # one PNG (.jpg, .webp too)
+pnpm reel still scene.ts --frame 120 --watch                           # again on every save (sheet and check too)
+pnpm reel add-skills                                                   # the agent skill into .claude/skills and .agents/skills
 pnpm reel stop                                                         # stop this folder's daemon
 ```
 
-- **Stills go to a daemon.** The first `reel still` in a folder starts one in the background
-  (about 0.5 s); later stills take under 0.1 s. It keeps the browser, page, GL context, images
-  and bundle, and rebuilds the bundle when a source file changes. It exits after 600 s idle
-  (`--idle`). `--no-daemon` renders in the process. `reel render` uses a running daemon but never
-  starts one. Log: `.reel/daemon.log`. If a still looks stale or hangs, `reel stop` and retry.
+- **Stills, sheets and checks go to a daemon.** The first one in a folder starts it in the
+  background (about 0.5 s); later stills take under 0.1 s, a 12-frame sheet about 0.09 s and a check of a 10 s video 0.25
+  to 0.4 s. It
+  keeps the browser, page, GL context, images and bundle, and rebuilds the bundle when a source
+  file changes. It exits after 600 s idle (`--idle`). `--no-daemon` renders in the process.
+  `reel render` uses a running daemon but never starts one. Log: `.reel/daemon.log`. If a still
+  looks stale or hangs, `reel stop` and retry. **After changing reel's own Node code, `reel stop`**:
+  a running daemon keeps the old code (page code is rebundled on its own).
+- **JSON.** Every command takes `--json`: the result with `"ok": true`, or `{ "ok": false,
+  "error": { code, message, hint, file, line } }`. Codes: README "Error codes" (and
+  `src/node/errors.js`); `reel check` codes: README "Check codes". Exit 2 is bad usage.
 - **Browser.** `--chrome <binary>` or `REEL_CHROME`; otherwise Playwright's headless shell or
   Chromium from its cache (`npx playwright install chromium-headless-shell`).
 - **Files.** Images, fonts and audio come from `public/` next to the entry (or `--public dir`),
@@ -88,7 +106,7 @@ export default defineComposition({
 });
 ```
 
-A node takes the renderer's props: `x y w h scale alpha hidden`, `color colorEnd gradient`,
+A node takes the renderer's props (and `name`, which labels it in `reel check`): `x y w h scale alpha hidden`, `color colorEnd gradient`,
 `radius border shadow`, `src fit` (images), `text fontSize fontFamily fontWeight lineHeight
 maxLines textAlign` (text) plus reel's `wrap`, `layout gap padding justify align` (rows and
 columns), `clip`. Nest with `stage.node(props, parent)`. The props' details (`shadow`, `border`,
@@ -96,6 +114,10 @@ pivots) are in `.stack/packages/renderer/src/node.ts`.
 
 What an agent must know:
 
+- **The loop.** Write, then `reel sheet` (the whole timeline), `reel still` (a detail), `reel
+  check` (fix its errors and warnings), and render last. The skill in
+  `packages/reel/skills/reel/` says the same in more detail; keep it, the README and this file in
+  step when a command or a rule changes.
 - **Text.** A text with a `w` stays on one line; `wrap: true` wraps it at `w` (up to
   `maxLines`). Text that does not fit (cut with an ellipsis, or taller than its `h`) prints
   `reel: warning: ...` once per node; `textOverflow: "error"` on the composition makes it fail
@@ -110,14 +132,16 @@ What an agent must know:
   parts, for cross-fades).
 - **Loading.** Images that nodes show, `stage.font`, `stage.image`, `stage.blur` and anything
   passed to `stage.ready(promise)` load before the first frame. A failed image fails the render
-  with its URL. `stage.blur(src, radius)` blurs once at setup, so the radius cannot animate.
+  with its URL. `stage.blur(src, radius)` blurs once at setup, so its radius cannot animate;
+  `stage.variableBlur(src, maxRadius, props)` returns `{ node, radius }` whose radius can.
 - **Audio.** `audio: [{ src, from (frame), trimStart, duration (s), volume, fadeIn, fadeOut }]`,
   mixed at 48 kHz stereo into an AAC track. No `audio`, no audio track.
 - **Solid.** A `.tsx` entry with `defineSolidComposition({ ...config, component })` from
   `@js-stack/reel/solid`: `<view>`/`<text>` with the same props, `useCurrentFrame()` (a signal:
   call it), `<Sequence from durationInFrames>`, `<Series>` with `<Series.Sequence>`. TypeScript:
   `"jsx": "preserve"`, `"jsxImportSource": "@js-stack/reel/solid"`. Needs `solid-js`,
-  `@solidjs/universal` and `@solidjs/compiler` (optional peers).
+  `@solidjs/universal` and `@solidjs/compiler` (optional peers). Helpers: `<Loop>`, `<Freeze>`,
+  `useProgress()`, `useFade()`.
 - **In a page.** `renderToBlob(composition)` from `@js-stack/reel/browser` makes the MP4 in the
   page; `mount` previews frames.
 
@@ -133,6 +157,10 @@ What an agent must know:
   `node:*`; optional features get their own subpath in `package.json` `exports`. `pnpm size`
   fails when the core or `./solid` passes its gzip budget or imports what it must not; raise a
   budget in `packages/reel/scripts/size.mjs` only for an intended change, and say so in the PR.
+- Errors the user can cause are `ReelError`s with a code from `src/node/errors.js` (documented
+  in the README); a new code needs a hint and a README row. A page error carries `code` and its
+  stack, which the CLI maps to the source line. A new `reel check` code needs a row in the README
+  and in `skills/reel/reference/check-codes.md`, and a case in `test/fixtures/problems.ts`.
 - `pnpm lint` (oxlint, `.oxlintrc.json`), `pnpm typecheck`, `pnpm test` and `pnpm size` pass
   before a commit; CI runs them on every pull request. The browser tests
   (`packages/reel/test/browser.test.ts`) need a Chrome (`REEL_CHROME`, or Playwright's cache) and

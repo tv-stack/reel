@@ -5,6 +5,8 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileS
 import { dirname, join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { ReelError } from "./errors.js";
+import type { SourceMapJson } from "./sourcemap.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pkgRoot = resolve(here, "../..");
@@ -21,8 +23,9 @@ export function rendererEntry(): string {
     const file = join(dir, "packages/renderer/src/index.ts");
     if (existsSync(file)) return file;
   }
-  throw new Error(
-    "reel: @tv-stack/renderer source not found. Run `pnpm stack` (clones tv-stack/stack into .stack/) or set REEL_STACK_DIR.",
+  throw new ReelError(
+    "internal",
+    "@tv-stack/renderer source not found. Run `pnpm stack` (clones tv-stack/stack into .stack/) or set REEL_STACK_DIR.",
   );
 }
 
@@ -60,8 +63,9 @@ function solidJsx(entryDir: string) {
       async handler(code: string, id: string) {
         const dir = packageDir("@solidjs/compiler", entryDir) ?? packageDir("@solidjs/compiler", pkgRoot);
         if (!dir) {
-          throw new Error(
-            "reel: a .tsx/.jsx composition needs Solid: install solid-js, @solidjs/universal and @solidjs/compiler",
+          throw new ReelError(
+            "bundle-failed",
+            "a .tsx/.jsx composition needs Solid: install solid-js, @solidjs/universal and @solidjs/compiler",
           );
         }
         // A native module (CommonJS): loaded only for a composition with JSX.
@@ -86,6 +90,10 @@ interface Manifest {
 
 export interface Bundle {
   code: string;
+  /** The source map of `code` (sources are absolute paths). */
+  map: SourceMapJson | null;
+  /** The files the bundle read (the composition's own and the packages it imports). */
+  files: string[];
   cached: boolean;
   ms: number;
 }
@@ -95,7 +103,10 @@ export interface Bundle {
  * source, and `.tsx`/`.jsx` files compile with Solid. `entryDir` is where the composition's own
  * packages are looked up first.
  */
-export async function bundleModule(input: string, entryDir: string): Promise<{ code: string; moduleIds: string[] }> {
+export async function bundleModule(
+  input: string,
+  entryDir: string,
+): Promise<{ code: string; map: SourceMapJson | null; moduleIds: string[] }> {
   const { rolldown } = await import("rolldown");
   const renderer = rendererEntry();
   const alias: Record<string, string> = {
@@ -110,19 +121,48 @@ export async function bundleModule(input: string, entryDir: string): Promise<{ c
     const found = packageDir(name, entryDir) ?? packageDir(name, pkgRoot);
     if (found) alias[name] = found;
   }
-  const build = await rolldown({
-    input,
-    platform: "browser",
-    logLevel: "warn",
-    resolve: { alias },
-    plugins: [solidJsx(entryDir)],
-  });
-  // One file: the page loads only `app.js`, so dynamic imports are inlined.
-  const out = await build.generate({ format: "esm", minify: false, codeSplitting: false });
-  await build.close();
+  let out;
+  try {
+    const build = await rolldown({
+      input,
+      platform: "browser",
+      logLevel: "warn",
+      resolve: { alias },
+      plugins: [solidJsx(entryDir)],
+    });
+    // One file: the page loads only `app.js`, so dynamic imports are inlined. The source map
+    // names each source by its absolute path, for errors and `reel check`.
+    out = await build.generate({
+      format: "esm",
+      minify: false,
+      codeSplitting: false,
+      sourcemap: true,
+      sourcemapPathTransform: (source: string, mapPath: string) => resolve(dirname(mapPath), source),
+    });
+    await build.close();
+  } catch (e) {
+    throw bundleError(e);
+  }
   const chunk = out.output.find((o) => o.type === "chunk");
-  if (!chunk || chunk.type !== "chunk") throw new Error("reel: bundle produced no chunk");
-  return { code: chunk.code, moduleIds: chunk.moduleIds };
+  if (!chunk || chunk.type !== "chunk") throw new ReelError("internal", "the bundle produced no chunk");
+  const map = chunk.map ? { sources: chunk.map.sources.map((x) => x ?? ""), mappings: chunk.map.mappings } : null;
+  return { code: chunk.code, map, moduleIds: chunk.moduleIds };
+}
+
+/** A bundler failure as a `bundle-failed` error with the file and line of the first problem. */
+function bundleError(e: unknown): ReelError {
+  if (e instanceof ReelError) return e;
+  const first = (e as { errors?: { message?: string; id?: string; loc?: { line: number; column: number; file?: string } }[] })
+    .errors?.[0];
+  const raw = first?.message ?? (e instanceof Error ? e.message : String(e));
+  // The bundler's message starts with `[KIND] what`, then a drawing of the place: keep the first line.
+  const message = raw.split("\n")[0]!.replace(/^\[[A-Z_]+\]\s*/, "");
+  return new ReelError("bundle-failed", message, {
+    file: first?.loc?.file ?? first?.id,
+    line: first?.loc?.line,
+    column: first?.loc ? first.loc.column + 1 : undefined,
+    cause: e,
+  });
 }
 
 export async function bundle(entry: string, cacheDir: string): Promise<Bundle> {
@@ -132,19 +172,28 @@ export async function bundle(entry: string, cacheDir: string): Promise<Bundle> {
   const dir = join(cacheDir, key);
   const jsFile = join(dir, "app.js");
   const manifestFile = join(dir, "manifest.json");
+  const mapFile = join(dir, "app.js.map");
   if (existsSync(manifestFile) && existsSync(jsFile)) {
     const manifest = JSON.parse(readFileSync(manifestFile, "utf8")) as Manifest;
     const fresh = Object.entries(manifest.files).every(
       ([file, mtime]) => existsSync(file) && statSync(file).mtimeMs === mtime,
     );
-    if (fresh) return { code: readFileSync(jsFile, "utf8"), cached: true, ms: performance.now() - t0 };
+    if (fresh) {
+      return {
+        code: readFileSync(jsFile, "utf8"),
+        map: existsSync(mapFile) ? (JSON.parse(readFileSync(mapFile, "utf8")) as SourceMapJson) : null,
+        files: Object.keys(manifest.files),
+        cached: true,
+        ms: performance.now() - t0,
+      };
+    }
   }
   mkdirSync(dir, { recursive: true });
   const main = join(dir, "main.ts");
   writeFileSync(
     main,
-    `import composition from ${JSON.stringify(abs)};\nimport { boot } from ${JSON.stringify(runtime)};\n` +
-      `boot(composition).catch((e) => { window.__reelError = String(e && e.stack || e); });\n`,
+    `import composition from ${JSON.stringify(abs)};\nimport { boot, pageError } from ${JSON.stringify(runtime)};\n` +
+      `boot(composition).catch((e) => { window.__reelError = pageError(e, "setup-failed"); });\n`,
   );
   // Loaded only when the cache misses: a cached render never pays for the bundler.
   const chunk = await bundleModule(main, dirname(abs));
@@ -154,6 +203,7 @@ export async function bundle(entry: string, cacheDir: string): Promise<Bundle> {
     if (existsSync(id) && id !== main) files[id] = statSync(id).mtimeMs;
   }
   writeFileSync(jsFile, chunk.code);
+  if (chunk.map) writeFileSync(mapFile, JSON.stringify(chunk.map));
   writeFileSync(manifestFile, JSON.stringify({ files } satisfies Manifest));
-  return { code: chunk.code, cached: false, ms: performance.now() - t0 };
+  return { code: chunk.code, map: chunk.map, files: Object.keys(files), cached: false, ms: performance.now() - t0 };
 }

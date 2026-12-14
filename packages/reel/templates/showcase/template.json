@@ -1,0 +1,1 @@
+{ "description": "A list showcase driven by data.json: a heading, then one card per item (poster, title, meta, rating) in turn. Length follows the data.", "entry": "scene.ts" }

@@ -1,8 +1,8 @@
 // End-to-end tests in headless Chromium through the CLI: a frame renders the same pixels however
 // it is reached, sequences show at their frames, and a video has every frame. Skipped when no
 // browser is found (REEL_CHROME, or Playwright's cache).
-import { execFile } from "node:child_process";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { execFile, spawn } from "node:child_process";
+import { copyFileSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,6 +29,20 @@ function hasChrome(): boolean {
 describe.skipIf(!hasChrome())("in the browser", () => {
   let dir = "";
   const reel = async (...args: string[]) => (await run(process.execPath, [bin, ...args], { cwd: dir })).stdout;
+  /** Runs reel and returns its exit code and output, whatever the code. */
+  const reelRaw = async (...args: string[]): Promise<{ code: number; stdout: string; stderr: string }> => {
+    try {
+      const r = await run(process.execPath, [bin, ...args], { cwd: dir });
+      return { code: 0, stdout: r.stdout, stderr: r.stderr };
+    } catch (e) {
+      const x = e as { code: number; stdout: string; stderr: string };
+      return { code: x.code, stdout: x.stdout, stderr: x.stderr };
+    }
+  };
+  const json = async (...args: string[]) => {
+    const r = await reelRaw(...args, "--json");
+    return { code: r.code, body: JSON.parse(r.stdout) };
+  };
   const still = async (entry: string, frame: number, name: string, ...flags: string[]) => {
     await reel("still", entry, "--frame", String(frame), "-o", name, ...flags);
     return readFileSync(join(dir, name));
@@ -37,7 +51,8 @@ describe.skipIf(!hasChrome())("in the browser", () => {
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), "reel-test-"));
     copyFileSync(join(fixtures, "scene.ts"), join(dir, "scene.ts"));
-    copyFileSync(join(fixtures, "solid.tsx"), join(dir, "solid.tsx"));
+    for (const f of ["solid.tsx", "solid-helpers.tsx", "problems.ts", "blur.ts"]) copyFileSync(join(fixtures, f), join(dir, f));
+    cpSync(join(fixtures, "public"), join(dir, "public"), { recursive: true });
   });
 
   afterAll(async () => {
@@ -102,6 +117,187 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     } finally {
       await browser.close();
       await server.close();
+    }
+  }, 60_000);
+
+  it("draws a contact sheet of evenly spaced frames, labelled", async () => {
+    const { code, body } = await json("sheet", "scene.ts", "--count", "6", "-o", "sheet.png");
+    expect(code).toBe(0);
+    expect(body.ok).toBe(true);
+    expect(body.frames).toEqual([0, 12, 24, 35, 47, 59]);
+    expect(body.columns).toBe(3);
+    // 3 x 2 tiles of 480 x 270 with 6 px gaps.
+    const png = readFileSync(join(dir, "sheet.png"));
+    expect(png.readUInt32BE(16)).toBe(3 * 480 + 4 * 6);
+    expect(png.readUInt32BE(20)).toBe(2 * 270 + 3 * 6);
+    const list = await json("sheet", "scene.ts", "--frames", "5,50", "--tile-width", "160", "-o", "two.png");
+    expect(list.body.frames).toEqual([5, 50]);
+  }, 60_000);
+
+  it("finds nothing wrong in a clean composition", async () => {
+    const { code, body } = await json("check", "scene.ts");
+    expect(code).toBe(0);
+    expect(body.ok).toBe(true);
+    expect(body.problems).toEqual([]);
+    expect(body.frames.checked).toBeGreaterThan(10);
+  }, 60_000);
+
+  it("reports every problem code of `reel check` with its place and a fix", async () => {
+    const { code, body } = await json("check", "problems.ts");
+    expect(code).toBe(1);
+    expect(body.ok).toBe(false);
+    const codes = new Set(body.problems.map((p: { code: string }) => p.code));
+    for (const c of [
+      "asset-failed",
+      "asset-missing",
+      "nondeterministic",
+      "text-overflow",
+      "text-too-tall",
+      "text-wrapped",
+      "text-orphan",
+      "text-overlap",
+      "text-unsafe",
+      "text-too-small",
+      "low-contrast",
+      "font-missing",
+      "offscreen",
+      "empty-frame",
+      "audio-out-of-range",
+    ]) {
+      expect(codes, c).toContain(c);
+    }
+    for (const p of body.problems) {
+      expect(typeof p.message).toBe("string");
+      expect(typeof p.suggestion).toBe("string");
+      expect(["error", "warning", "info"]).toContain(p.severity);
+    }
+    const cut = body.problems.find((p: { code: string }) => p.code === "text-overflow");
+    expect(cut.element.path).toBe("all > cut");
+    expect(cut.file).toBe("problems.ts");
+    expect(cut.calledFrom).toEqual(["problems.ts:14"]);
+    expect(cut.frames).toEqual([0, 59]);
+    expect(cut.ranges).toEqual([[0, 15], [40, 59]]);
+    const empty = body.problems.find((p: { code: string }) => p.code === "empty-frame");
+    expect(empty.frames).toEqual([20, 35]);
+    const clock = body.problems.find((p: { code: string }) => p.code === "nondeterministic");
+    expect(clock.line).toBe(28);
+    // Readable text, with --strict counting warnings.
+    const text = await reelRaw("check", "problems.ts");
+    expect(text.stdout).toContain("error    text-overflow");
+    expect(text.stdout).toContain("fix: ");
+  }, 60_000);
+
+  it("prints errors as JSON with a stable code, a hint and the source line", async () => {
+    writeFileSync(
+      join(dir, "throws.ts"),
+      `import { defineComposition } from "@js-stack/reel";\nexport default defineComposition({ width: 64, height: 64, fps: 30, durationInFrames: 10,\n  setup() {\n    throw new Error("no luck");\n  } });\n`,
+    );
+    writeFileSync(join(dir, "odd.ts"), `import { defineComposition } from "@js-stack/reel";\nexport default defineComposition({ width: 63, height: 64, fps: 30, durationInFrames: 10, setup() {} });\n`);
+    writeFileSync(join(dir, "syntax.ts"), `export default {\n  width: 64,,\n};\n`);
+    const missing = await json("still", "nope.ts");
+    expect(missing.code).toBe(1);
+    expect(missing.body).toMatchObject({ ok: false, error: { code: "entry-not-found" } });
+    expect(typeof missing.body.error.hint).toBe("string");
+    const setup = await json("still", "throws.ts");
+    expect(setup.body.error).toMatchObject({ code: "setup-failed", message: "no luck", file: "throws.ts", line: 4 });
+    const odd = await json("still", "odd.ts");
+    expect(odd.body.error).toMatchObject({ code: "composition-invalid", file: "odd.ts", line: 2 });
+    const syntax = await json("still", "syntax.ts");
+    expect(syntax.body.error).toMatchObject({ code: "bundle-failed", file: "syntax.ts", line: 2 });
+    const usage = await json("frobnicate");
+    expect(usage.code).toBe(2);
+    expect(usage.body.error.code).toBe("usage");
+    const output = await json("still", "scene.ts", "-o", "frame.gif");
+    expect(output.body.error.code).toBe("output-invalid");
+    // `reel check` reports a composition that fails to start as a problem, in the same shape.
+    const check = await json("check", "throws.ts");
+    expect(check.body.problems[0]).toMatchObject({ code: "setup-failed", severity: "error", file: "throws.ts", line: 4 });
+    // Without --json: one line with the code and the place, then the hint, on stderr.
+    const plain = await reelRaw("still", "throws.ts");
+    expect(plain.stderr).toContain("reel: error [setup-failed] (throws.ts:4:11): no luck");
+    expect(plain.stderr).toContain("hint: ");
+  }, 60_000);
+
+  it("blurs an image with a radius that changes per frame", async () => {
+    const sharp = await still("blur.ts", 0, "blur0.png");
+    const soft = await still("blur.ts", 59, "blur59.png");
+    expect(soft.equals(sharp)).toBe(false);
+    // Within one page a frame is exact however it is reached. (Across browser processes the
+    // Canvas2D blur made at setup may differ by a bit on some GPUs, as any image decode could.)
+    const first = await still("blur.ts", 30, "blur30a.png");
+    await still("blur.ts", 10, "blur10.png");
+    const again = await still("blur.ts", 30, "blur30b.png");
+    expect(again.equals(first)).toBe(true);
+  }, 60_000);
+
+  it("loops, freezes and fades with the Solid helpers", async () => {
+    const a = await still("solid-helpers.tsx", 5, "h5.png");
+    const b = await still("solid-helpers.tsx", 25, "h25.png");
+    const c = await still("solid-helpers.tsx", 15, "h15.png");
+    // The loop repeats every 20 frames, and the frozen mover and bar never change.
+    expect(b.equals(a)).toBe(true);
+    expect(c.equals(a)).toBe(false);
+  }, 60_000);
+
+  it("makes a project from each template that checks clean and renders", async () => {
+    const list = await json("init", "--list");
+    expect(list.body.templates.map((t: { name: string }) => t.name).toSorted()).toEqual(["showcase", "title", "trailer"]);
+    for (const t of ["title", "showcase", "trailer"]) {
+      const made = await json("init", `tpl-${t}`, "--template", t);
+      expect(made.code).toBe(0);
+      expect(made.body.files).toContain("scene.ts");
+      const checked = await json("check", `tpl-${t}/scene.ts`);
+      // No errors or warnings (an info, like a lone word on a wrapped line, depends on the fonts).
+      expect(checked.body.problems.filter((p: { severity: string }) => p.severity !== "info"), t).toEqual([]);
+      const shot = await json("still", `tpl-${t}/scene.ts`, "--frame", "60", "-o", `tpl-${t}.png`);
+      expect(shot.body.ok).toBe(true);
+    }
+    const again = await json("init", "tpl-title", "--template", "title");
+    expect(again.body.error.code).toBe("target-not-empty");
+    const bad = await json("init", "tpl-x", "--template", "nope");
+    expect(bad.body.error.code).toBe("template-not-found");
+    // The trailer's music is in its video.
+    const out = join(dir, "trailer.mp4");
+    await reel("render", "tpl-trailer/scene.ts", "-o", out, "--frames", "0:30");
+    const input = new Input({ formats: ALL_FORMATS, source: new FilePathSource(out) });
+    expect(await input.getPrimaryAudioTrack()).not.toBeNull();
+    input.dispose?.();
+    rmSync(out);
+  }, 120_000);
+
+  it("draws a still again when a file of the composition changes (--watch)", async () => {
+    copyFileSync(join(fixtures, "scene.ts"), join(dir, "watched.ts"));
+    const child = spawn(process.execPath, [bin, "still", "watched.ts", "--frame", "10", "-o", "w.png", "--watch", "--json"], { cwd: dir });
+    const lines: string[] = [];
+    let wake = () => {};
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (d: string) => {
+      lines.push(...d.split("\n").filter(Boolean));
+      wake();
+    });
+    const until = async (n: number) => {
+      const t0 = Date.now();
+      while (lines.length < n && Date.now() - t0 < 20_000) {
+        await new Promise<void>((r) => {
+          wake = r;
+          setTimeout(r, 500);
+        });
+      }
+    };
+    try {
+      await until(1);
+      const first = readFileSync(join(dir, "w.png"));
+      // The watcher may still be starting (Linux sets one up per folder): edit until it reacts.
+      const source = readFileSync(join(dir, "watched.ts"), "utf8");
+      for (let i = 0; i < 10 && lines.length < 2; i++) {
+        writeFileSync(join(dir, "watched.ts"), source.replace("#101820", `#80201${i}`));
+        await Promise.race([until(2), new Promise((r) => setTimeout(r, 2000))]);
+      }
+      expect(lines.length).toBeGreaterThanOrEqual(2);
+      expect(JSON.parse(lines[1]!).ok).toBe(true);
+      expect(readFileSync(join(dir, "w.png")).equals(first)).toBe(false);
+    } finally {
+      child.kill();
     }
   }, 60_000);
 });

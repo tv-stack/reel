@@ -1,37 +1,70 @@
 // Types of client.js (plain JavaScript so that it loads without TypeScript stripping).
 import type { ParseArgsConfig } from "node:util";
+import type { ReelError } from "./errors.js";
 
 export interface Reply {
   ok: boolean;
   result?: unknown;
-  error?: string;
+  error?: unknown;
 }
 
-export interface StillValues {
+export type FastCommand = "still" | "sheet" | "check";
+
+/** The parsed options of a still, sheet or check (strings as typed). */
+export interface FastValues {
   output?: string;
   frame?: string;
+  frames?: string;
+  count?: string;
+  every?: string;
+  columns?: string;
+  "tile-width"?: string;
+  guides?: boolean;
+  step?: string;
+  "title-safe"?: string;
+  "min-font-size"?: string;
+  "min-contrast"?: string;
+  strict?: boolean;
   public?: string;
   chrome?: string;
   "no-daemon"?: boolean;
   idle?: string;
   json?: boolean;
+  watch?: boolean;
 }
 
-export interface StillRequest {
-  cmd: "still";
+export interface FastRequestBase {
   entry: string;
   publicDir: string | null;
-  still: { frame: number; output: string };
 }
+
+export type FastRequest =
+  | (FastRequestBase & { cmd: "still"; still: { frame: number; output: string } })
+  | (FastRequestBase & {
+      cmd: "sheet";
+      sheet: {
+        output: string;
+        frames?: number[];
+        from?: number;
+        to?: number;
+        count?: number;
+        every?: number;
+        columns?: number;
+        tileWidth?: number;
+        guides?: number;
+      };
+    })
+  | (FastRequestBase & {
+      cmd: "check";
+      check: { from?: number; to?: number; step?: number; titleSafe?: number; minFontSize?: number; minContrast?: number };
+    });
 
 export function socketPath(cwd: string, chrome: string | undefined): string;
 export function request(socket: string, message: object): Promise<Reply | null>;
+export function replyError(reply: Reply): ReelError;
 export function startDaemon(socket: string, cwd: string, args: string[], logFile: string): Promise<void>;
-export const stillOptions: NonNullable<ParseArgsConfig["options"]>;
+export const fastOptions: Record<FastCommand, NonNullable<ParseArgsConfig["options"]>>;
 export function publicDirOf(entryAbs: string, flag: string | undefined): string | null;
-export function stillRequest(entry: string, values: StillValues): StillRequest;
-export function printStill(
-  result: { output: string; frame: number; warnings?: string[]; timings: Record<string, number>; daemon?: boolean },
-  json: boolean | undefined,
-  cwd: string,
-): void;
+export function frameRange(value: string | undefined): { from?: number; to?: number };
+export function fastRequest(command: FastCommand, entry: string | undefined, values: FastValues): FastRequest;
+export function printResult(command: FastCommand, result: any, values: FastValues, cwd: string): number;

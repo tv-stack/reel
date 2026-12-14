@@ -28,6 +28,8 @@ export type { ElementProps } from "@tv-stack/renderer/solid";
 interface Timeline {
   /** The frame on this timeline (0 at the start of the innermost sequence). */
   frame: Accessor<number>;
+  /** Length of this timeline in frames (the video's, or the innermost sequence's). */
+  length: number;
   config: CompositionConfig;
   stage: Stage;
 }
@@ -95,11 +97,54 @@ export function Sequence(props: SequenceProps): Element {
       group.hidden = !on;
     },
   );
+  const length = Math.min(t.durationInFrames, Math.max(0, parent.length - t.from));
   insert(
     group,
-    provide(TimelineContext, { ...parent, frame: local }, () => props.children),
+    provide(TimelineContext, { ...parent, frame: local, length }, () => props.children),
   );
   return group as unknown as Element;
+}
+
+/** Runs `frame` through `map` for the children: the base of `<Loop>` and `<Freeze>`. */
+function retime(map: (frame: number) => number, length: number, children: () => Element): Element {
+  const parent = timeline();
+  const frame = createMemo(() => map(parent.frame()));
+  return provide(TimelineContext, { ...parent, frame, length }, children);
+}
+
+/** Plays its children's first `durationInFrames` frames over and over (`useCurrentFrame()` wraps). */
+export function Loop(props: { durationInFrames: number; children?: Element }): Element {
+  const d = untrack(() => Math.max(1, props.durationInFrames));
+  return retime((f) => ((f % d) + d) % d, d, () => props.children);
+}
+
+/** Holds its children on one frame (`useCurrentFrame()` is always `frame`). */
+export function Freeze(props: { frame: number; children?: Element }): Element {
+  const f = untrack(() => props.frame);
+  return retime(() => f, timeline().length, () => props.children);
+}
+
+/** Progress through the current sequence (or the video): 0 at its first frame, 1 at its last. */
+export function useProgress(): Accessor<number> {
+  const t = timeline();
+  return createMemo(() => (t.length > 1 && Number.isFinite(t.length) ? Math.min(1, Math.max(0, t.frame() / (t.length - 1))) : 0));
+}
+
+/**
+ * An alpha that fades in over the first `fadeIn` frames of the current sequence (or the video)
+ * and out over its last `fadeOut` frames, as a signal.
+ */
+export function useFade(o: { fadeIn?: number; fadeOut?: number } = {}): Accessor<number> {
+  const t = timeline();
+  const fin = o.fadeIn ?? 0;
+  const fout = o.fadeOut ?? 0;
+  return createMemo(() => {
+    const f = t.frame();
+    const a = fin > 0 ? Math.min(1, Math.max(0, f / fin)) : 1;
+    const end = Number.isFinite(t.length) ? t.length - 1 : Infinity;
+    const b = fout > 0 ? Math.min(1, Math.max(0, (end - f) / fout)) : 1;
+    return Math.min(a, b);
+  });
 }
 
 interface SeriesState {
@@ -160,7 +205,7 @@ export function defineSolidComposition(c: SolidComposition): Composition<Stage> 
       await setup?.(stage);
       const [frame, setFrame] = createSignal(0);
       renderInto(
-        () => provide(TimelineContext, { frame, config, stage }, component),
+        () => provide(TimelineContext, { frame, config, stage, length: config.durationInFrames }, component),
         stage.root,
       );
       flush();

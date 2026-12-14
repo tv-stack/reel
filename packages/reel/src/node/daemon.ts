@@ -4,8 +4,10 @@
 // and exits after `idleMs` without a request.
 import { existsSync, unlinkSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
+import { runCheck, type CheckRunOptions } from "./check.ts";
 import { request } from "./client.js";
-import { renderStill, renderVideo, type StillOptions, type VideoOptions } from "./render.ts";
+import { errorJson } from "./errors.js";
+import { renderSheet, renderStill, renderVideo, type SheetOptions, type StillOptions, type VideoOptions } from "./render.ts";
 import { launch, stopwatch, type Session, type Timings } from "./session.ts";
 
 export interface DaemonOptions {
@@ -21,6 +23,8 @@ export type DaemonRequest =
   | { cmd: "ping" }
   | { cmd: "stop" }
   | { cmd: "still"; entry: string; publicDir: string | null; still: StillOptions }
+  | { cmd: "sheet"; entry: string; publicDir: string | null; sheet: SheetOptions }
+  | { cmd: "check"; entry: string; publicDir: string | null; check: CheckRunOptions }
   | { cmd: "render"; entry: string; publicDir: string | null; video: VideoOptions };
 
 export async function runDaemon(o: DaemonOptions): Promise<void> {
@@ -53,10 +57,17 @@ export async function runDaemon(o: DaemonOptions): Promise<void> {
     }
     const timings: Timings = {};
     const lap = stopwatch(timings);
-    const project = await session.open(req.entry, req.publicDir);
-    const rebuilt = await project.refresh();
-    lap(rebuilt ? "rebuild" : "check");
+    const open = async () => {
+      const project = await session.open(req.entry, req.publicDir);
+      const rebuilt = await project.refresh();
+      lap(rebuilt ? "rebuild" : "up to date");
+      return project;
+    };
+    // A check reports a composition that fails to build or start as a problem, not an error.
+    if (req.cmd === "check") return runCheck(open, req.entry, req.publicDir, req.check, timings);
+    const project = await open();
     if (req.cmd === "still") return renderStill(project, req.still, timings);
+    if (req.cmd === "sheet") return renderSheet(project, req.sheet, timings);
     return renderVideo(project, req.video, timings);
   }
 
@@ -78,7 +89,7 @@ export async function runDaemon(o: DaemonOptions): Promise<void> {
           if (result.timings) result.timings.total = Math.round(performance.now() - t0);
           reply = { ok: true, result };
         } catch (e) {
-          reply = { ok: false, error: e instanceof Error ? e.message : String(e) };
+          reply = { ok: false, error: errorJson(e) };
         }
         socket.end(JSON.stringify(reply) + "\n");
         idle();

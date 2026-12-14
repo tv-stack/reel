@@ -31,6 +31,8 @@ export interface Problem {
   /** Runs of checked frames it was seen in. */
   ranges: [number, number][];
   element?: { id: number; path: string; name?: string; text?: string };
+  /** The other element of a problem between two (`text-covered`: the text), with its source line. */
+  other?: { id: number; path: string; name?: string; text?: string; file?: string; line?: number };
   /** Where in the source: the line that made the element, or the line of the static problem. */
   file?: string;
   line?: number;
@@ -138,6 +140,11 @@ function toProblem(p: PageProblem, sampled: number[], project: Project): Problem
     out.element = element;
   }
   if (place) Object.assign(out, { file: rel(place.file), line: place.line, column: place.column });
+  if (p.other) {
+    const { at, ...other } = p.other;
+    const where = project.map?.trace(at)[0];
+    out.other = where ? { ...other, file: rel(where.file), line: where.line } : other;
+  }
   // A node made in a helper: the lines that called it, so the right call can be found.
   const callers = trace.slice(1, 3).map((t) => `${rel(t.file)}:${t.line}`);
   if (callers.length) out.calledFrom = callers;

@@ -55,8 +55,9 @@ pnpm reel init my-video --template title                               # a start
 pnpm reel sheet bench/reel/scenes/title.ts                             # 12 labelled frames in one image (~0.09 s warm)
 pnpm reel still bench/reel/scenes/title.ts --frame 120 -o frame.png    # one PNG (.jpg, .webp too)
 pnpm reel check bench/reel/scenes/title.ts                             # problems with code, frames, file:line, fix
-pnpm reel render bench/reel/scenes/title.ts -o out/title.mp4          # whole video (software, pages picked from the cores)
-pnpm reel render scene.ts --concurrency 1                              # one page, one encoder
+pnpm reel render bench/reel/scenes/title.ts -o out/title.mp4          # whole video (software, encoders picked from the cores)
+pnpm reel render scene.ts --concurrency 1                              # one encoder
+pnpm reel render scene.ts --deterministic                              # the same bytes every time (fresh pages)
 pnpm reel render scene.ts --hw                                         # hardware (VideoToolbox): slower here, better quality per bit
 pnpm reel preview bench/reel/scenes                                    # the studio at http://localhost:3700 (hot reload on save)
 pnpm reel render scene.ts --frames 60:120                              # a range
@@ -79,14 +80,23 @@ pnpm reel stop                                                         # stop th
 - **Browser.** `--chrome <binary>` or `REEL_CHROME`; otherwise Playwright's headless shell or
   Chromium from its cache (`npx playwright install chromium-headless-shell`).
 - **Files.** Images, fonts and audio come from `public/` next to the entry (or `--public dir`),
-  served at `/`.
-- **Encoders.** `--concurrency n|auto` pages at once, one encoder each, each on a run of frames
-  that starts on a key frame (every 2 s); the runs are joined into one MP4 without re-encoding.
-  Auto: half the logical cores (at most 8, and what memory allows), fewer for short videos, 1
-  with `--hw`. Several encoders in one page are not deterministic (they share the encoder's
-  state), so `--segments` (per page) is for experiments only. The same command gives the same
-  bytes; a different `--concurrency` gives other bytes (key frames move). `--json` prints the
-  result and the time of each step. `REEL_DEBUG=1` prints the page's console.
+  served at `/`. A folder needs no `package.json`: the bundler resolves `@js-stack/reel` and its
+  subpaths to the CLI's own copy.
+- **Encoders.** `--concurrency n|auto` runs of frames encoded at once, one encoder each, each
+  run starting on a key frame (every 2 s); the runs are joined into one MP4 without
+  re-encoding. By default the runs share one page (the fastest; auto: three quarters of the logical
+  cores, at most 8, at most one run per 2 s of video, 1 with `--hw`), and the bytes differ a little from
+  run to run: OpenH264 in Chrome gives the same bytes only as the first encoder of a fresh
+  renderer process. `--deterministic` (software only) cuts fixed runs from the video's length
+  alone (about one per 5 s, at most 8) and encodes each in a new page that has never encoded;
+  `--concurrency` is then the pages at once. It gives the same bytes on every run, for any
+  `--concurrency`, through the daemon or not (a browser test compares them). On SwiftShader
+  (no GPU, as on CI) one frame's pixels can round differently now and then, so one group of
+  pictures differs; the test allows that there and nothing more. Hardware
+  encoding (`--hw`) is never deterministic. `--pages`/`--segments` are for experiments. The MP4
+  has no creation time. `--json` prints the result and the time of each step. `REEL_DEBUG=1`
+  prints the page's console. Blurs are kept in `.reel/cache/blur` (by file, size, modification
+  time and radius), so the next command does not blur again.
 - **Studio.** `reel preview [paths]` serves a player for every composition it finds: timeline,
   keys (space, arrows, shift for 1 s, `l` loop), problems from `reel check` on the timeline, and
   an editor for the JSON files the entry imports. A save reloads on the same frame (55 to 100
@@ -121,7 +131,8 @@ export default defineComposition({
 });
 ```
 
-A node takes the renderer's props (and `name`, which labels it in `reel check`): `x y w h scale alpha hidden`, `color colorEnd gradient`,
+A node takes the renderer's props (and `name`, which labels it in `reel check`, and
+`allowOverlap: true`, which tells `reel check` an overlap with texts is intended): `x y w h scale alpha hidden`, `color colorEnd gradient`,
 `radius border shadow`, `src fit` (images), `text fontSize fontFamily fontWeight lineHeight
 maxLines textAlign` (text) plus reel's `wrap`, `layout gap padding justify align` (rows and
 columns), `clip`. Nest with `stage.node(props, parent)`. The props' details (`shadow`, `border`,
@@ -134,7 +145,9 @@ What an agent must know:
   `packages/reel/skills/reel/` says the same in more detail; keep it, the README and this file in
   step when a command or a rule changes.
 - **Text.** A text with a `w` stays on one line; `wrap: true` wraps it at `w` (up to
-  `maxLines`). Text that does not fit (cut with an ellipsis, or taller than its `h`) prints
+  `maxLines`). `lineHeight` is in pixels (`line-height-small` in `reel check` catches a
+  multiplier). An image or box drawn after a text that covers it, even only while it scales,
+  is `text-covered`. Text that does not fit (cut with an ellipsis, or taller than its `h`) prints
   `reel: warning: ...` once per node; `textOverflow: "error"` on the composition makes it fail
   the render. `stage.fit(node)` and `stage.measure(text, style)` tell you before. Check titles
   with a still and read the warnings.
@@ -173,7 +186,7 @@ What an agent must know:
   browser test checks that a frame renders the same pixels however it is reached. Images are
   placed in the atlas in request order and `stage.image`/`stage.blur` resolve in call order, and
   blurs are computed in JS (not a canvas filter), so every process draws the same pixels. The MP4
-  has no creation time, so the same render writes the same file.
+  has no creation time, so the same `--deterministic` render writes the same file.
 - TypeScript runs as is (Node 22.18+ strips types); no build step. Keep `erasableSyntaxOnly`
   code (no enums, no parameter properties). `bin/reel.js` and `src/node/client.js` are plain JS
   on purpose: the warm still path must not load the TypeScript stripper or the bundler.

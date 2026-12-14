@@ -1,0 +1,14 @@
+{
+  "heading": "Từ dữ liệu thành video",
+  "kicker": "8 POSTER · MỘT TỆP data.json",
+  "items": [
+    { "title": "Hải Đăng Cuối Cùng", "meta": "Chính kịch · 2026 · 1 giờ 52", "rating": 8.4, "image": "/posters/1.png" },
+    { "title": "Khu Vườn Kính", "meta": "Bí ẩn · 2025 · 2 giờ 05", "rating": 7.9, "image": "/posters/2.png" },
+    { "title": "Rừng Xanh Thức Giấc", "meta": "Phiêu lưu · 2026 · 1 giờ 47", "rating": 8.1, "image": "/posters/3.png" },
+    { "title": "Phố Nghệ Vàng", "meta": "Hài · 2024 · 1 giờ 38", "rating": 7.2, "image": "/posters/4.png" },
+    { "title": "Mùa Gió Bấc", "meta": "Lãng mạn · 2025 · 1 giờ 55", "rating": 7.6, "image": "/posters/6.png" },
+    { "title": "Đêm Hồng Ngọc", "meta": "Giật gân · 2026 · 2 giờ 01", "rating": 8.0, "image": "/posters/7.png" },
+    { "title": "Bến Sương", "meta": "Tâm lý · 2023 · 1 giờ 44", "rating": 7.4, "image": "/posters/8.png" },
+    { "title": "Quỹ Đạo Dài", "meta": "Khoa học viễn tưởng · 2026 · 2 giờ 21", "rating": 8.8, "image": "/posters/5.png" }
+  ]
+}

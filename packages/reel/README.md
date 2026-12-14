@@ -49,6 +49,12 @@ reel render intro.ts -o intro.mp4               # the video
 reel preview intro.ts                           # the studio: play, scrub, edit and see it reload
 ```
 
+**No `package.json` needed.** The CLI bundles the entry itself and resolves `@js-stack/reel`
+(and `/solid`, `/react`, `/browser`) to its own copy, so a folder with nothing but `intro.ts`
+renders. Install the package next to the file (`npm i -D @js-stack/reel`) only for your
+editor's types; Solid and React compositions also need `solid-js` or `react` where the CLI can
+find them (`reel init` writes a `package.json` with them).
+
 ## The agent loop
 
 reel is made to be driven by an agent (or a person) in a tight loop: write, look, check, render.
@@ -129,7 +135,7 @@ holds its state (the frame, the last reload and its time, the problems) for test
 
 ```
 reel render <entry> [-o out.mp4] [--hw | --sw] [--bitrate 8M] [--audio-bitrate 192k]
-                    [--concurrency auto | N] [--frames a:b] [--json]
+                    [--concurrency auto | N] [--deterministic] [--frames a:b] [--json]
 reel still  <entry> [--frame N] [-o out.png|.jpg|.webp] [--watch] [--no-daemon] [--json]
 reel sheet  <entry> [--count 12 | --every N | --frames 0,30,90 | --frames a:b] [--columns 4]
                     [--tile-width 480] [--guides] [-o sheet.jpg|.png|.webp] [--watch] [--json]
@@ -145,11 +151,12 @@ reel stop           # stops this folder's daemon
 | Option | What | Default |
 | --- | --- | --- |
 | `-o, --output` | Output file | `out/<entry>.mp4`, `out/<entry>-<N>.png`, `out/<entry>-sheet.jpg` |
-| `--sw` / `--hw` | Software H.264 (OpenH264, deterministic) or hardware (VideoToolbox on macOS): see [Rendering](#rendering-parallel-software-or-hardware) | `--sw` |
+| `--sw` / `--hw` | Software H.264 (OpenH264) or hardware (VideoToolbox on macOS; never deterministic): see [Rendering](#rendering-parallel-software-or-hardware) | `--sw` |
 | `--bitrate` | Video bits per second (`k`, `M`) | `8M` |
 | `--audio-bitrate` | Audio bits per second | `192k` |
-| `--concurrency` | Runs of frames encoded at once, each in its own browser page with its own encoder, joined into one file without encoding again | `auto` (see [Rendering](#rendering-parallel-software-or-hardware)) |
-| `--pages`, `--segments` | Advanced, in place of `--concurrency`: pages, and encoders per page (more than 1 per page is faster on short videos but not deterministic) | |
+| `--concurrency` | Runs of frames encoded at once (one encoder each), joined into one file without encoding again | `auto` (see [Rendering](#rendering-parallel-software-or-hardware)) |
+| `--deterministic` | The same bytes on every run, whatever `--concurrency` (software only): each run in a fresh page | off |
+| `--pages`, `--segments` | Advanced, in place of `--concurrency`: pages, and encoders per page | |
 | `--frames` | render, check: `a:b` renders frames `a` to `b - 1`; sheet: also a list, `0,30,90` | all |
 | `--frame` | The frame of a still | `0` |
 | `--count` | sheet: frames spread evenly, first and last in | `12` |
@@ -193,42 +200,49 @@ compiler (see [Solid](#solid-js-stackreelsolid)); a file that names neither foll
 ## Rendering: parallel, software or hardware
 
 **Parallel runs.** A render cuts the frames into runs that each start on a key frame (one every
-2 s), encodes each run in its own browser page (a renderer process of its own) with its own
-encoder, all at once, and writes the encoded frames into one MP4 in order, without encoding them
-again: every run is configured the same, so they share one stream header (SPS/PPS; the render
-fails with `render-failed` if they did not). `--concurrency N` sets the number of runs;
-`auto` (the default) picks:
+2 s), encodes them all at once, one encoder per run, and writes the encoded frames into one MP4
+in order, without encoding them again: every run is configured the same, so they share one
+stream header (SPS/PPS; the render fails with `render-failed` if they did not). The output plays
+everywhere an H.264 MP4 does: frame times run from 0 by one frame, and a test decodes every
+frame of a joined file with the browser's own decoder.
 
-- software: half the logical cores (the encoders are the limit: on 8 cores, 4 is as fast as
-  more), at most 8 and one per 1.5 GB of memory; and at most one run per 5 s of video, where
-  starting a page costs more than it saves (a 10 s video gets 2);
-- hardware: 1. The GPU's media engine is shared: more encoders queue on it at the same speed.
+**Fast (the default).** The runs share one browser page: their encoders take turns on its
+canvas. `--concurrency N` sets the number of runs; `auto` picks three quarters of the logical
+cores, at most 8, and at most one run per 2 s of video (a 10 s video gets 5 on 8 cores). Hardware: 1 (the GPU's media engine is shared: more
+encoders queue on it at the same speed). This is the fastest way: one page to start, and on a
+10 s 1080p video 0.8 to 1.2 s from command to MP4 on an M2 (`bench/RESULTS.md`). But encoders
+that share a renderer process do not give the same bytes twice: two renders of the same frames
+look the same and differ in a few bits.
 
-On a 60 s 1080p video the parallel render is 1.2x (posters) to 1.5x (blurred slides) faster
-than one run (numbers:
-`bench/RESULTS.md`). The output plays everywhere an H.264 MP4 does: frame times run from 0 by
-one frame, and a test decodes every frame of a joined file with the browser's own decoder.
-
-**Deterministic output.** With the software encoder, the same command (frames, concurrency,
-bitrate) on the same machine and browser writes the same video, bit for bit: each run has its
-own page and encoder, frames do not depend on how they were reached, and images and blurs reach
-the GPU in a fixed order. (Encoders that share a page, `--segments` above 1, do not give the
-same bits twice; nor does a different `--concurrency`, as each run's encoder starts afresh.)
-Hardware encoders are not promised to be deterministic.
+**Deterministic (`--deterministic`).** The same bytes on every run, on the same machine and
+browser, whatever `--concurrency`, and through the daemon or not. An OpenH264 encoder in
+Chrome gives the same bytes only as the first encoder of a fresh renderer process, so the frames
+are cut into fixed runs that depend on the video alone (one per 5 s or so, at most 8), each run
+is encoded in a new page of its own that has never encoded, and `--concurrency` only says how
+many of those pages work at once (`auto`: half the logical cores, at most 8, one per 1.5 GB of
+memory, and at most one page per 5 s of video, as each page costs its own start). It is a little slower on short videos (each page sets the
+composition up again) and about as fast on long ones; use it for tests, caches and CI, where a
+file must not change unless its frames do. Frames never depend on how they were reached, and
+images and blurs reach the GPU in a fixed order, so every page draws the same pixels.
+`--deterministic` is software only: hardware encoders (`--hw`) do not promise the same bytes
+twice, and the command refuses the pair. The pixels must be the same too, which a GPU gives: SwiftShader, the
+rasterizer Chrome uses on machines without a GPU (most CI runners), now and then rounds a few
+pixels of one frame differently from the same drawing calls, and that frame's group of pictures
+(at most 2 s) then differs between runs. Compare such files frame by frame, or render on a GPU.
 
 **Software or hardware.** Measured on an M2 (Chrome's OpenH264 against VideoToolbox, 1080p30,
 `bench/RESULTS.md`):
 
 | | Software (`--sw`, default) | Hardware (`--hw`) |
 | --- | --- | --- |
-| Speed | About 240 to 300 fps with one page, 290 to 370 fps with 2 to 4 pages | About 195 fps whatever the concurrency |
+| Speed | About 240 to 300 fps with one encoder, 350 to 390 fps with 4 | About 195 fps whatever the concurrency |
 | Quality at the same bitrate | Lower: about 1.5 to 9 dB PSNR below hardware | Higher: the same quality at about half the bitrate |
 | Size | Follows `--bitrate` | Follows `--bitrate`; above it on some scenes |
 | CPU | Every core | Nearly idle |
-| Deterministic | Yes | No promise |
+| Deterministic | With `--deterministic` | No, never |
 
-Use the software encoder (the default) for speed and for files that must be the same every
-time (tests, caches). Use `--hw` when quality per byte matters more than time (a file to upload
+Use the software encoder (the default) for speed, and with `--deterministic` for files that
+must be the same every time (tests, caches). Use `--hw` when quality per byte matters more than time (a file to upload
 at a low bitrate), when the CPU is needed for something else, or on a machine with few cores.
 
 **Environment.** `REEL_CHROME` (browser binary), `REEL_DEBUG=1` (print the page's console).
@@ -341,8 +355,10 @@ at `t` seconds into it (the mix uses the same ramps).
 | `variableBlur(src, maxRadius, props?, parent?)` | An image whose blur radius can change per frame (below): resolves a `VariableBlur`, `{ node, radius, maxRadius, levels }` |
 | `config`, `renderer`, `root` | The composition's config, the renderer, and the node new nodes go under |
 
-**Node props** (`StageNodeProps`, the renderer's `NodeProps` plus `wrap` and `name`; `name`
-labels the node in `reel check`'s problems): `x y w h scale alpha
+**Node props** (`StageNodeProps`, the renderer's `NodeProps` plus `wrap`, `name` and
+`allowOverlap`; `name` labels the node in `reel check`'s problems, and `allowOverlap: true` says
+the node and everything in it may overlap texts on purpose, so `text-overlap` and `text-covered`
+are not reported for it): `x y w h scale alpha
 hidden`; `color colorEnd gradient` (`"vertical"` or `"horizontal"`); `radius border shadow`;
 `src fit` (images); `text fontSize fontFamily fontWeight lineHeight maxLines textAlign wrap`
 (text; `lineHeight` is in pixels, 1.2 x `fontSize` when unset, and `\n` starts a new line);
@@ -583,7 +599,9 @@ the bundle's source map) when the error comes from it. A code never changes mean
 `frames` are the first and last frame it was seen at, `ranges` the runs of checked frames, and
 `file:line` the line that made the element (`calledFrom` lists the callers when it was made in a
 helper function). A text that moves or fades is judged on safe area, contrast and overlap only
-where it rests.
+where it rests; an element that covers a text is reported at every frame it does, in motion
+too. A problem between two elements names the second in `other` (`text-covered`: the text,
+with its own `file` and `line`).
 
 | Code | Severity | What |
 | --- | --- | --- |
@@ -591,10 +609,12 @@ where it rests.
 | `text-too-tall` | error | A wrapped text is taller than its `h` |
 | `text-wrapped` | warning | A text wraps though `wrap` is not set (a stage text with `maxLines` above 1, or a JSX `<text>` with a `w`) |
 | `text-orphan` | info | A wrapped text leaves one word alone on its last line |
-| `text-overlap` | warning | Two texts at rest overlap by more than a quarter of a line |
+| `text-overlap` | warning | Two texts at rest overlap by more than a quarter of a line (not reported when one has `allowOverlap`) |
+| `text-covered` | warning (error when it hides half the text or more) | An image, a filled box or a border drawn after a text covers its letters, at rest or while it moves or scales; `element` is what covers, `other` the text. Not reported for a box over the whole picture (a scene change), for a text already under an opaque full-picture box, or with `allowOverlap` |
+| `line-height-small` | warning (error under half the font size) | A text's `lineHeight` is under 0.8 x its `fontSize`: the lines are squashed (often a multiplier like `1.2` where pixels are meant) |
 | `text-unsafe` | warning | A text at rest reaches outside the title-safe area (`--title-safe`, 90%) |
 | `text-too-small` | warning | A text is smaller than `--min-font-size` (24 px at 1080p) |
-| `low-contrast` | warning | A text at rest has less contrast than `--min-contrast` (4.5:1; 3:1 at 40 px and up) against the pixels behind it (its tenth worst) |
+| `low-contrast` | warning | A text at rest has less contrast than `--min-contrast` (4.5:1; 3:1 at 40 px and up) against the pixels behind it (its tenth worst); not judged while a `stage.cover` shows (a fade) |
 | `font-missing` | warning | A font family that is not loaded: its texts use a fallback |
 | `offscreen` | warning | An element is shown but outside the picture in every checked frame |
 | `empty-frame` | warning | A run of frames shows one flat color (a run under half a second at the start or end is a fade, not reported) |

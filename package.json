@@ -15,7 +15,8 @@
     "test": "vitest run",
     "reel": "node packages/reel/bin/reel.js",
     "bench": "node bench/run.mjs",
-    "size": "node packages/reel/scripts/size.mjs"
+    "size": "node packages/reel/scripts/size.mjs",
+    "bench:reel": "node bench/run.mjs --tool reel"
   },
   "devDependencies": {
     "@types/node": "^22.19.0",

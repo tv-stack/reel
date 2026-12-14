@@ -13,7 +13,7 @@ The full reference is the package README (`@js-stack/reel`). This is what a comp
 
 | Member | What |
 | --- | --- |
-| `node(props, parent?)` | A node; props below. `name` labels it for `reel check` |
+| `node(props, parent?)` | A node; props below. `name` labels it for `reel check`; `allowOverlap: true` marks an overlap with texts as intended |
 | `sequence({ from, durationInFrames }, build)` | A scene shown in its run; `build(s)` returns `(local) => {}` |
 | `cover(color)` | A full-size node above everything, alpha 0: fade it in to fade to `color` |
 | `fit(node)` | `{ lines, width, height, naturalWidth, truncated, overflowsHeight, fits }` |
@@ -28,7 +28,7 @@ The full reference is the package README (`@js-stack/reel`). This is what a comp
 
 Node props: `x y w h scale pivotX pivotY alpha hidden clip`, `color colorEnd gradient`
 (`"vertical"`/`"horizontal"`), `radius border` (`{ width, color }`) `shadow` (`{ color, blur,
-spread, x, y }`), `src fit` (`"fill"`/`"contain"`/`"cover"`), `text fontSize fontFamily
+spread, x, y }`: blur in px, 16 by default; spread grows the box first; x, y offset it), `src fit` (`"fill"`/`"contain"`/`"cover"`), `text fontSize fontFamily
 fontWeight lineHeight maxLines textAlign wrap` (`lineHeight` in pixels), `layout` (`"row"`/`"column"`) `gap padding
 justify align grow`, `name`. Colors: `"#rrggbb"`, `"#rrggbbaa"`. A gradient goes from `color` (top or left) to
 `colorEnd`. The type of a node is `Node` (`import type { Node } from "@js-stack/reel"`).

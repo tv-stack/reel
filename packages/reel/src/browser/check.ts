@@ -40,6 +40,8 @@ export interface PageProblem {
   /** The sampled frames it was seen at (empty: not tied to a frame). */
   frames: number[];
   element?: ElementRef;
+  /** The other element of a problem between two (the text a `text-covered` element covers). */
+  other?: ElementRef;
   /** Where in the source, as a stack (assets) to map. */
   at?: string;
 }
@@ -56,6 +58,8 @@ interface Seen {
   node: Node;
   frame: number;
   sample: number;
+  /** Its place in the drawing order of the frame: higher is drawn later, on top. */
+  order: number;
   rect: Box;
   alpha: number;
   /** A text's box (the laid-out lines), if a text. */
@@ -149,6 +153,12 @@ export async function checkStage(
     };
   };
 
+  /** Whether the node or one of its parents has `allowOverlap: true`. */
+  const allowed = (n: Node): boolean => {
+    for (let p: Node | null = n; p && p !== renderer.root; p = p.parent) if (meta(p)?.allowOverlap) return true;
+    return false;
+  };
+
   const pixels = gl ? new Uint8Array(W * H * 4) : null;
   const read = () => {
     if (!gl || !pixels) return false;
@@ -162,6 +172,8 @@ export async function checkStage(
   };
 
   const history: Seen[][] = [];
+  /** The largest share of its text each `text-covered` problem was seen to cover. */
+  const coverMost = new Map<string, number>();
   const shown = new Map<Node, { frames: number[]; onScreen: boolean }>();
   const fonts = new Set<string>();
   const empty: number[] = [];
@@ -170,14 +182,18 @@ export async function checkStage(
     const frame = o.frames[s]!;
     await stage.draw(frame, { lenient: true });
     const seen: Seen[] = [];
+    let order = 0;
+    // How far a cover (stage.cover) hides this frame: a fade to a color dims every text with it.
+    let veiled = 0;
     const visit = (n: Node) => {
       if (n.hidden || n.alpha <= 0) return;
       const mm = meta(n);
+      if (mm?.kind === "cover") veiled = Math.max(veiled, n.wa);
       const r = n.screenRect();
       const rect = { x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h };
       const hasContent = n.text != null || !!n.src || ((n.color as number) & 0xff) > 0 || !!n.border || !!n.shadow;
       if (hasContent && mm?.kind !== "cover" && mm?.kind !== "sequence") {
-        const entry: Seen = { node: n, frame, sample: s, rect, alpha: n.wa, onScreen: false };
+        const entry: Seen = { node: n, frame, sample: s, order: order++, rect, alpha: n.wa, onScreen: false };
         if (n.text != null && n.textLayout && n.text.trim()) {
           const lay = n.textLayout;
           let lx0 = Infinity;
@@ -208,8 +224,9 @@ export async function checkStage(
     if (read() && uniform(at, W, H)) empty.push(frame);
 
     // Contrast: the texts are hidden and the frame drawn again, so the pixels behind each text
-    // are what it is drawn over.
-    const texts = seen.filter((e) => e.text && e.alpha > 0.3 && !e.node.shadow);
+    // are what it is drawn over. Not while a cover shows: a fade to black (or any color) lowers
+    // every contrast on purpose, as a text's own fade does.
+    const texts = veiled > 0.02 ? [] : seen.filter((e) => e.text && e.alpha > 0.3 && !e.node.shadow);
     if (texts.length && gl) {
       for (const e of texts) e.node.hidden = true;
       await stage.debug.redraw();
@@ -283,6 +300,20 @@ export async function checkStage(
           }, e.frame);
         }
       }
+      // lineHeight is in pixels: a multiplier (1.2) or a value well under the font size squashes
+      // the lines into each other (and the box of a one-line text with them).
+      if (n.lineHeight > 0 && n.lineHeight < n.fontSize * 0.8) {
+        const multiplier = n.lineHeight <= 4;
+        report(`lineheight:${n.id}`, {
+          code: "line-height-small",
+          severity: n.lineHeight < n.fontSize * 0.5 ? "error" : "warning",
+          message: `text ${quoted} has a lineHeight of ${round1(n.lineHeight)} px for a fontSize of ${round1(n.fontSize)}: its lines are squashed${multiplier ? " (lineHeight is in pixels, not a multiple of the font size)" : ""}`,
+          suggestion: multiplier
+            ? `Use pixels: lineHeight: ${Math.round(n.fontSize * n.lineHeight)} (${n.lineHeight} x ${round1(n.fontSize)}), or leave lineHeight out (1.2 x fontSize).`
+            : `Use a lineHeight of at least ${Math.round(n.fontSize * 1.1)} (1.1 x fontSize), or leave it out (1.2 x fontSize).`,
+          element: ref(n),
+        }, e.frame);
+      }
       if (e.alpha <= 0.3 || !e.onScreen) continue;
       const box = e.text!;
       // Only a text at rest is judged on the safe area: one sliding in crosses the edge on purpose.
@@ -322,6 +353,7 @@ export async function checkStage(
       for (let j = i + 1; j < resting.length; j++) {
         const a = resting[i]!;
         const b = resting[j]!;
+        if (allowed(a.node) || allowed(b.node)) continue;
         const ov = overlap(a.text!, b.text!);
         const line = Math.min(lineOf(a.node), lineOf(b.node));
         if (ov.w > 2 && ov.h > line * 0.25) {
@@ -329,10 +361,68 @@ export async function checkStage(
             code: "text-overlap",
             severity: "warning",
             message: `text ${JSON.stringify(short(b.node.text ?? ""))} overlaps text ${JSON.stringify(short(a.node.text ?? ""))} (${label(a.node)}) by ${Math.round(ov.w)}x${Math.round(ov.h)} px`,
-            suggestion: "Move one of them, or check for a line that wrapped and pushed the text down (lower fontSize or widen w).",
+            suggestion: "Move one of them, or check for a line that wrapped and pushed the text down (lower fontSize or widen w); if it is on purpose, set allowOverlap: true on one of them.",
             element: ref(b.node),
           }, b.frame);
         }
+      }
+    }
+    // Texts covered by an element drawn after them (an image, a filled box, a border), in motion
+    // or not: a card that scales up over a heading is caught at every frame it covers it.
+    const opacity = (e: Seen): number => {
+      const n = e.node;
+      const fill = Math.max(((n.color as number) & 0xff) / 255, n.colorEnd != null ? ((n.colorEnd as number) & 0xff) / 255 : 0);
+      return (n.src ? 1 : fill) * e.alpha;
+    };
+    const whole = (e: Seen) => e.rect.x0 <= 1 && e.rect.y0 <= 1 && e.rect.x1 >= W - 1 && e.rect.y1 >= H - 1;
+    // A text under an opaque box over the whole picture (the next scene's background) is not
+    // seen at all: nothing else covers it.
+    const lid = Math.max(-1, ...seen.filter((e) => e.node.text == null && whole(e) && opacity(e) >= 0.95).map((e) => e.order));
+    const legible = seen.filter((e) => e.text && e.alpha > 0.3 && e.onScreen && e.order > lid && !allowed(e.node));
+    if (!legible.length) continue;
+    for (const c of seen) {
+      const n = c.node;
+      if (n.text != null || c.alpha <= 0.3 || allowed(n)) continue;
+      const solid = opacity(c) > 0.3;
+      const ring = !solid && n.border && n.border.width > 0 ? n.border.width * n.ws : 0;
+      if (!solid && !ring) continue;
+      // A box over the whole picture is a scene change or a fade (like a cover), not a layout slip.
+      if (whole(c)) continue;
+      for (const t of legible) {
+        if (t.order > c.order) continue;
+        const glyphs = emBox(t);
+        const ov = overlap(glyphs, c.rect);
+        if (ov.w <= 2 || ov.h <= 2) continue;
+        // A border alone covers only its band: a text well inside the ring is not covered.
+        if (ring) {
+          const inner = { x0: c.rect.x0 + ring, y0: c.rect.y0 + ring, x1: c.rect.x1 - ring, y1: c.rect.y1 - ring };
+          if (inside(glyphs, inner)) continue;
+        }
+        const area = (glyphs.x1 - glyphs.x0) * (glyphs.y1 - glyphs.y0);
+        const share = area > 0 ? (ov.w * ov.h) / area : 0;
+        const quoted = JSON.stringify(short(t.node.text ?? ""));
+        const key = `covered:${n.id}:${t.node.id}`;
+        // The message tells the most it covers at any frame checked.
+        const before = problems.get(key);
+        const most = Math.max(coverMost.get(key) ?? 0, share);
+        if (before && share <= (coverMost.get(key) ?? 0)) {
+          report(key, before, c.frame);
+          continue;
+        }
+        coverMost.set(key, most);
+        if (before) problems.delete(key);
+        const framesBefore = before?.frames ?? [];
+        report(key, {
+          code: "text-covered",
+          severity: share >= 0.5 ? "error" : "warning",
+          message: `${label(n)} is drawn over text ${quoted} (${ref(t.node).path}): it covers ${Math.round(ov.w)}x${Math.round(ov.h)} px of it`,
+          suggestion:
+            "Keep it clear of the text: move it, or make it smaller (a scaled node grows around its pivot, so leave room for its largest scale); " +
+            "or make the text after it so the text is drawn on top. If the overlap is on purpose, set allowOverlap: true on it.",
+          element: ref(n),
+          other: ref(t.node),
+        }, c.frame);
+        if (framesBefore.length) problems.get(key)!.frames.unshift(...framesBefore);
       }
     }
   }
@@ -394,6 +484,19 @@ function round1(v: number): number {
 
 function lineOf(n: Node): number {
   return (n.lineHeight || n.fontSize * 1.2) * n.ws;
+}
+
+/**
+ * The part of a text's box its letters fill: each line's box without the half-leading above and
+ * below (the space lineHeight adds around the font size), so a box that only grazes the gap
+ * under the last line does not count as covering it.
+ */
+function emBox(e: Seen): Box {
+  const n = e.node;
+  const box = e.text!;
+  const line = lineOf(n);
+  const lead = Math.max(0, (line - n.fontSize * n.ws) / 2);
+  return { x0: box.x0, y0: box.y0 + lead, x1: box.x1, y1: Math.max(box.y0 + lead + 1, box.y1 - lead) };
 }
 
 function intersects(a: Box, b: Box): boolean {

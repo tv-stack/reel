@@ -22,3 +22,13 @@ export function splitFrames(from: number, to: number, count: number, keyFrameInt
   }
   return out;
 }
+
+/**
+ * The runs of a deterministic render: they depend on the frames and the frame rate only (never on
+ * how many pages run at once), so every way of rendering them gives the same file. About one run
+ * per 5 s of video, at most 8; each starts on a key frame (every 2 s).
+ */
+export function fixedRuns(from: number, to: number, fps: number): Segment[] {
+  const seconds = (to - from) / fps;
+  return splitFrames(from, to, Math.min(8, Math.max(1, Math.round(seconds / 5))), Math.round(fps * 2));
+}

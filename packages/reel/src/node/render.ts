@@ -7,7 +7,7 @@ import { dirname, extname, resolve } from "node:path";
 import type { Acceleration, VideoEncodeOptions } from "../browser/encode.ts";
 import type { PageAudioReport, PageVideoReport, WireChunk } from "../browser/runtime.ts";
 import { avcCodec } from "../shared/codec.ts";
-import { splitFrames, type Segment } from "../shared/segments.ts";
+import { fixedRuns, splitFrames, type Segment } from "../shared/segments.ts";
 import { createMuxer, loadMuxer, type Muxer } from "./mux.ts";
 import { stopwatch, type Project, type ReelTab, type Timings } from "./session.ts";
 import { ReelError } from "./errors.js";
@@ -20,17 +20,23 @@ export interface VideoOptions {
   /** Audio bits per second. Default 192k. */
   audioBitrate?: number;
   /**
-   * Runs of frames encoded at the same time, each in its own page (a browser renderer process)
-   * with one encoder, then joined into one file without encoding again. A number, or "auto"
-   * (the default): see {@link autoConcurrency}.
+   * Runs of frames encoded at the same time, then joined into one file without encoding again.
+   * A number, or "auto" (the default): see {@link autoConcurrency}. By default the runs share
+   * one page (one encoder each, taking turns on its canvas): the fastest, but encoders that
+   * share a process do not give the same bytes twice. With `deterministic`, each run gets a
+   * page (a browser renderer process) of its own.
    */
   concurrency?: number | "auto";
+  /**
+   * The same bytes every time, for any `concurrency`: one encoder per page, and a new encoder
+   * at every key frame (every 2 s), so each 2 s of video is encoded from a clean state. Slower
+   * for short videos (each page costs its own start). Software only: hardware encoders do not
+   * promise the same bytes twice.
+   */
+  deterministic?: boolean;
   /** Pages, overriding `concurrency` (with `segments`). */
   pages?: number;
-  /**
-   * Encoders per page (default 1). More than one shares a page's canvas; it is a little faster
-   * on short videos, but the encoders of one process then do not give the same bits twice.
-   */
+  /** Encoders per page, with `pages`. */
   segments?: number;
   from?: number;
   to?: number;
@@ -44,10 +50,13 @@ export interface VideoReport {
   audio: string | null;
   width: number;
   height: number;
-  /** The runs encoded at the same time (pages times encoders per page). */
+  /** The runs encoded at the same time (deterministic: the pages at once). */
   concurrency: number;
+  /** The pages that encoded (deterministic: one per run, each fresh). */
   pages: number;
+  /** The most runs one page encoded at once. */
   segments: number;
+  deterministic: boolean;
   /** Per page: ms drawing, ms encoding. */
   drawMs: number[];
   encodeMs: number[];
@@ -61,52 +70,84 @@ export interface RenderResult {
 }
 
 /**
- * How many runs to encode at once when none is asked for. Software: half the logical cores (the
- * encoders, not the drawing, are the limit; on 8 cores 4 is as fast as more), at most 8 and one
- * per 1.5 GB of memory (a page holds the composition's images). Hardware: 1 (the GPU's media
- * engine is shared: more encoders only queue on it, at the same frames per second). Never more
- * than one run per 2 seconds of video (a run starts on a key frame), nor more than one per 5 s
- * for a short video, where starting a page costs more than it saves.
+ * How many runs to encode at once when none is asked for. Hardware: 1 (the GPU's media engine is
+ * shared: more encoders only queue on it, at the same frames per second). Software, each run in
+ * a page of its own (`ownPages`): half the logical cores (the encoders, not the drawing, are the
+ * limit; on 8 cores 4 is as fast as more), at most 8 and one per 1.5 GB of memory (a page holds
+ * the composition's images), and no more than one per 5 s of video (starting a page costs more
+ * than it saves on a short video). Software, runs sharing one page: three quarters of the
+ * logical cores, at most 8 (another encoder in the page costs next to nothing; on 8 cores a
+ * 10 s video is 5% faster with 5 than with 4, a 60 s one the same with 4 or 6). Never more
+ * than one run per 2 seconds of video (a run starts on a key frame).
  */
-export function autoConcurrency(acceleration: Acceleration, frames: number, fps: number): number {
-  const cpu = Math.max(1, Math.floor(availableParallelism() / 2));
-  const memory = Math.max(1, Math.floor(totalmem() / 1.5e9));
-  const machine = acceleration === "hardware" ? 1 : Math.min(cpu, memory, 8);
+export function autoConcurrency(acceleration: Acceleration, frames: number, fps: number, ownPages = true): number {
+  const cores = availableParallelism();
+  const machine =
+    acceleration === "hardware"
+      ? 1
+      : ownPages
+        ? Math.min(Math.max(1, Math.floor(cores / 2)), Math.max(1, Math.floor(totalmem() / 1.5e9)), 8)
+        : Math.min(Math.max(1, Math.round((cores * 3) / 4)), 8);
   const seconds = frames / fps;
-  return Math.max(1, Math.min(machine, Math.ceil(seconds / 5), Math.ceil(seconds / 2)));
+  return Math.max(1, Math.min(machine, ownPages ? Math.ceil(seconds / 5) : Infinity, Math.ceil(seconds / 2)));
 }
 
 export async function renderVideo(project: Project, o: VideoOptions, timings: Timings = {}): Promise<RenderResult> {
   const lap = stopwatch(timings);
+  if (o.deterministic && o.acceleration === "hardware") {
+    throw new ReelError("usage", "--deterministic is software only: hardware encoders do not give the same bytes twice", {
+      hint: "Drop --hw (software is the default) or drop --deterministic.",
+    });
+  }
+  if (o.deterministic && (o.pages !== undefined || o.segments !== undefined)) {
+    throw new ReelError("usage", "--deterministic picks its own pages: drop --pages and --segments");
+  }
+  // --segments alone means one page with that many encoders.
+  if (o.segments !== undefined && o.pages === undefined) o = { ...o, pages: 1 };
   void loadMuxer();
-  // The first page's config cuts the frames. Pages asked for by number start loading with it, and
-  // in software auto a second one does too (every video longer than 5 s uses at least two).
-  const early =
-    typeof o.concurrency === "number" && o.pages === undefined
-      ? o.concurrency
-      : o.acceleration !== "hardware" && o.pages === undefined && autoConcurrency(o.acceleration, Infinity, 1) > 1
-        ? 2
-        : 1;
-  const config = await project.startTabs(Math.max(1, early))[0]!.then((t) => t.config);
+  const fixed = o.deterministic === true;
+  const auto = o.concurrency === undefined || o.concurrency === "auto";
+  // The first page's config cuts the frames. Pages asked for by --pages start loading with it.
+  // A deterministic render starts a second, fresh page with it too when it will run two at once.
+  const configTab = project.startTabs(o.pages ?? 1)[0]!;
+  const early: Promise<ReelTab>[] = [];
+  if (fixed && (auto ? autoConcurrency(o.acceleration, Infinity, 1) > 1 : (o.concurrency as number) > 1)) early.push(project.openTab());
+  const config = await configTab.then((t) => t.config);
   const from = Math.max(0, o.from ?? 0);
   const to = Math.min(o.to ?? config.durationInFrames, config.durationInFrames);
-  if (!(to > from)) throw new ReelError("usage", `no frames to render (${from} to ${to}; the video has ${config.durationInFrames})`);
+  if (!(to > from)) {
+    for (const t of early) void t.then((x) => project.closeTab(x), () => {});
+    throw new ReelError("usage", `no frames to render (${from} to ${to}; the video has ${config.durationInFrames})`);
+  }
   const keyFrameInterval = Math.round(config.fps * 2);
-  const wanted =
-    o.pages !== undefined
-      ? o.pages * (o.segments ?? 1)
-      : o.concurrency === undefined || o.concurrency === "auto"
-        ? autoConcurrency(o.acceleration, to - from, config.fps)
-        : o.concurrency * (o.segments ?? 1);
-  // Runs are cut first, then dealt to the pages in order: page 0 gets the first ones.
-  const segments = splitFrames(from, to, wanted, keyFrameInterval);
-  const perPageWanted = o.segments ?? 1;
-  const pages = Math.max(1, Math.min(Math.ceil(segments.length / perPageWanted), segments.length));
-  const perPage: Segment[][] = Array.from({ length: pages }, () => []);
-  segments.forEach((s, i) => perPage[Math.floor((i * pages) / segments.length)]!.push(s));
-  // Each page starts on its runs as soon as it is ready; the runs are muxed in order whatever
-  // order they finish in.
-  const tabs = project.startTabs(pages);
+
+  // The runs, and the pages that encode them:
+  // - default: one page, one encoder per run, the encoders taking turns on its canvas (the
+  //   fastest: no second page to start; not the same bytes twice);
+  // - --pages: that many pages from the pool, each with --segments encoders;
+  // - deterministic: fixed runs, each in a page of its own that has never encoded (an encoder
+  //   gives the same bytes only as the first in its renderer process); `concurrency` pages at once.
+  let segments: Segment[];
+  let jobs: Segment[][];
+  let slots: number;
+  if (fixed) {
+    segments = fixedRuns(from, to, config.fps);
+    jobs = segments.map((s) => [s]);
+    slots = Math.min(segments.length, auto ? autoConcurrency(o.acceleration, to - from, config.fps) : (o.concurrency as number));
+  } else if (o.pages !== undefined) {
+    segments = splitFrames(from, to, o.pages * (o.segments ?? 1), keyFrameInterval);
+    const pages = Math.max(1, Math.min(Math.ceil(segments.length / (o.segments ?? 1)), segments.length));
+    jobs = Array.from({ length: pages }, () => []);
+    // Runs are cut first, then dealt to the pages in order: page 0 gets the first ones.
+    segments.forEach((s, i) => jobs[Math.floor((i * pages) / segments.length)]!.push(s));
+    slots = pages;
+  } else {
+    const wanted = auto ? autoConcurrency(o.acceleration, to - from, config.fps, false) : (o.concurrency as number);
+    segments = splitFrames(from, to, wanted, keyFrameInterval);
+    jobs = [segments];
+    slots = 1;
+  }
+  const pooled = fixed ? [] : project.startTabs(jobs.length);
 
   mkdirSync(dirname(resolve(o.output)), { recursive: true });
   const audioChunks: WireChunk[] = [];
@@ -160,41 +201,79 @@ export async function renderVideo(project: Project, o: VideoOptions, timings: Ti
     if (now.length) await write(now);
   };
   const opened: ReelTab[] = [];
+  // The audio is mixed in the first page. In a deterministic render that is the page that read
+  // the config, and the runs then all get fresh pages.
+  const audioTab = fixed ? configTab : pooled[0]!;
   const audioJob: Promise<{ report: PageAudioReport | null; chunks: WireChunk[] }> = (async () => {
     if (!config.audio) return { report: null, chunks: [] };
     // Audio packets come through the same binding as video, marked segment -1.
-    const first = await tabs[0]!;
+    const first = await audioTab;
     first.sink = sink;
     const report = await project.call<PageAudioReport | null>(first, `audio(${from}, ${to}, ${o.audioBitrate ?? 192e3})`);
     return { report, chunks: audioChunks.splice(0) };
   })();
 
-  let reports: PageVideoReport[];
+  const encode = async (tab: ReelTab, job: Segment[]): Promise<PageVideoReport> => {
+    tab.sink = sink;
+    const options: VideoEncodeOptions = {
+      acceleration: o.acceleration,
+      bitrate: o.bitrate,
+      keyFrameInterval,
+      origin: from,
+      segments: job,
+      queue: o.queue,
+    };
+    const r = await project.call<PageVideoReport>(tab, `render(${JSON.stringify(options)})`);
+    for (const s of job) done[s.index] = true;
+    advance();
+    return r;
+  };
+
+  const reports: PageVideoReport[] = [];
+  let pagesUsed = 0;
   try {
-    reports = await Promise.all(
-      tabs.map(async (ready, p) => {
-        const tab = await ready;
-        opened.push(tab);
-        tab.sink = sink;
-        const options: VideoEncodeOptions = {
-          acceleration: o.acceleration,
-          bitrate: o.bitrate,
-          keyFrameInterval,
-          origin: from,
-          segments: perPage[p]!,
-          queue: o.queue,
-        };
-        const r = await project.call<PageVideoReport>(tab, `render(${JSON.stringify(options)})`);
-        for (const s of perPage[p]!) done[s.index] = true;
-        advance();
-        return r;
-      }),
-    );
+    if (fixed) {
+      // Each slot takes the next run, encodes it in a fresh page and closes the page.
+      let taken = 0;
+      let firstTake = !config.audio;
+      await Promise.all(
+        Array.from({ length: slots }, async () => {
+          for (let j = taken++; j < jobs.length; j = taken++) {
+            const reuse = firstTake;
+            firstTake = false;
+            const head = early.shift();
+            const tab = await (reuse ? project.takeTab() : (head ?? project.openTab()));
+            if (reuse && head) early.unshift(head);
+            opened.push(tab);
+            pagesUsed++;
+            reports.push(await encode(tab, jobs[j]!));
+            tab.sink = null;
+            await project.closeTab(tab);
+          }
+        }),
+      );
+      for (const t of early.splice(0)) void t.then((x) => project.closeTab(x), () => {});
+    } else {
+      pagesUsed = jobs.length;
+      reports.push(
+        ...(await Promise.all(
+          pooled.map(async (ready, p) => {
+            const tab = await ready;
+            opened.push(tab);
+            return encode(tab, jobs[p]!);
+          }),
+        )),
+      );
+    }
     await audioJob;
     await queue;
   } finally {
     for (const t of opened) t.sink = null;
-    if (config.audio) void tabs[0]!.then((t) => (t.sink = null), () => {});
+    if (config.audio) void audioTab.then((t) => (t.sink = null), () => {});
+    if (fixed) {
+      for (const t of opened) void project.closeTab(t);
+      for (const t of early.splice(0)) void t.then((x) => project.closeTab(x), () => {});
+    }
   }
   const descriptions = new Set(reports.map((r) => r.description));
   if (descriptions.size > 1) {
@@ -214,9 +293,10 @@ export async function renderVideo(project: Project, o: VideoOptions, timings: Ti
       audio: audio ? audio.codecString : null,
       width: config.width,
       height: config.height,
-      concurrency: segments.length,
-      pages,
-      segments: Math.max(...perPage.map((p) => p.length)),
+      concurrency: fixed ? slots : segments.length,
+      pages: pagesUsed,
+      segments: Math.max(...jobs.map((p) => p.length)),
+      deterministic: fixed,
       drawMs: reports.map((r) => r.drawMs),
       encodeMs: reports.map((r) => r.encodeMs),
     },

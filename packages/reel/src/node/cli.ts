@@ -23,7 +23,7 @@ import type { RenderResult, VideoOptions } from "./render.ts";
 
 const usage = `reel: video as code, drawn on the GPU, encoded with WebCodecs.
 
-  reel render <entry.ts> [-o out.mp4] [--hw | --sw] [--bitrate 8M] [--concurrency auto] [--frames 0:90]
+  reel render <entry.ts> [-o out.mp4] [--hw | --sw] [--bitrate 8M] [--concurrency auto] [--deterministic] [--frames 0:90]
   reel still  <entry.ts> [--frame N] [-o out.png] [--watch]
   reel sheet  <entry.ts> [--count 12 | --every N | --frames 0,30,90 | --frames a:b] [--columns 4] [--guides] [-o sheet.jpg] [--watch]
   reel check  <entry.ts> [--step N] [--frames a:b] [--title-safe 90] [--min-font-size 24] [--min-contrast 4.5] [--strict] [--watch]
@@ -35,14 +35,16 @@ const usage = `reel: video as code, drawn on the GPU, encoded with WebCodecs.
 
 Options:
   -o, --output    Output file (default out/<entry>.mp4, out/<entry>-<N>.png, out/<entry>-sheet.jpg)
-  --hw            Hardware H.264 encoder (VideoToolbox on macOS)
+  --hw            Hardware H.264 encoder (VideoToolbox on macOS; not deterministic)
   --sw            Software H.264 encoder (the default: the fastest)
   --bitrate       Video bits per second, with k or M (default 8M)
   --audio-bitrate Audio bits per second (default 192k)
-  --concurrency   Runs of frames encoded at the same time, each in its own browser page, joined
-                  without encoding again (default auto: from the cores, the memory and the length)
-  --pages         Pages, in place of --concurrency (advanced)
-  --segments      Encoders per page (default 1; more is not deterministic, see the README)
+  --concurrency   Runs of frames encoded at the same time, joined without encoding again
+                  (default auto: from the cores, the memory and the length)
+  --deterministic The same bytes on every run and for any --concurrency (software only): each run
+                  in its own page, a new encoder every key frame; slower on short videos
+  --pages         Pages, in place of --concurrency (advanced; with --segments, encoders per page)
+  --segments      Encoders per page, with --pages (more than 1 is not deterministic)
   --frames        render, check: a:b is frames a to b-1; sheet: also a list, 0,30,90
   --frame         The frame of a still (default 0)
   --count         sheet: frames spread evenly over the video, first and last in (default 12)
@@ -81,6 +83,7 @@ const options = {
   bitrate: { type: "string", default: "8M" },
   "audio-bitrate": { type: "string", default: "192k" },
   concurrency: { type: "string", default: "auto" },
+  deterministic: { type: "boolean" },
   pages: { type: "string" },
   segments: { type: "string" },
   queue: { type: "string" },
@@ -134,6 +137,7 @@ async function run(argv: string[]): Promise<number> {
     bitrate: string;
     "audio-bitrate": string;
     concurrency: string;
+    deterministic?: boolean;
     pages?: string;
     segments?: string;
     queue?: string;
@@ -246,6 +250,7 @@ async function run(argv: string[]): Promise<number> {
     bitrate: bits(values.bitrate),
     audioBitrate: bits(values["audio-bitrate"]),
     concurrency: values.concurrency === "auto" ? "auto" : count(values.concurrency, "concurrency"),
+    deterministic: values.deterministic,
     pages: values.pages ? count(values.pages, "pages") : undefined,
     segments: values.segments ? count(values.segments, "segments") : undefined,
     from,

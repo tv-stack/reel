@@ -21,6 +21,12 @@ export default defineComposition({
     text({ name: "small", x: 400, y: 160, fontSize: 6, text: "Tiny print" });
     text({ name: "dim", x: 400, y: 200, color: "#222222", text: "Dim on black" });
     text({ name: "missing font", x: 400, y: 240, fontFamily: "No Such Font", text: "Fallback" });
+    text({ name: "squashed", x: 220, y: 170, w: 140, wrap: true, lineHeight: 1.1, text: "Two lines squashed together" });
+    text({ name: "heading", x: 400, y: 280, text: "Heading" });
+    // A card under the heading that covers it once it scales up (around its center).
+    const card = stage.node({ name: "card", x: 400, y: 310, w: 60, h: 30, color: "#3355ff" }, all);
+    text({ name: "badge", x: 220, y: 220, text: "Badge" });
+    stage.node({ name: "sticker", x: 220, y: 222, w: 50, h: 12, color: "#ff3355", allowOverlap: true }, all);
     const broken = "does-not-exist";
     stage.node({ name: "broken", x: 40, y: 250, w: 40, h: 40, src: `/${broken}.png` }, all);
     stage.node({ name: "lost", x: 5000, y: 100, w: 40, h: 40, color: "#ff0000" }, all);
@@ -30,6 +36,7 @@ export default defineComposition({
       // Frames 20 to 39 show nothing: an empty run in the middle.
       all.hidden = frame >= 20 && frame < 40;
       all.alpha = interpolate(frame, [0, 1], [1, 1]) + jitter;
+      card.scale = interpolate(frame, [0, 59], [1, 2.5]);
     };
   },
 });

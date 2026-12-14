@@ -262,7 +262,11 @@ export async function launchChrome(executablePath: string): Promise<CdpBrowser> 
         await Promise.race([exited, new Promise((r) => setTimeout(r, 2000))]);
         if (child.exitCode === null) child.kill("SIGKILL");
       }
-      rmSync(profile, { recursive: true, force: true });
+      // Chrome's helper processes can still be writing to the profile for a moment after the
+      // browser exits: retry, and never fail a command over a temporary folder.
+      try {
+        rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      } catch {}
     },
   };
 }

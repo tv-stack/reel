@@ -2,7 +2,7 @@ import { createRenderer, type Decoded, type ImageDecoder, type Node, type NodePr
 import type { Composition, CompositionConfig, Draw } from "../core/composition.ts";
 import { sequence as makeSequence, type Sequence, type SequenceTiming } from "../core/sequence.ts";
 
-/** The props of a node on the stage: the renderer's, and `wrap` for text. */
+/** The props of a node on the stage: the renderer's, `wrap` for text, `name` and `allowOverlap` for `reel check`. */
 export interface StageNodeProps extends NodeProps {
   /**
    * Text only: lines wrap at `w` (up to `maxLines`). Default `false`: a text with a `w` stays on one
@@ -11,6 +11,11 @@ export interface StageNodeProps extends NodeProps {
   wrap?: boolean;
   /** A name for the node in `reel check`'s problems and in errors (default: its text, image or id). */
   name?: string;
+  /**
+   * The node (and everything in it) may overlap texts on purpose: `reel check` does not report
+   * `text-overlap` or `text-covered` for it.
+   */
+  allowOverlap?: boolean;
 }
 
 /** What the stage knows of a node, for `reel check`. */
@@ -19,6 +24,8 @@ export interface NodeMeta {
   name?: string;
   /** `wrap: true` was asked for. */
   wrap: boolean;
+  /** `allowOverlap: true` was asked for. */
+  allowOverlap?: boolean;
   /** The stack where the node was made (mapped to a source line by the CLI). */
   at?: string;
   /** A sequence's run, on its parent's timeline. */
@@ -274,7 +281,7 @@ export async function mountStage(
       renderer,
       root,
       node(props = {}, parent = root) {
-        const { wrap, name, ...rest } = props;
+        const { wrap, name, allowOverlap, ...rest } = props;
         if (rest.text != null && rest.w && !wrap && rest.maxLines === undefined) rest.maxLines = 1;
         // Where the node is made, for `reel check` (the CLI maps it to a source line).
         const at = new Error().stack;
@@ -290,7 +297,7 @@ export async function mountStage(
           userError?.(node, error);
         };
         const n = renderer.createNode(rest);
-        metas.set(n, { kind: "node", name, wrap: wrap === true, at });
+        metas.set(n, { kind: "node", name, wrap: wrap === true, ...(allowOverlap ? { allowOverlap: true } : {}), at });
         nodes.push(n);
         parent.insert(n);
         return n;
@@ -319,8 +326,13 @@ export async function mountStage(
       adopt(top) {
         const visit = (n: Node) => {
           if (!metas.has(n)) {
-            const extra = n as unknown as { wrap?: unknown; name?: unknown };
-            metas.set(n, { kind: "node", wrap: extra.wrap === true, name: typeof extra.name === "string" ? extra.name : undefined });
+            const extra = n as unknown as { wrap?: unknown; name?: unknown; allowOverlap?: unknown };
+            metas.set(n, {
+              kind: "node",
+              wrap: extra.wrap === true,
+              name: typeof extra.name === "string" ? extra.name : undefined,
+              ...(extra.allowOverlap === true ? { allowOverlap: true } : {}),
+            });
             nodes.push(n);
           }
           for (const c of n.children) visit(c);

@@ -93,6 +93,8 @@ export interface CdpPage {
   navigate(url: string): Promise<void>;
   /** Console messages (`type`, text) and uncaught errors (`error`, text). */
   onLog(fn: (type: string, text: string) => void): void;
+  /** A PNG of the page as shown, at `width` x `height` CSS pixels (for tests of the studio). */
+  screenshot(width: number, height: number): Promise<Buffer>;
   close(): Promise<void>;
 }
 
@@ -242,6 +244,11 @@ export async function launchChrome(executablePath: string): Promise<CdpBrowser> 
         },
         onLog(fn) {
           logs.push(fn);
+        },
+        async screenshot(width, height) {
+          await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
+          const { data } = await send<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
+          return Buffer.from(data, "base64");
         },
         async close() {
           await send("Target.disposeBrowserContext", { browserContextId }).catch(() => {});

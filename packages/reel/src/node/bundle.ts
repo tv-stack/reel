@@ -11,6 +11,7 @@ import type { SourceMapJson } from "./sourcemap.ts";
 const here = dirname(fileURLToPath(import.meta.url));
 const pkgRoot = resolve(here, "../..");
 const runtime = join(pkgRoot, "src/browser/runtime.ts");
+const studioFrame = join(pkgRoot, "src/studio/frame.ts");
 
 /** The renderer's source: REEL_STACK_DIR, or the .stack checkout next to this repo's root. */
 export function rendererEntry(): string {
@@ -202,10 +203,14 @@ function bundleError(e: unknown): ReelError {
   });
 }
 
-export async function bundle(entry: string, cacheDir: string): Promise<Bundle> {
+/**
+ * Bundles a composition for a page: `cli` with the runtime the CLI drives (stills, renders,
+ * checks), `studio` with the player of `reel preview`.
+ */
+export async function bundle(entry: string, cacheDir: string, kind: "cli" | "studio" = "cli"): Promise<Bundle> {
   const t0 = performance.now();
   const abs = resolve(entry);
-  const key = createHash("sha1").update(abs).digest("hex").slice(0, 12);
+  const key = createHash("sha1").update(kind === "cli" ? abs : `${abs}\u0000studio`).digest("hex").slice(0, 12);
   const dir = join(cacheDir, key);
   const jsFile = join(dir, "app.js");
   const manifestFile = join(dir, "manifest.json");
@@ -229,8 +234,11 @@ export async function bundle(entry: string, cacheDir: string): Promise<Bundle> {
   const main = join(dir, "main.ts");
   writeFileSync(
     main,
-    `import composition from ${JSON.stringify(abs)};\nimport { boot, pageError } from ${JSON.stringify(runtime)};\n` +
-      `boot(composition).catch((e) => { window.__reelError = pageError(e, "setup-failed"); });\n`,
+    kind === "cli"
+      ? `import composition from ${JSON.stringify(abs)};\nimport { boot, pageError } from ${JSON.stringify(runtime)};\n` +
+          `boot(composition).catch((e) => { window.__reelError = pageError(e, "setup-failed"); });\n`
+      : // The composition is imported dynamically: an error while it loads is the player's to show.
+        `import { play } from ${JSON.stringify(studioFrame)};\nplay(() => import(${JSON.stringify(abs)}));\n`,
   );
   // Loaded only when the cache misses: a cached render never pays for the bundler.
   const chunk = await bundleModule(main, dirname(abs), abs);

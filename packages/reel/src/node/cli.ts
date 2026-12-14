@@ -27,6 +27,7 @@ const usage = `reel: video as code, drawn on the GPU, encoded with WebCodecs.
   reel still  <entry.ts> [--frame N] [-o out.png] [--watch]
   reel sheet  <entry.ts> [--count 12 | --every N | --frames 0,30,90 | --frames a:b] [--columns 4] [--guides] [-o sheet.jpg] [--watch]
   reel check  <entry.ts> [--step N] [--frames a:b] [--title-safe 90] [--min-font-size 24] [--min-contrast 4.5] [--strict] [--watch]
+  reel preview [entry.ts | dir ...] [--port 3700] [--no-check] [--open]
   reel init   [dir] [--template title|showcase|trailer] [--list] [--force]
   reel add-skills [dir] [--to .claude/skills,.agents/skills]
   reel daemon            Runs the daemon in the foreground (a still, sheet or check starts one in the background)
@@ -55,6 +56,9 @@ Options:
   --min-contrast  check: lowest text contrast ratio (default 4.5; 3 for text of 40 px and up)
   --strict        check: warnings fail too (exit code 1)
   --watch         still, sheet, check: runs again whenever a file of the composition changes
+  --port          preview: the studio's port (default 3700; 0 for any free one)
+  --no-check      preview: do not run reel check after each change
+  --open          preview: opens the studio in the default browser
   --template      init: the template (default title); --list lists them
   --force         init: writes into a folder that has files (same names are overwritten)
   --to            add-skills: comma-separated skill folders (default .claude/skills,.agents/skills)
@@ -81,6 +85,9 @@ const options = {
   segments: { type: "string" },
   queue: { type: "string" },
   template: { type: "string" },
+  port: { type: "string", default: "3700" },
+  "no-check": { type: "boolean" },
+  open: { type: "boolean" },
   list: { type: "boolean" },
   force: { type: "boolean" },
   to: { type: "string" },
@@ -131,6 +138,9 @@ async function run(argv: string[]): Promise<number> {
     segments?: string;
     queue?: string;
     template?: string;
+    port: string;
+    "no-check"?: boolean;
+    open?: boolean;
     list?: boolean;
     force?: boolean;
     to?: string;
@@ -184,6 +194,32 @@ async function run(argv: string[]): Promise<number> {
         `reel: skills installed in ${r.map((d) => rel(d, cwd)).join(", ")}`,
       );
       return 0;
+    }
+    case "preview": {
+      const { startPreview } = await import("./preview.ts");
+      const port = Number(values.port);
+      if (!Number.isInteger(port) || port < 0 || port > 65535) throw new ReelError("usage", `--port must be a port number (got ${values.port})`);
+      const studio = await startPreview({
+        paths: positionals.slice(1),
+        port,
+        cacheDir,
+        publicFlag: values.public,
+        check: !values["no-check"],
+        executablePath: chrome,
+      });
+      print(
+        { url: studio.url, compositions: studio.compositions },
+        `reel studio: ${studio.url} (${studio.compositions.map((c) => c.name).join(", ")}; ctrl-c to stop)`,
+      );
+      if (values.open) {
+        const { spawn } = await import("node:child_process");
+        const opener = process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer" : "xdg-open";
+        spawn(opener, [studio.url], { stdio: "ignore", detached: true }).unref();
+      }
+      const stop = () => void studio.close().then(() => process.exit(0));
+      process.on("SIGINT", stop);
+      process.on("SIGTERM", stop);
+      return new Promise<number>(() => {});
     }
     case "still":
     case "sheet":

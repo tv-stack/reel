@@ -354,6 +354,59 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     rmSync(out);
   }, 120_000);
 
+  it("previews in the studio, reloads on a save on the same frame, and marks check problems", async () => {
+    copyFileSync(join(fixtures, "scene.ts"), join(dir, "studio.ts"));
+    const child = spawn(process.execPath, [bin, "preview", "studio.ts", "solid-text.tsx", "--port", "0", "--json"], { cwd: dir });
+    const browser = await launchChrome(findChrome());
+    try {
+      const started = await new Promise<{ url: string; compositions: { name: string }[] }>((resolve, reject) => {
+        let out = "";
+        child.stdout.setEncoding("utf8");
+        child.stdout.on("data", (d: string) => {
+          out += d;
+          if (out.includes("\n")) resolve(JSON.parse(out.split("\n")[0]!));
+        });
+        child.on("exit", (code) => reject(new Error(`reel preview exited (${code})`)));
+      });
+      expect(started.compositions.map((c) => c.name)).toEqual(["studio.ts", "solid-text.tsx"]);
+      const page = await browser.newPage();
+      const until = async <T>(expression: string, ms = 20_000): Promise<T> => {
+        const t0 = Date.now();
+        for (;;) {
+          const v = await page.evaluate<T>(expression);
+          if (v) return v;
+          if (Date.now() - t0 > ms) throw new Error(`timed out: ${expression}`);
+          await new Promise((wake) => setTimeout(wake, 50));
+        }
+      };
+      await page.navigate(`${started.url}?c=studio.ts`);
+      await until("window.__studio?.config && window.__studio.version === 1");
+      await page.evaluate("window.__studio.seek(40)");
+      await new Promise((wake) => setTimeout(wake, 300));
+      const before = await page.screenshot(800, 500);
+      // A save: the new version is bundled, loads behind the old one, draws frame 40 and is swapped in.
+      writeFileSync(join(dir, "studio.ts"), readFileSync(join(dir, "studio.ts"), "utf8").replace("#101820", "#802010"));
+      const reload = await until<{ version: number; ms: number; frame: number }>("window.__studio.lastReload");
+      expect(reload.version).toBe(2);
+      expect(reload.frame).toBe(40);
+      expect(reload.ms).toBeGreaterThan(0);
+      expect(await page.evaluate("window.__studio.frame")).toBe(40);
+      await new Promise((wake) => setTimeout(wake, 200));
+      expect((await page.screenshot(800, 500)).equals(before)).toBe(false);
+      // The check's problems reach the studio with their frames.
+      await page.navigate(`${started.url}?c=solid-text.tsx`);
+      const codes = await until<string[]>("window.__studio?.problems?.problems.map((p) => p.code)", 40_000);
+      expect(codes).toContain("text-wrapped");
+      // A step with the keys moves one frame.
+      await until("window.__studio.config");
+      await page.evaluate("dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))");
+      expect(await page.evaluate("window.__studio.frame")).toBe(1);
+    } finally {
+      await browser.close();
+      child.kill();
+    }
+  }, 90_000);
+
   it("draws a still again when a file of the composition changes (--watch)", async () => {
     copyFileSync(join(fixtures, "scene.ts"), join(dir, "watched.ts"));
     const child = spawn(process.execPath, [bin, "still", "watched.ts", "--frame", "10", "-o", "w.png", "--watch", "--json"], { cwd: dir });

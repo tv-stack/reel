@@ -42,7 +42,8 @@ describe.skipIf(!hasChrome())("in the browser", () => {
 
   afterAll(async () => {
     await reel("stop").catch(() => {});
-    rmSync(dir, { recursive: true, force: true });
+    // REEL_TEST_KEEP keeps the stills and the daemon's log (CI uploads them when a test fails).
+    if (!process.env.REEL_TEST_KEEP) rmSync(dir, { recursive: true, force: true });
   });
 
   it("renders the same pixels for a frame in a new page and after other frames", async () => {

@@ -272,10 +272,20 @@ export async function mountStage(
   const t1 = performance.now();
 
   /** Draws until no image or text is waiting: a frame never shows a half-loaded scene. */
+  // The renderer's context, to see whether it is lost (a GPU process restart, which happens on
+  // machines without a GPU). The renderer makes every texture again when it is restored.
+  const c = canvas as HTMLCanvasElement;
+  const gl = (c.getContext("webgl") ?? c.getContext("webgl2")) as WebGLRenderingContext | null;
+  const lost = () => gl?.isContextLost() === true;
+  c.addEventListener?.("webglcontextlost", () => console.warn("reel: WebGL context lost"));
+  c.addEventListener?.("webglcontextrestored", () => console.warn("reel: WebGL context restored"));
+
   async function settle(): Promise<void> {
     renderer.flush();
-    for (let i = 0; renderer.stats.pendingUploads > 0; i++) {
-      if (i > 5000) throw new Error("reel: images did not load within 10 s");
+    for (let i = 0; lost() || renderer.stats.pendingUploads > 0; i++) {
+      if (i > 5000) {
+        throw new Error(lost() ? "reel: the WebGL context was lost and not restored" : "reel: images did not load within 10 s");
+      }
       if (failures.length) break;
       await sleep(2);
       renderer.requestFrame();

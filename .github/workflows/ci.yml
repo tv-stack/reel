@@ -25,4 +25,15 @@ jobs:
       - run: pnpm test
         env:
           REEL_CHROME: /usr/bin/google-chrome
+          REEL_TEST_KEEP: "1"
+          REEL_DEBUG: "1"
+      # On a failure: the stills the browser tests made, and the daemon's log with the page's console.
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stills
+          include-hidden-files: true
+          path: |
+            /tmp/reel-test-*/*.png
+            /tmp/reel-test-*/.reel/daemon.log
       - run: pnpm size

@@ -63,7 +63,6 @@ export async function renderVideo(project: Project, o: VideoOptions, timings: Ti
   segments.forEach((s, i) => perPage[Math.floor((i * pages) / segments.length)]!.push(s));
   const tabs = opened.slice(0, pages);
   lap("pages ready");
-  if (process.env.REEL_DEBUG) console.error(tabs.map((t) => t.timings));
 
   mkdirSync(dirname(resolve(o.output)), { recursive: true });
   const audioChunks: WireChunk[] = [];

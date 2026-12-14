@@ -19,6 +19,9 @@
   const below = 300 + stage.fit(title).height + 32;   // y of the next line
   ```
 
+- **A block of lines** (kicker, title, tagline, rating) beside a poster: make the nodes, then
+  `stack(stage, [kicker, title, tagline, rating], { x: 768, gap: 24, centerOn: poster })` from
+  `@js-stack/reel/layout`; it measures each and centers the block on the poster.
 - `stage.measure(text, { fontSize, fontWeight, fontFamily, maxWidth, maxLines })` lays a string
   out without a node.
 - **Fonts**: `await stage.font("Inter", "/Inter-Bold.woff2", { weight: "700" })` in `setup`,
@@ -31,9 +34,10 @@
 - **Contrast**: light text on dark (or the reverse) at 4.5:1 or more. Over a photo, put a shade
   (`color: "#000000aa"`) or a gradient box behind the text, or give it a `shadow`.
 - `textAlign: "center"` centers lines inside `w`; to center a box, set `x = (width - w) / 2`.
-- **A label in a box** (a badge, a button): give the box its size and a row layout that centers,
-  and make the text its child without `x`, `y` or `w`; it is centered both ways, whatever the
-  font's height:
+- **A label in a box** (a badge, a button): `centerIn(stage, label, badge)` from
+  `@js-stack/reel/layout` sets the label's `x` and `y` from its measured size. Or give the box a
+  row layout that centers, and make the text its child without `x`, `y` or `w`; it is centered
+  both ways, whatever the font's height:
 
   ```ts
   const badge = stage.node({ x: 220, y: 140, w: 200, h: 80, radius: 12, color: "#f5c518",

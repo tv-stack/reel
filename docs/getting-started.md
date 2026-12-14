@@ -3,46 +3,52 @@
 ## What you need
 
 - **Node 22.18 or later.** Compositions are TypeScript (or JavaScript); reel bundles them
-  itself, so there is no build step to set up.
-- **A Chromium.** Point `REEL_CHROME` (or `--chrome`) at a Chrome or Chromium binary, or install
-  Playwright's headless shell once: `npx playwright install chromium-headless-shell`. reel finds
-  it in Playwright's cache. It drives the browser itself over the DevTools protocol; Playwright
-  is not a dependency.
+  itself, with no build step and no `package.json` needed in the folder.
+- **A Chromium**: `REEL_CHROME` (or `--chrome`), or Playwright's headless shell installed once
+  with `npx playwright install chromium-headless-shell`. Playwright is not a dependency.
 
 ```sh
 npm i -D @js-stack/reel          # or pnpm add -D, yarn add -D
-npx reel --help
 ```
 
-**No `package.json` needed.** The CLI bundles your entry itself and resolves
-`@js-stack/reel` (and `/solid`, `/react`, `/browser`) to its own copy. A folder with nothing but
-`intro.ts` renders. Install the package next to your files only for your editor's types. Solid
-and React compositions also need `solid-js` or `react` installed where the CLI can find them.
+reel's code is under the AGPL-3.0, or a commercial license for closed products
+([License](license.md)). The videos you render are yours, and the files `reel init` copies are
+MIT-0.
 
-## License in one paragraph
+## The fast path: a template, one check, one render
 
-reel's code is under the AGPL-3.0, or a commercial license for closed products and services
-([License](license.md)). The videos you render are yours, and the files `reel init` copies into
-your project are under MIT-0, so your project stays under whatever license you choose.
+Pick the template closest to the brief, change the text at the top of `scene.ts`, check, render:
 
-## A first video
-
-Start from a template, or write the file yourself:
+| You want | Run |
+| --- | --- |
+| A film intro: poster, title, rating, fade out | `reel init intro --template film` (put the poster at `intro/public/poster.jpg` first; it is kept) |
+| A title card | `reel init intro --template title` |
+| A list of posters or products from data | `reel init list --template showcase` (edit `data.json`) |
+| A trailer cut to music | `reel init promo --template trailer` |
 
 ```sh
-npx reel init intro --template title     # scene.ts, README.md, package.json, tsconfig.json
-cd intro
+reel check intro/scene.ts --sheet      # the problems, and 12 frames of the video in one image
+reel render intro/scene.ts             # out/scene.mp4
 ```
 
+`reel check --sheet` prints each problem with its code, frames, element, `file:line` and a fix,
+and writes `out/scene-sheet.jpg`. Fix what it reports, run it again, then render. The first
+call starts a daemon for the folder (about 0.5 s); later ones take a fraction of a second.
+
+## Your own composition
+
 ```ts
-// scene.ts
+// intro.ts
 import { defineComposition, Easing, interpolate, spring } from "@js-stack/reel";
+import { stack } from "@js-stack/reel/layout";
 
 export default defineComposition({
   width: 1920, height: 1080, fps: 30, durationInFrames: 150, background: "#101820",
   setup(stage) {
-    const title = stage.node({ name: "title", x: 192, y: 440, w: 1536, text: "Hello", fontSize: 140, color: "#ffffff" });
-    const bar = stage.node({ name: "bar", x: 192, y: 620, h: 12, radius: 6, color: "#ff7a00" });
+    const title = stage.node({ name: "title", w: 1536, text: "Hello", fontSize: 140, color: "#ffffff" });
+    const bar = stage.node({ name: "bar", h: 12, w: 900, radius: 6, color: "#ff7a00" });
+    // The title and the bar as one block in the middle of the picture's height.
+    stack(stage, [title, bar], { x: 192, gap: 32, centerOn: { x: 0, y: 0, w: 1920, h: 1080 } });
     const black = stage.cover("#000000");
     return (frame) => {
       title.alpha = interpolate(frame, [0, 15], [0, 1]);
@@ -54,35 +60,30 @@ export default defineComposition({
 });
 ```
 
-- `setup` runs **once**. It makes the nodes and loads anything slow: fonts, images, blurs.
-- The function it returns runs **for each frame** and only sets props. It must depend on
-  `frame` alone: no clocks, no `Math.random()` (use `random(seed)`), no state kept between
-  frames.
-- `stage.cover(color)` is a full-picture node drawn above everything. Fade it in to fade the
-  whole picture.
-
-## The loop
-
-```sh
-reel sheet scene.ts                    # the whole timeline: 12 labelled frames in one image
-reel still scene.ts --frame 75         # one frame at full size
-reel check scene.ts                    # problems, with a fix for each
-reel render scene.ts -o out/intro.mp4  # last
-```
-
-The first still, sheet or check starts a daemon in the background for this folder, in about
-0.5 s. It keeps the browser, the page and the bundle warm, and later calls take under 0.1 s.
-`reel render` uses a running daemon but never starts one. `reel stop` stops the daemon.
-
-For a person, `reel preview` opens the studio: a player and a timeline that reload on every save.
-
-## Files
+- `setup` runs **once**: it makes the nodes, places them, and loads anything slow (fonts,
+  images, blurs).
+- The function it returns runs **for each frame** and only sets props. It depends on `frame`
+  alone: no clocks, no `Math.random()` (use `random(seed)`), no state kept between frames.
+- `stage.cover(color)` is drawn above everything: fade it in to fade the whole picture.
+- [`@js-stack/reel/layout`](guides/layout.md) places nodes by their measured sizes: a block
+  centered on a poster, a row, a label in a badge.
 
 Images, fonts and audio go in `public/` next to the entry and are used from `/`:
-`src: "/poster.jpg"`. `--public dir` picks another folder.
+`src: "/poster.jpg"`.
+
+## Look closer
+
+```sh
+reel still intro.ts --frame 75         # one frame at full size, for a detail
+reel sheet intro.ts --every 15         # another set of frames
+reel preview intro.ts                  # for a person: a player and a timeline that reload on save
+```
+
+`reel render` uses a running daemon but never starts one; `reel stop` stops it.
+[Still, sheet and check](guides/loop.md) has the details.
 
 ## Agents
 
 `reel add-skills` copies the agent skill into `.claude/skills/reel` and `.agents/skills/reel`:
-the loop, the rules, text, timing, audio, the check codes and the common mistakes. Every command
-takes `--json`.
+the fast path above, the layout helpers, the rules, and references for text, timing, audio, the
+check codes and the common mistakes. Every command takes `--json`.

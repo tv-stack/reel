@@ -358,6 +358,8 @@ export interface SheetOptions {
   tileWidth?: number;
   /** Title-safe guides on each tile (share of the picture, 0 for none). */
   guides?: number;
+  /** Draws frames with a failed asset or a text that does not fit, instead of failing (check --sheet). */
+  lenient?: boolean;
 }
 
 export interface SheetResult {
@@ -383,7 +385,7 @@ export async function renderSheet(project: Project, o: SheetOptions, timings: Ti
   const token = randomUUID();
   const file = project.server.expectUpload(token);
   const url = `${project.server.url}__reel/upload/${token}`;
-  const sheet = { frames, columns, tileWidth: o.tileWidth ?? 480, guides: o.guides ?? 0 };
+  const sheet = { frames, columns, tileWidth: o.tileWidth ?? 480, guides: o.guides ?? 0, lenient: o.lenient === true };
   const r = await project.call<{ warnings: string[] }>(
     tab!,
     `sheet(${JSON.stringify(sheet)}, ${JSON.stringify(type)}, 0.9, ${JSON.stringify(url)})`,

@@ -77,6 +77,7 @@ for (const file of [...files(join(out, "src/node")), ...files(join(out, "src/sha
 const entries = {
   index: "src/index.ts",
   browser: "src/browser/index.ts",
+  layout: "src/layout.ts",
   solid: "src/solid.ts",
   "solid/jsx-runtime": "src/solid/jsx-runtime.ts",
   react: "src/react.ts",
@@ -155,6 +156,7 @@ const bare = {
   "@tv-stack/renderer": "renderer/index.js",
   "@tv-stack/focus": "focus/index.js",
   "@js-stack/reel/solid": "reel/solid.js",
+  "@js-stack/reel/layout": "reel/layout.js",
   "@js-stack/reel/react": "reel/react.js",
   "@js-stack/reel": "reel/index.js",
 };

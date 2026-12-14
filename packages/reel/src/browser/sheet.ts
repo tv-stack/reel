@@ -10,6 +10,8 @@ export interface SheetOptions {
   tileWidth: number;
   /** Draw the title-safe area (this share of the picture) on each tile; 0 for none. */
   guides: number;
+  /** Draw frames whose assets failed or whose texts do not fit (`reel check --sheet`, which reports them). */
+  lenient?: boolean;
 }
 
 /** Draws the sheet of `frames` on a new canvas and returns it. */
@@ -32,7 +34,7 @@ export async function drawSheet(stage: MountedStage, source: HTMLCanvasElement, 
   ctx.textBaseline = "middle";
   for (let i = 0; i < o.frames.length; i++) {
     const frame = o.frames[i]!;
-    await stage.draw(frame);
+    await stage.draw(frame, { lenient: o.lenient === true });
     const x = gap + (i % cols) * (tw + gap);
     const y = gap + Math.floor(i / cols) * (th + gap);
     ctx.drawImage(source, x, y, tw, th);

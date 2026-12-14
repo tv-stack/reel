@@ -37,6 +37,7 @@ when there is an error (`--strict`: or a warning).
 | `asset-failed` | error | An image, font or audio file did not load in the page | Put it in `public/`, use `"/name.ext"` |
 | `asset-missing` | error | A path like `"/name.jpg"` in the source has no file in `public/` | Add the file or fix the path |
 | `nondeterministic` | error | `Math.random()`, `Date.now()`, `new Date()` or `performance.now()` in the source | `random(seed)`; compute from `frame` |
+| `off-center` | info | Two or more texts beside an image (a title block next to a poster) whose middle is visibly above or below the image's middle, lined up with neither its top nor its bottom | Move the block by the pixels it says, or `stack(stage, items, { x, gap, centerOn: image })` from `@js-stack/reel/layout` |
 | `audio-out-of-range` | warning | An audio track starts after the last frame | Lower its `from` |
 | `bundle-failed`, `composition-invalid`, `setup-failed`, `pose-failed` | error | The composition did not build or start (one problem, with `file:line`) | Fix the code at `file:line` |
 
@@ -44,6 +45,9 @@ Motion is not judged for texts: a text sliding in from the edge or fading is che
 area, contrast and overlap only where it rests (same box and alpha as a neighbouring checked
 frame). Covering is judged at every checked frame, in motion too: a box over the whole picture
 (the next scene's background) is not reported.
+
+`off-center` judges the block once it is whole (the samples where it has the most parts) and
+only at rest; an image that slowly scales still counts, as its middle stays put.
 
 **Intended overlap.** A sticker on a title, a frame around a caption: set `allowOverlap: true`
 on the node (or a parent; in JSX, the `allowOverlap` prop) and `text-overlap` and `text-covered`

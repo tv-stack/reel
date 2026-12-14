@@ -2,6 +2,19 @@
 
 Write, look, check, and render last. Each look is cheap, so look at every change.
 
+## `reel check --sheet`: the whole loop in one call
+
+```sh
+reel check scene.ts --sheet                 # problems, and out/scene-sheet.jpg
+reel check scene.ts --sheet -o look.jpg --guides --json
+```
+
+It checks the video and draws the contact sheet from the same page: 12 frames spread over the
+checked range, plus the first frame of each error and warning, so the tile of a problem is in
+the image. The sheet's flags (`--count`, `--every`, `--columns`, `--tile-width`, `--guides`)
+apply, and `--json` adds `sheet: { output, frames, problemFrames }` to the report. On a 10 s
+video it takes 0.4 to 0.6 s warm. Run it after writing and after each fix; then render.
+
 ## `reel sheet`: the whole timeline in one image
 
 ```sh
@@ -53,7 +66,8 @@ It exits with 1 when there is an error. What it finds: text cut or too tall; tex
 without `wrap`; texts on top of each other; an image or box that covers a text, even only while
 it scales; text outside the title-safe area, too small or low in contrast; `lineHeight` used as
 a multiplier; missing fonts and files; elements never on screen; empty frames; audio past the
-end; clocks and `Math.random()` in the source. Every code is in the
+end; clocks and `Math.random()` in the source; a text block beside an image that sits visibly
+off its middle (`off-center`, see [Layout](layout.md)). Every code is in the
 [CLI reference](../reference/cli.md#check-codes).
 
 **Intended overlaps.** A sticker on a title, or a frame around a caption, is meant to sit on a

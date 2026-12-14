@@ -8,7 +8,7 @@ Guides, the API and CLI references and examples with their videos are on the doc
 from `docs/` in the repository); runnable examples are in `examples/`.
 
 - [Quick start](#quick-start)
-- [The agent loop](#the-agent-loop): `sheet`, `still`, `check`, JSON errors, skills
+- [The agent loop](#the-agent-loop): `check --sheet`, `sheet`, `still`, JSON errors, skills
 - [Templates](#templates)
 - [The studio](#the-studio-reel-preview) (`reel preview`)
 - [The CLI](#the-cli)
@@ -17,6 +17,7 @@ from `docs/` in the repository); runnable examples are in `examples/`.
 - [The stage](#the-stage) (what `setup` gets)
 - [Solid](#solid-js-stackreelsolid) (`@js-stack/reel/solid`)
 - [React](#react-js-stackreelreact) (`@js-stack/reel/react`)
+- [Layout](#layout-js-stackreellayout) (`@js-stack/reel/layout`)
 - [In a web page](#in-a-web-page-js-stackreelbrowser) (`@js-stack/reel/browser`)
 - [Error codes](#error-codes)
 - [Check codes](#check-codes)
@@ -58,7 +59,7 @@ reel preview intro.ts                           # the studio: play, scrub, edit 
 ```
 
 **No `package.json` needed.** The CLI bundles the entry itself and resolves `@js-stack/reel`
-(and `/solid`, `/react`, `/browser`) to its own copy, so a folder with nothing but `intro.ts`
+(and `/solid`, `/react`, `/browser`, `/layout`) to its own copy, so a folder with nothing but `intro.ts`
 renders. Install the package next to the file (`npm i -D @js-stack/reel`) only for your
 editor's types; Solid and React compositions also need `solid-js` or `react` where the CLI can
 find them (`reel init` writes a `package.json` with them).
@@ -68,10 +69,9 @@ find them (`reel init` writes a `package.json` with them).
 reel is made to be driven by an agent (or a person) in a tight loop: write, look, check, render.
 
 ```sh
-reel init intro --template title         # a starting point (see Templates)
-reel sheet intro/scene.ts                # 12 frames of the whole video in one labelled image
-reel still intro/scene.ts --frame 75     # one frame at full size
-reel check intro/scene.ts                # problems: code, frames, element, file:line, fix
+reel init intro --template film          # a starting point (see Templates)
+reel check intro/scene.ts --sheet        # problems, and 12 frames of the whole video in one image
+reel still intro/scene.ts --frame 75     # one frame at full size, for a detail
 reel render intro/scene.ts               # the MP4
 ```
 
@@ -84,6 +84,12 @@ reel render intro/scene.ts               # the MP4
   stable `code`, a `severity`, the frames, the element (its `path` of names, and the `file:line`
   that made it) and a `suggestion`. It exits with 1 when there is an error. See
   [Check codes](#check-codes).
+- **`reel check --sheet`** does both in one call, from the same page: the problems, and the
+  sheet of the checked range with the first frame of each error and warning added
+  (`sheet.problemFrames`), at `-o` (default `out/<entry>-sheet.jpg`). The sheet's flags
+  (`--count`, `--every`, `--columns`, `--tile-width`, `--guides`) apply. One check with its sheet
+  of a 10 s video takes 0.4 to 0.6 s warm. It is the loop the skill teaches: check with the
+  sheet after writing and after each fix, then render.
 - **`--json`** on every command prints the result, or `{ "ok": false, "error": { "code",
   "message", "hint", "file", "line", "column" } }`. See [Error codes](#error-codes).
 - **`--watch`** (still, sheet, check) runs again whenever a file under the entry's folder or its
@@ -96,10 +102,12 @@ reel render intro/scene.ts               # the MP4
 
 `reel init [dir] --template <name>` writes a ready composition (`scene.ts`, its `README.md` and
 anything it needs; a `package.json` and `tsconfig.json` when the folder has none). `reel init
---list` lists them. Each checks clean with `reel check`.
+--list` lists them. Each checks clean with `reel check`. A file the folder already has under
+`public/` (your `poster.jpg`) is kept, not replaced by the template's (`kept` in `--json`).
 
 | Template | What | |
 | --- | --- | --- |
+| [`film`](templates/film/README.md) | A film intro: a blurred copy of the poster behind it, the poster, a text block centered on it with `@js-stack/reel/layout` (kicker, title shrunk to fit, meta, a rating badge and a certificate), a fade to black (10 s). Uses `public/poster.jpg` (a placeholder when there is none) | ![film](templates/film/still.jpg) |
 | [`title`](templates/title/README.md) | A title card: kicker, a title shrunk to fit one line, a line, a subtitle, a fade to black (5 s) | ![title](templates/title/still.jpg) |
 | [`showcase`](templates/showcase/README.md) | Cards from `data.json` (poster or gradient, title, meta, rating) sliding in and lit in turn; the length follows the data | ![showcase](templates/showcase/still.jpg) |
 | [`trailer`](templates/trailer/README.md) | A product trailer cut on the beat of a music track it writes (`public/music.wav`): name, features, a number, a call to action (12 s) | ![trailer](templates/trailer/still.jpg) |
@@ -147,10 +155,10 @@ reel render <entry> [-o out.mp4] [--hw | --sw] [--bitrate 8M] [--audio-bitrate 1
 reel still  <entry> [--frame N] [-o out.png|.jpg|.webp] [--watch] [--no-daemon] [--json]
 reel sheet  <entry> [--count 12 | --every N | --frames 0,30,90 | --frames a:b] [--columns 4]
                     [--tile-width 480] [--guides] [-o sheet.jpg|.png|.webp] [--watch] [--json]
-reel check  <entry> [--step N] [--frames a:b] [--title-safe 90] [--min-font-size 24]
-                    [--min-contrast 4.5] [--strict] [--watch] [--json]
+reel check  <entry> [--sheet [-o sheet.jpg]] [--step N] [--frames a:b] [--title-safe 90]
+                    [--min-font-size 24] [--min-contrast 4.5] [--strict] [--watch] [--json]
 reel preview [entry | dir ...] [--port 3700] [--no-check] [--open] [--public dir]
-reel init   [dir] [--template title|showcase|trailer] [--list] [--force] [--json]
+reel init   [dir] [--template film|title|showcase|trailer] [--list] [--force] [--json]
 reel add-skills [dir] [--to .claude/skills,.agents/skills] [--json]
 reel daemon         # the daemon in the foreground
 reel stop           # stops this folder's daemon
@@ -158,7 +166,7 @@ reel stop           # stops this folder's daemon
 
 | Option | What | Default |
 | --- | --- | --- |
-| `-o, --output` | Output file | `out/<entry>.mp4`, `out/<entry>-<N>.png`, `out/<entry>-sheet.jpg` |
+| `-o, --output` | Output file (check: the sheet's, and implies `--sheet`) | `out/<entry>.mp4`, `out/<entry>-<N>.png`, `out/<entry>-sheet.jpg` |
 | `--sw` / `--hw` | Software H.264 (OpenH264) or hardware (VideoToolbox on macOS; never deterministic): see [Rendering](#rendering-parallel-software-or-hardware) | `--sw` |
 | `--bitrate` | Video bits per second (`k`, `M`) | `8M` |
 | `--audio-bitrate` | Audio bits per second | `192k` |
@@ -167,7 +175,7 @@ reel stop           # stops this folder's daemon
 | `--pages`, `--segments` | Advanced, in place of `--concurrency`: pages, and encoders per page | |
 | `--frames` | render, check: `a:b` renders frames `a` to `b - 1`; sheet: also a list, `0,30,90` | all |
 | `--frame` | The frame of a still | `0` |
-| `--count` | sheet: frames spread evenly, first and last in | `12` |
+| `--count` | sheet (and check `--sheet`): frames spread evenly, first and last in | `12` |
 | `--every` | sheet: one frame every N | |
 | `--columns` | sheet: tiles per row | 4 (3 for up to 9 tiles) |
 | `--tile-width` | sheet: tile width in pixels | `480` |
@@ -177,6 +185,7 @@ reel stop           # stops this folder's daemon
 | `--min-font-size` | check: smallest text, in px of a 1080-line picture | `24` |
 | `--min-contrast` | check: lowest text contrast ratio (3 for text of 40 px and up) | `4.5` |
 | `--strict` | check: warnings fail too | off |
+| `--sheet` | check: also writes the contact sheet of the checked range (12 frames, and each error's and warning's first frame), from the same page | off |
 | `--watch` | still, sheet, check: runs again on every change | off |
 | `--template`, `--list`, `--force` | init: the template; list them; write into a folder with files | `title` |
 | `--to` | add-skills: comma-separated skill folders | `.claude/skills,.agents/skills` |
@@ -537,6 +546,61 @@ of its own, whose instances are the renderer's nodes) before the frame is drawn.
 numbers go only inside `<text>`. Effects (`useEffect`) run after the commit and must not change
 what a frame shows: compute everything from the frame while rendering.
 
+## Layout (`@js-stack/reel/layout`)
+
+Places nodes by their measured sizes, so nothing is aligned by eye: a text block centered on a
+poster, a rating row with its parts' middles in line, a label in the middle of its badge. Each
+function sets the items' `x` and `y` and returns their boxes. Texts are measured with the
+stage's own layout (one line, or wrapped at `w` with `wrap`), so the boxes are the ones
+`reel check` judges. It draws nothing and imports no renderer (about 1 kB gzip).
+
+```ts
+import { centerIn, row, stack } from "@js-stack/reel/layout";
+
+// in setup, after the nodes are made:
+row(stage, [badge, outOf, certificateBox], { gap: 24 });      // side by side, middles in line
+centerIn(stage, score, badge);                                // the score in the middle of its badge
+stack(stage, [kicker, title, meta, rating], { x: 768, gap: [16, 20, 44], centerOn: poster });
+const homes = [kicker, title, meta, rating].map((n) => n.y);  // animate around these: n.y = home + offset
+```
+
+| Function | What |
+| --- | --- |
+| `stack(stage, items, options?)` | Items in a column, one under the other; returns `{ x, y, w, h, items }` (the block's box and each item's) |
+| `row(stage, items, options?)` | Items side by side; their middles in line unless `align` says otherwise |
+| `centerIn(stage, item, box, { axis? })` | The item in the middle of `box` (a box or a node): `axis` `"x"`, `"y"` or `"both"` (default). When `box` is the item's parent node, the item is centered inside it |
+| `boxOf(stage, item)` | The item's box in its parent's space: a text's laid-out lines, a box by its `w` and `h`, a group without a size by the union of its children |
+
+Options of `stack` and `row` (`StackOptions`):
+
+| Option | What | Default |
+| --- | --- | --- |
+| `gap` | Pixels between one item and the next; a list gives each gap in turn (the last repeats) | `0` |
+| `x`, `y` | The block's left and top edges | centered on `centerOn`, else the first item's |
+| `centerOn` | A box `{ x, y, w, h }` or a node to center the block on; with `x` given only the height is centered (a column beside a poster), with `y` only the width | none |
+| `align` | `"start"`, `"center"` or `"end"`: how items line up across the block | `"start"` (stack), `"center"` (row) |
+
+- **Items** are nodes (plain TypeScript) or props objects (`ItemProps`: `x y w h text fontSize
+  fontFamily fontWeight lineHeight maxLines wrap`). In Solid and React, get the stage with
+  `useStage()`, place props objects, and pass the returned boxes' numbers to the elements:
+
+  ```tsx
+  const stage = useStage();
+  const [title, tagline] = stack(
+    stage,
+    [{ text: "Night Train", fontSize: 40 }, { text: "One ticket. No return.", fontSize: 20 }],
+    { x: 260, gap: 12, centerOn: { x: 60, y: 60, w: 160, h: 240 } },
+  ).items;                                       // the boxes, in the order passed
+  return <text x={title.x} y={title.y} fontSize={40} color="#ffffff">Night Train</text>;   // and the tagline
+  ```
+
+- **Groups.** A node made with no size (`stage.node({ name: "rating" })`) with children placed
+  by `row` measures as the union of its children: a row goes into a stack as one item.
+- **Coordinates** are in the items' parent space: lay out siblings together. `scale` is left out
+  (a node scales around its center, so its middle stays put).
+- **Frames.** The helpers only compute numbers in `setup` (or a component); a frame still
+  depends on `frame` alone, and `--deterministic` renders are unchanged.
+
 ## In a web page (`@js-stack/reel/browser`)
 
 The same compositions render inside a page, with nothing leaving it:
@@ -591,7 +655,8 @@ the bundle's source map) when the error comes from it. A code never changes mean
 ## Check codes
 
 `reel check` prints problems in this shape (`--json`: the whole report, `{ ok, entry, frames:
-{ from, to, step, checked }, summary: { errors, warnings, info }, problems, timings }`):
+{ from, to, step, checked }, summary: { errors, warnings, info }, problems, timings }`, and with
+`--sheet` also `sheet: { output, frames, problemFrames }`):
 
 ```json
 {
@@ -629,6 +694,7 @@ with its own `file` and `line`).
 | `asset-failed` | error | An image, font or audio file did not load in the page |
 | `asset-missing` | error | A path like `"/name.jpg"` in the source (or a JSON file it imports) has no file in the public folder |
 | `nondeterministic` | error | `Math.random()`, `Date.now()`, `new Date()` or `performance.now()` in the source |
+| `off-center` | info | Two or more texts beside an image (a title block next to a poster, in one column) whose middle is visibly above or below the image's middle (more than 12 px and 4% of its height), lined up with neither its top nor its bottom. Judged at rest, once the block is whole; an image that slowly scales counts. `element` is the block's top text, `other` the image; the message says how many pixels to move it. Place it with `stack(..., { centerOn })` from [`@js-stack/reel/layout`](#layout-js-stackreellayout) |
 | `audio-out-of-range` | warning | An audio track starts after the last frame |
 | `bundle-failed`, `composition-invalid`, `setup-failed`, `pose-failed` | error | The composition did not build or start: one problem with its `file:line` |
 

@@ -248,6 +248,71 @@ export async function checkStage(
     return same(history[e.sample - 1]) || same(history[e.sample + 1]);
   };
 
+  /**
+   * A block of texts beside an image (a title, a tagline and a rating next to a poster) whose
+   * middle is visibly above or below the image's middle, while its top and bottom line up with
+   * neither of the image's edges: placed by eye. Only nodes at rest count; the block takes in
+   * the boxes and badges beside the image as well as the texts. A block that builds up (its
+   * lines fade in one by one) is judged once it is whole: at the samples where it has the most
+   * parts.
+   */
+  const blocks = new Map<string, { parts: number; frames: number[]; problem: Omit<PageProblem, "frames"> | null }>();
+  const offCenter = (seen: Seen[], resting: Seen[]): void => {
+    const still = seen.filter((e) => e.alpha > 0.3 && e.onScreen && steady(e) && !allowed(e.node));
+    const whole = (b: Box) => b.x0 <= 1 && b.y0 <= 1 && b.x1 >= W - 1 && b.y1 >= H - 1;
+    // An image may scale slowly the whole time (a push in): its middle staying put is enough.
+    const middle = (b: Box) => (b.y0 + b.y1) / 2;
+    const settled = (e: Seen) => {
+      const same = (o2: Seen[] | undefined) => {
+        const x = o2?.find((y) => y.node === e.node);
+        return !!x && Math.abs(middle(x.rect) - middle(e.rect)) < 0.5 && Math.abs((x.rect.x0 + x.rect.x1) / 2 - (e.rect.x0 + e.rect.x1) / 2) < 0.5;
+      };
+      return o.frames.length === 1 || same(history[e.sample - 1]) || same(history[e.sample + 1]);
+    };
+    const images = seen.filter((e) => e.node.src && e.alpha > 0.3 && e.onScreen && settled(e) && !allowed(e.node));
+    for (const img of images) {
+      const r = img.rect;
+      const ih = r.y1 - r.y0;
+      if (!img.node.src || whole(r) || ih < H * 0.15 || r.x1 - r.x0 < W * 0.08) continue;
+      for (const side of ["right", "left"] as const) {
+        const near = (b: Box) =>
+          side === "right" ? b.x0 >= r.x1 - 1 && b.x0 - r.x1 <= W * 0.25 : b.x1 <= r.x0 + 1 && r.x0 - b.x1 <= W * 0.25;
+        const across = (b: Box) => b.y1 > r.y0 && b.y0 < r.y1;
+        const beside = resting.filter((t) => !allowed(t.node) && near(t.text!) && across(t.text!));
+        if (beside.length < 2) continue;
+        // The block is the column of the text nearest the image: the texts and boxes whose
+        // spans across overlap that text's (other texts further out are another block).
+        const gap = (b: Box) => (side === "right" ? b.x0 - r.x1 : r.x0 - b.x1);
+        const first = beside.reduce((a, b) => (gap(b.text!) < gap(a.text!) ? b : a)).text!;
+        const inColumn = (b: Box) => b.x1 > first.x0 && b.x0 < first.x1;
+        const texts = beside.filter((t) => inColumn(t.text!));
+        if (texts.length < 2) continue;
+        const boxes = still.filter((e) => e.node.text == null && !e.node.src && !whole(e.rect) && e.rect.y1 - e.rect.y0 < ih && near(e.rect) && across(e.rect) && inColumn(e.rect));
+        const parts = [...texts.map((t) => t.text!), ...boxes.map((e) => e.rect)];
+        const key = `offcenter:${img.node.id}:${side}`;
+        let block = blocks.get(key);
+        if (!block || parts.length > block.parts) blocks.set(key, (block = { parts: parts.length, frames: [], problem: null }));
+        else if (parts.length < block.parts) continue;
+        const y0 = Math.min(...parts.map((b) => b.y0));
+        const y1 = Math.max(...parts.map((b) => b.y1));
+        const off = (y0 + y1) / 2 - (r.y0 + r.y1) / 2;
+        const edge = 4 + ih * 0.02;
+        if (Math.abs(off) <= Math.max(12, ih * 0.04) || Math.abs(y0 - r.y0) <= edge || Math.abs(y1 - r.y1) <= edge) continue;
+        const top = texts.reduce((a, b) => (b.text!.y0 < a.text!.y0 ? b : a));
+        const px = Math.round(Math.abs(off));
+        block.frames.push(img.frame);
+        block.problem ??= {
+          code: "off-center",
+          severity: "info",
+          message: `the text block ${side} of ${label(img.node)} (y ${Math.round(y0)} to ${Math.round(y1)}, middle ${Math.round((y0 + y1) / 2)}) is ${px} px ${off < 0 ? "above" : "below"} the image's middle (${Math.round((r.y0 + r.y1) / 2)}), and lines up with neither its top nor its bottom`,
+          suggestion: `Move the block ${off < 0 ? "down" : "up"} ${px} px, or place it with stack(stage, [title, ...], { x, gap, centerOn: image }) from @js-stack/reel/layout. To line it up with the image's top or bottom instead, put that edge there.`,
+          element: ref(top.node),
+          other: ref(img.node),
+        };
+      }
+    }
+  };
+
   for (const seen of history) {
     const resting = seen.filter((e) => e.text && e.alpha > 0.3 && e.onScreen && steady(e));
     for (const e of seen) {
@@ -367,6 +432,7 @@ export async function checkStage(
         }
       }
     }
+    offCenter(seen, resting);
     // Texts covered by an element drawn after them (an image, a filled box, a border), in motion
     // or not: a card that scales up over a heading is caught at every frame it covers it.
     const opacity = (e: Seen): number => {
@@ -425,6 +491,12 @@ export async function checkStage(
         if (framesBefore.length) problems.get(key)!.frames.unshift(...framesBefore);
       }
     }
+  }
+
+  for (const [key, b] of blocks) {
+    if (!b.problem || !b.frames.length) continue;
+    report(key, b.problem);
+    problems.get(key)!.frames = b.frames;
   }
 
   for (const [n, sh] of shown) {

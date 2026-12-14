@@ -31,6 +31,8 @@ export interface InitResult {
   template: string;
   entry: string;
   files: string[];
+  /** Assets the folder already had, kept in place of the template's (public/poster.jpg). */
+  kept?: string[];
 }
 
 /** Copies template `name` into `dir` (made if needed) and makes the files it generates. */
@@ -40,7 +42,11 @@ export function init(dir: string, name: string, o: { force?: boolean } = {}): In
     throw new ReelError("template-not-found", `no template ${JSON.stringify(name)}; there are ${templates().map((x) => x.name).join(", ")}`);
   }
   const from = join(templatesDir, name);
-  const files = list(from).filter((f) => !DOCS_ONLY.has(f));
+  // An asset the folder already has (the user's own public/poster.jpg) is kept, not replaced
+  // by the template's placeholder.
+  const isAsset = (f: string) => /^public[\\/]/.test(f);
+  const kept = list(from).filter((f) => !DOCS_ONLY.has(f) && isAsset(f) && existsSync(join(dir, f)));
+  const files = list(from).filter((f) => !DOCS_ONLY.has(f) && !kept.includes(f));
   const clash = files.filter((f) => existsSync(join(dir, f)));
   if (clash.length && !o.force) {
     throw new ReelError("target-not-empty", `${dir} already has ${clash.slice(0, 3).join(", ")}${clash.length > 3 ? ", ..." : ""}`);
@@ -103,7 +109,7 @@ export function init(dir: string, name: string, o: { force?: boolean } = {}): In
     );
     files.push("tsconfig.json");
   }
-  return { dir, template: name, entry: join(dir, t.entry), files };
+  return { dir, template: name, entry: join(dir, t.entry), files, ...(kept.length ? { kept } : {}) };
 }
 
 /** The default folders agents read skills from. */

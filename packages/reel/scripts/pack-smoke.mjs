@@ -40,10 +40,22 @@ try {
   cpSync(scene, join(loose, "scene.ts"));
   run(reel, ["still", "scene.ts", "--frame", "30", "-o", "f.png", "--no-daemon"], loose);
 
+  // The film template, which imports @js-stack/reel/layout, checked with its sheet in one call.
+  const film = join(dir, "film");
+  run(reel, ["init", film, "--template", "film"], dir);
+  const filmCheck = JSON.parse(run(reel, ["check", "scene.ts", "--sheet", "--no-daemon", "--json"], film));
+  if (!filmCheck.ok || filmCheck.problems.length || !existsSync(join(film, filmCheck.sheet.output))) {
+    throw new Error(`pack-smoke: film check --sheet: ${JSON.stringify(filmCheck)}`);
+  }
+
+  // The layout entry in Node, from dist/.
+  const placed = run("node", ["--input-type=module", "-e", 'import { row } from "@js-stack/reel/layout"; console.log(row(null, [{ w: 10, h: 4 }, { w: 5, h: 8 }], { gap: 2 }).w);'], project).trim();
+  if (placed !== "17") throw new Error(`pack-smoke: row gave ${placed}`);
+
   // The core in Node, from dist/.
   const value = run("node", ["--input-type=module", "-e", 'import { interpolate } from "@js-stack/reel"; console.log(interpolate(5, [0, 10], [0, 1]));'], project).trim();
   if (value !== "0.5") throw new Error(`pack-smoke: interpolate gave ${value}`);
-  console.log(`pack-smoke: installed ${tarball.split("/").pop()}; still, check, render and import work`);
+  console.log(`pack-smoke: installed ${tarball.split("/").pop()}; still, check, render, the film template and imports work`);
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

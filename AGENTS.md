@@ -8,7 +8,9 @@ audio, a Solid adapter, a browser entry). Phase 2: agent-first (`reel sheet`, `r
 errors with stable codes, skills, templates). Phase 3: studio and speed (`reel preview`, parallel
 pages joined without re-encoding, `--hw`, the React adapter, deterministic images and blurs). Phase 4: launch readiness (fast renders by default with
 `--deterministic` for identical bytes, the `text-covered` and `line-height-small` checks, the
-docs site, examples, the benchmark page). Numbers: `bench/RESULTS.md`. Full API reference:
+docs site, examples, the benchmark page). Phase 5: agents faster (`reel check --sheet`, the
+`@js-stack/reel/layout` helpers and the `off-center` check, the `film` template, a shorter
+task-shaped skill). Numbers: `bench/RESULTS.md`. Full API reference:
 `packages/reel/README.md`.
 
 ## Layout
@@ -22,6 +24,7 @@ docs site, examples, the benchmark page). Numbers: `bench/RESULTS.md`. Full API 
 | `packages/reel/src/browser/check.ts`, `sheet.ts` | The rendered half of `reel check` (text boxes, safe area, sizes, contrast from pixels, off-screen, empty frames); the contact sheet |
 | `packages/reel/src/browser/encode.ts`, `audio.ts` | `VideoEncoder` on runs of frames; the audio mix (`OfflineAudioContext`) and `AudioEncoder` |
 | `packages/reel/src/browser/index.ts` | `@js-stack/reel/browser`: `mount`, `renderToBlob` (MP4 in any page) |
+| `packages/reel/src/layout.ts` | `@js-stack/reel/layout`: `stack`, `row`, `centerIn`, `boxOf` (place nodes or props objects by measured sizes; no renderer import) |
 | `packages/reel/src/solid.ts` | `@js-stack/reel/solid`: `defineSolidComposition`, `useCurrentFrame`, `Sequence`, `Series` |
 | `packages/reel/src/react.ts`, `src/react/` | `@js-stack/reel/react`: `defineReactComposition` (a react-reconciler host), the same hooks and components as Solid; its JSX runtime |
 | `packages/reel/src/studio/ui.ts`, `frame.ts` | The studio page of `reel preview` (player, timeline, problems, data editor) and the page each composition plays in (an iframe) |
@@ -34,13 +37,14 @@ docs site, examples, the benchmark page). Numbers: `bench/RESULTS.md`. Full API 
 | `packages/reel/src/node/errors.js` | `ReelError` and the error codes (plain JS, like client.js); printed as text or `--json` |
 | `packages/reel/src/node/check.ts`, `sourcemap.ts` | `reel check`: static checks, merging the page's problems into frame ranges, mapping stacks to `file:line` |
 | `packages/reel/src/node/init.ts` | `reel init` (templates) and `reel add-skills` |
-| `packages/reel/templates/` | The templates of `reel init`: `title`, `showcase` (data.json), `trailer` (music); each with a README and a still |
+| `packages/reel/templates/` | The templates of `reel init`: `film` (poster intro, uses `public/poster.jpg`), `title`, `showcase` (data.json), `trailer` (music); each with a README and a still |
 | `packages/reel/skills/reel/` | The agent skill (`SKILL.md` and `reference/`) that `reel add-skills` installs |
 | `packages/reel/test` | vitest: core units, and browser tests through the CLI (skipped without a Chrome) |
 | `packages/reel/scripts/size.mjs` | The size check (`pnpm size`) |
 | `packages/reel/scripts/pack.mjs`, `pack-smoke.mjs` | The package as published (`pnpm pack:reel` → `packages/reel/.pack`: the CLI as JavaScript, the renderer vendored, bundled entries, declarations) and its smoke test (installs the tarball in an empty folder and renders from it) |
 | `.changeset/`, `packages/reel/CHANGELOG.md`, `RELEASING.md` | Changesets, the changelog and how a release is published (`.github/workflows/release.yml`, by hand or by tag only) |
 | `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `.github/ISSUE_TEMPLATE/` | For contributors |
+| `bench/agent/` | The agent test: `brief.md` (the brief every run gets), `run.mjs` (three fresh agents at once, each in its own folder with the docs and the skill), each run's source, `LOG.md` and a frame |
 | `bench/` | The benchmark: the three scenes in reel and in the other tools, `run.mjs`, results; `encode.mjs` (parallel, hardware, quality), `preview.mjs` (reload time), `reel/scenes/long/` (60 s scenes) |
 | `docs/` | The docs site: Markdown pages, `build.mjs` (pages, API and CLI references generated from the source and README, the benchmark page from `bench/results.json`, examples; `--media` renders their videos), `overflow.ts` (no element on any page wider than the screen, 320 to 1920 px), `style.css`; output in `docs/dist` |
 | `examples/` | Runnable examples, each with a README: `title-intro`, `poster-list` (data.json), `trailer-audio`, `react-intro`, `solid-intro`, `demo`; generated `public/` files are ignored and made by their `tools/*.mjs` |
@@ -58,10 +62,11 @@ tv-stack/stack at the commit pinned in that file into `.stack/` (gitignored); th
 
 ```sh
 pnpm install
-pnpm reel init my-video --template title                               # a starting point (title, showcase, trailer)
+pnpm reel init my-video --template film                                # a starting point (film, title, showcase, trailer); keeps public/ files
 pnpm reel sheet bench/reel/scenes/title.ts                             # 12 labelled frames in one image (~0.09 s warm)
 pnpm reel still bench/reel/scenes/title.ts --frame 120 -o frame.png    # one PNG (.jpg, .webp too)
 pnpm reel check bench/reel/scenes/title.ts                             # problems with code, frames, file:line, fix
+pnpm reel check bench/reel/scenes/title.ts --sheet                     # the same and the sheet (out/title-sheet.jpg) in one call
 pnpm reel render bench/reel/scenes/title.ts -o out/title.mp4          # whole video (software, encoders picked from the cores)
 pnpm reel render scene.ts --concurrency 1                              # one encoder
 pnpm reel render scene.ts --deterministic                              # the same bytes every time (fresh pages)
@@ -150,8 +155,9 @@ pivots) are in `.stack/packages/renderer/src/node.ts`.
 
 What an agent must know:
 
-- **The loop.** Write, then `reel sheet` (the whole timeline), `reel still` (a detail), `reel
-  check` (fix its errors and warnings), and render last. The skill in
+- **The loop.** Write (from a template when one fits), then `reel check --sheet` (problems and
+  the whole timeline in one call; fix its errors and warnings, run it again), `reel still` for a
+  detail, and render last. The skill in
   `packages/reel/skills/reel/` says the same in more detail; keep it, the README and this file in
   step when a command or a rule changes.
 - **Text.** A text with a `w` stays on one line; `wrap: true` wraps it at `w` (up to
@@ -161,6 +167,11 @@ What an agent must know:
   `reel: warning: ...` once per node; `textOverflow: "error"` on the composition makes it fail
   the render. `stage.fit(node)` and `stage.measure(text, style)` tell you before. Check titles
   with a still and read the warnings.
+- **Layout.** `@js-stack/reel/layout`: `stack(stage, items, { x, gap, centerOn: poster })` puts
+  items in a column centered on a box, `row` side by side with middles in line, `centerIn` a
+  label in its badge, `boxOf` an item's measured box. Items are nodes or props objects (JSX:
+  `useStage()`); each gets `x` and `y`. `off-center` in `reel check` (info) reports a text block
+  beside an image visibly off its middle.
 - **Alpha.** A parent's `alpha` multiplies into each child, and each child is blended on its own:
   it is not a group fade. To fade the whole picture to a color, fade in `stage.cover(color)`
   (always drawn on top).

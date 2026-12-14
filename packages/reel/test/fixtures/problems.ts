@@ -10,7 +10,11 @@ export default defineComposition({
   audio: [{ src: "/tone.wav", from: 999 }],
   setup(stage) {
     const all = stage.node({ w: 640, h: 360, name: "all" });
+    // A poster with two lines left of it, placed by eye: their middle is about 25 px above its middle.
+    stage.node({ name: "poster", x: 556, y: 60, w: 52, h: 120, src: "/photo.jpg", fit: "cover" }, all);
     const text = (props: Parameters<typeof stage.node>[0]) => stage.node({ fontSize: 16, color: "#ffffff", ...props }, all);
+    text({ name: "plot", x: 480, y: 75, text: "Plot" });
+    text({ name: "cast", x: 480, y: 95, text: "Cast" });
     text({ name: "cut", x: 40, y: 30, w: 120, text: "A title far too long for its box" });
     text({ name: "tall", x: 40, y: 60, w: 160, h: 20, wrap: true, maxLines: 4, text: "Three lines of text in a box one line high" });
     text({ name: "wrapped", x: 220, y: 30, w: 120, maxLines: 3, text: "This one wraps with no wrap" });

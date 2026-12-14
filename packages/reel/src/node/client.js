@@ -117,6 +117,13 @@ export const fastOptions = {
     "min-font-size": { type: "string" },
     "min-contrast": { type: "string" },
     strict: { type: "boolean" },
+    sheet: { type: "boolean" },
+    output: { type: "string", short: "o" },
+    count: { type: "string" },
+    every: { type: "string" },
+    columns: { type: "string" },
+    "tile-width": { type: "string" },
+    guides: { type: "boolean" },
   },
 };
 
@@ -154,6 +161,16 @@ export function frameRange(value) {
   return { from: Number(m[1]), to: Number(m[2]) };
 }
 
+/** A sheet's tile options from the flags. */
+function sheetLayout(sheet, values) {
+  if (values.count) sheet.count = int(values.count, "count", 1);
+  if (values.every) sheet.every = int(values.every, "every", 1);
+  if (values.columns) sheet.columns = int(values.columns, "columns", 1);
+  if (values["tile-width"]) sheet.tileWidth = int(values["tile-width"], "tile-width", 32);
+  if (values.guides) sheet.guides = 0.9;
+  return sheet;
+}
+
 /** The daemon request of `reel still|sheet|check <entry>` with these parsed options. */
 export function fastRequest(command, entry, values) {
   const { entryAbs, name } = entryOf(entry);
@@ -166,14 +183,11 @@ export function fastRequest(command, entry, values) {
     const sheet = { output: resolve(values.output ?? `out/${name}-sheet.jpg`) };
     if (values.frames && !values.frames.includes(":")) sheet.frames = values.frames.split(",").map((f) => int(f.trim(), "frames"));
     else Object.assign(sheet, frameRange(values.frames));
-    if (values.count) sheet.count = int(values.count, "count", 1);
-    if (values.every) sheet.every = int(values.every, "every", 1);
-    if (values.columns) sheet.columns = int(values.columns, "columns", 1);
-    if (values["tile-width"]) sheet.tileWidth = int(values["tile-width"], "tile-width", 32);
-    if (values.guides) sheet.guides = 0.9;
-    return { cmd: "sheet", ...base, sheet };
+    return { cmd: "sheet", ...base, sheet: sheetLayout(sheet, values) };
   }
   const check = { ...frameRange(values.frames) };
+  // `--sheet` (or `-o`): the contact sheet of the checked range from the same call.
+  if (values.sheet || values.output) check.sheet = sheetLayout({ output: resolve(values.output ?? `out/${name}-sheet.jpg`), ...frameRange(values.frames) }, values);
   if (values.step) check.step = int(values.step, "step", 1);
   if (values["title-safe"]) {
     const v = num(values["title-safe"], "title-safe", 0.5, 100);
@@ -205,13 +219,18 @@ export function printResult(command, result, values, cwd) {
 function printCheck(report, values, cwd) {
   const failed = report.summary.errors > 0 || (values.strict && report.summary.warnings > 0);
   if (values.json) {
-    process.stdout.write(JSON.stringify({ ...report, ok: !failed, entry: rel(report.entry, cwd) }) + "\n");
+    const sheet = report.sheet ? { sheet: { ...report.sheet, output: rel(report.sheet.output, cwd) } } : {};
+    process.stdout.write(JSON.stringify({ ...report, ok: !failed, entry: rel(report.entry, cwd), ...sheet }) + "\n");
     return failed ? 1 : 0;
   }
   const { errors, warnings, info } = report.summary;
   const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
   let out = `${rel(report.entry, cwd)}: ${plural(errors, "error")}, ${plural(warnings, "warning")}, ${info} info ` +
     `(${report.frames.checked} frames checked, every ${report.frames.step}; ${report.timings.total} ms${report.daemon ? ", daemon" : ""})\n`;
+  if (report.sheet) {
+    const extra = report.sheet.problemFrames.length ? `; with the problems' frames ${report.sheet.problemFrames.join(", ")}` : "";
+    out += `sheet: ${rel(report.sheet.output, cwd)} (${report.sheet.frames.length} frames: ${report.sheet.frames.join(", ")}${extra})\n`;
+  } else if (report.sheet === null) out += "sheet: none (the composition did not start)\n";
   for (const p of report.problems) {
     const frames = p.frames ? (p.frames[0] === p.frames[1] ? `frame ${p.frames[0]}` : `frames ${p.ranges.map((r) => (r[0] === r[1] ? r[0] : `${r[0]}-${r[1]}`)).join(", ")}`) : "";
     const where = p.file ? `${p.file}${p.line ? `:${p.line}` : ""}${p.calledFrom ? ` (called from ${p.calledFrom.join(", ")})` : ""}` : "";

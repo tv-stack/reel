@@ -3,7 +3,7 @@
 // browser is found (REEL_CHROME, or Playwright's cache).
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -52,7 +52,7 @@ describe.skipIf(!hasChrome())("in the browser", () => {
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), "reel-test-"));
     copyFileSync(join(fixtures, "scene.ts"), join(dir, "scene.ts"));
-    for (const f of ["solid.tsx", "solid-helpers.tsx", "solid-text.tsx", "react.tsx", "react-helpers.tsx", "react-text.tsx", "problems.ts", "blur.ts", "long.ts", "fade.ts"]) copyFileSync(join(fixtures, f), join(dir, f));
+    for (const f of ["solid.tsx", "solid-helpers.tsx", "solid-text.tsx", "react.tsx", "react-helpers.tsx", "react-text.tsx", "problems.ts", "blur.ts", "long.ts", "fade.ts", "layout.ts", "solid-layout.tsx", "react-layout.tsx"]) copyFileSync(join(fixtures, f), join(dir, f));
     cpSync(join(fixtures, "public"), join(dir, "public"), { recursive: true });
   });
 
@@ -173,7 +173,7 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     input.dispose?.();
   }, 60_000);
 
-  it("renders an MP4 inside a web page with @js-stack/reel/browser", async () => {
+  it("renders an MP4 inside a web page with @js-stack/reel/browser, and lays out with /layout", async () => {
     const { code } = await bundleModule(join(fixtures, "page.ts"), fixtures);
     const server = await serve(code, null);
     const browser = await launchChrome(findChrome());
@@ -187,6 +187,9 @@ describe.skipIf(!hasChrome())("in the browser", () => {
         await new Promise((r) => setTimeout(r, 100));
       }
       expect(done).toBe("ok");
+      // @js-stack/reel/layout in a page: the text block's middle is the poster's.
+      const placed = await page.evaluate<{ poster: number; block: number }>("window.reelLayout");
+      expect(placed.block).toBeCloseTo(placed.poster, 3);
       const file = await upload;
       const input = new Input({ formats: ALL_FORMATS, source: new BufferSource(file) });
       const track = await input.getPrimaryVideoTrack();
@@ -268,6 +271,7 @@ describe.skipIf(!hasChrome())("in the browser", () => {
       "audio-out-of-range",
       "line-height-small",
       "text-covered",
+      "off-center",
     ]) {
       expect(codes, c).toContain(c);
     }
@@ -279,13 +283,13 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     const cut = body.problems.find((p: { code: string }) => p.code === "text-overflow");
     expect(cut.element.path).toBe("all > cut");
     expect(cut.file).toBe("problems.ts");
-    expect(cut.calledFrom).toEqual(["problems.ts:14"]);
+    expect(cut.calledFrom).toEqual(["problems.ts:18"]);
     expect(cut.frames).toEqual([0, 59]);
     expect(cut.ranges).toEqual([[0, 15], [40, 59]]);
     const empty = body.problems.find((p: { code: string }) => p.code === "empty-frame");
     expect(empty.frames).toEqual([20, 35]);
     const clock = body.problems.find((p: { code: string }) => p.code === "nondeterministic");
-    expect(clock.line).toBe(34);
+    expect(clock.line).toBe(38);
     // The card covers the heading only once it has grown: from a later frame, both named.
     const covered = body.problems.filter((p: { code: string }) => p.code === "text-covered");
     expect(covered.length).toBe(1);
@@ -299,6 +303,10 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     const squashed = body.problems.find((p: { code: string }) => p.code === "line-height-small");
     expect(squashed).toMatchObject({ severity: "error", element: { path: "all > squashed" } });
     expect(squashed.suggestion).toContain("lineHeight: 18");
+    // The two lines left of the poster, placed by eye: about 25 px above its middle.
+    const off = body.problems.find((p: { code: string }) => p.code === "off-center");
+    expect(off).toMatchObject({ severity: "info", element: { path: "all > plot" }, other: { path: "all > poster" } });
+    expect(off.message).toMatch(/ 2[56] px above/);
     // Readable text, with --strict counting warnings.
     const text = await reelRaw("check", "problems.ts");
     expect(text.stdout).toContain("error    text-overflow");
@@ -393,6 +401,34 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     }, 60_000);
   });
 
+  it("places nodes with @js-stack/reel/layout the same way from TypeScript, Solid and React", async () => {
+    const plain = await still("layout.ts", 0, "layout-ts.png");
+    for (const adapter of ["solid", "react"]) {
+      const other = await still(`${adapter}-layout.tsx`, 0, `layout-${adapter}.png`);
+      expect(other.equals(plain), adapter).toBe(true);
+      const { body } = await json("check", `${adapter}-layout.tsx`);
+      expect(body.problems, adapter).toEqual([]);
+    }
+    // The block is centered on the poster: no off-center, nothing else.
+    const { body } = await json("check", "layout.ts");
+    expect(body.problems).toEqual([]);
+  }, 60_000);
+
+  it("checks and draws the contact sheet in one call (check --sheet)", async () => {
+    const { code, body } = await json("check", "problems.ts", "--sheet", "-o", "check-sheet.jpg", "--count", "4");
+    expect(code).toBe(1);
+    expect(body.problems.length).toBeGreaterThan(5);
+    expect(body.sheet.output).toBe("check-sheet.jpg");
+    // Four frames spread over the video, and the first frame of each error and warning.
+    expect(body.sheet.frames).toEqual(expect.arrayContaining([0, 20, 39, 59]));
+    expect(body.sheet.problemFrames.length).toBeGreaterThan(0);
+    for (const f of body.sheet.problemFrames) expect(body.sheet.frames).toContain(f);
+    const jpg = readFileSync(join(dir, "check-sheet.jpg"));
+    expect(jpg.subarray(0, 2).toString("hex")).toBe("ffd8");
+    const text = await reelRaw("check", "scene.ts", "--sheet");
+    expect(text.stdout).toMatch(/sheet: out\/scene-sheet\.jpg \(12 frames: 0, /);
+  }, 60_000);
+
   it("draws the same pixels with Solid and with React", async () => {
     for (const [name, frame] of [["", 45], ["", 12], ["-helpers", 15], ["-text", 0]] as const) {
       const solid = await still(`solid${name}.tsx`, frame, "same-solid.png");
@@ -403,8 +439,8 @@ describe.skipIf(!hasChrome())("in the browser", () => {
 
   it("makes a project from each template that checks clean and renders", async () => {
     const list = await json("init", "--list");
-    expect(list.body.templates.map((t: { name: string }) => t.name).toSorted()).toEqual(["showcase", "title", "trailer"]);
-    for (const t of ["title", "showcase", "trailer"]) {
+    expect(list.body.templates.map((t: { name: string }) => t.name).toSorted()).toEqual(["film", "showcase", "title", "trailer"]);
+    for (const t of ["title", "film", "showcase", "trailer"]) {
       const made = await json("init", `tpl-${t}`, "--template", t);
       expect(made.code).toBe(0);
       expect(made.body.files).toContain("scene.ts");
@@ -414,6 +450,14 @@ describe.skipIf(!hasChrome())("in the browser", () => {
       const shot = await json("still", `tpl-${t}/scene.ts`, "--frame", "60", "-o", `tpl-${t}.png`);
       expect(shot.body.ok).toBe(true);
     }
+    // The film template keeps a poster the folder already has, and checks clean with it.
+    mkdirSync(join(dir, "tpl-mine/public"), { recursive: true });
+    copyFileSync(join(fixtures, "public/photo.jpg"), join(dir, "tpl-mine/public/poster.jpg"));
+    const mine = await json("init", "tpl-mine", "--template", "film");
+    expect(mine.body.kept).toEqual(["public/poster.jpg"]);
+    expect(readFileSync(join(dir, "tpl-mine/public/poster.jpg")).equals(readFileSync(join(fixtures, "public/photo.jpg")))).toBe(true);
+    const film = await json("check", "tpl-mine/scene.ts");
+    expect(film.body.problems).toEqual([]);
     const again = await json("init", "tpl-title", "--template", "title");
     expect(again.body.error.code).toBe("target-not-empty");
     const bad = await json("init", "tpl-x", "--template", "nope");

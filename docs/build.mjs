@@ -34,6 +34,7 @@ const NAV = [
       ["Still, sheet and check", "guides/loop"],
       ["Timing and sequences", "guides/timing"],
       ["Text", "guides/text"],
+      ["Layout", "guides/layout"],
       ["Audio", "guides/audio"],
       ["Templates", "guides/templates"],
       ["The studio", "guides/preview"],
@@ -191,7 +192,7 @@ function renderMedia() {
       cwd: root,
     });
   }
-  for (const t of ["title", "showcase", "trailer"]) cpSync(join(pkg, "templates", t, "still.jpg"), join(dir, `template-${t}.jpg`));
+  for (const t of ["title", "film", "showcase", "trailer"]) cpSync(join(pkg, "templates", t, "still.jpg"), join(dir, `template-${t}.jpg`));
 }
 
 /** The HTML of an example's media: the video with its still as poster, or a note on how to make it. */
@@ -211,6 +212,7 @@ const ENTRIES = [
   ["@js-stack/reel/solid", "src/solid.ts", "Write a composition as Solid 2 JSX."],
   ["@js-stack/reel/react", "src/react.ts", "Write a composition as React 19 JSX."],
   ["@js-stack/reel/browser", "src/browser/index.ts", "Preview and render to an MP4 inside a web page."],
+  ["@js-stack/reel/layout", "src/layout.ts", "Place nodes by their measured sizes: a text block centered on a poster, items side by side, a label in a badge."],
 ];
 
 function apiPage() {
@@ -396,7 +398,7 @@ for (const page of [...sources, ...Object.keys(generated)]) {
   md = md.replace(/<!-- media:([a-z-]+) -->/g, (_, name) => {
     if (name === "templates") {
       if (!existsSync(join(out, "media", "template-title.jpg"))) return "";
-      return `<div class="stills">${["title", "showcase", "trailer"].map((t) => `<figure><img src="${up}media/template-${t}.jpg" alt="A frame of the ${t} template" loading="lazy"><figcaption>${t}</figcaption></figure>`).join("")}</div>`;
+      return `<div class="stills">${["title", "film", "showcase", "trailer"].map((t) => `<figure><img src="${up}media/template-${t}.jpg" alt="A frame of the ${t} template" loading="lazy"><figcaption>${t}</figcaption></figure>`).join("")}</div>`;
     }
     return mediaHtml(name, up, name === "demo" ? "The demo in examples/demo: 27 s, made with reel (sound on)." : `A render of examples/${name}.`);
   });

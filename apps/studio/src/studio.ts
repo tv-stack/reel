@@ -612,7 +612,7 @@ export function createStudio(o: StudioOptions) {
       () => {
         // Select what was added.
         const all = index.now()?.all ?? [];
-        if (all.length > count) selected.set(all.findLast((i) => i.node.meta.name === name)?.key ?? selected.now());
+        if (all.length > count) selected.set(all.findLast((i) => i.node.meta.name === name || i.node.source?.variableName === name)?.key ?? selected.now());
       },
     );
   }

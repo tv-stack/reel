@@ -5,7 +5,7 @@ import { Box, Focusable, HostList } from "@tv-ui/base";
 import { Button, Dialog, Input, NumberInput, Progress, Select, Tabs, useTheme } from "@tv-ui/component";
 import type { ExportKind, RenderJob, RenderRequest } from "../api/types.ts";
 import { t, type MessageKey } from "../i18n/index.ts";
-import { exportRequest, outputName } from "../model/export.ts";
+import { baseName, exportRequest, outputName } from "../model/export.ts";
 import type { Question, Studio } from "../studio.ts";
 import { keys } from "./Bars.tsx";
 import { Label } from "./parts.tsx";
@@ -18,7 +18,7 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
   const theme = useTheme();
   const c = theme.colors;
   const { studio: s } = props;
-  const name = untrack(() => s.current()?.name ?? "video");
+  const name = untrack(() => baseName(s.current()?.name ?? ""));
   const last = untrack(() => (s.config()?.durationInFrames ?? 1) - 1);
   const [kind, setKind] = createSignal<ExportKind>("video");
   const [output, setOutput] = createSignal(outputName(name, "video"));

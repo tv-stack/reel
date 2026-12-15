@@ -1,7 +1,7 @@
 // The whole window: the bars, the panes between their dividers (sizes kept for the next visit), the
 // dialogs and the notices, and the keys that work wherever the focus is.
-import { createEffect, createMemo, createSignal, onCleanup, Show, untrack, type Element } from "solid-js";
-import { Box, FocusScope, useActiveNode, useFocus, useIsEditingText, useViewport, type HostKeyEvent, type HostNode } from "@tv-ui/base";
+import { createEffect, createMemo, createSignal, Show, untrack, type Element } from "solid-js";
+import { Box, FocusScope, useActiveNode, useFocus, useHost, useIsEditingText, useViewport, type HostKeyEvent, type HostNode } from "@tv-ui/base";
 import { createToaster, SplitPane, Tabs, Toaster, useTheme } from "@tv-ui/component";
 import { t, type MessageKey } from "../i18n/index.ts";
 import { cell, isNumber, stored } from "../lib/cell.ts";
@@ -33,8 +33,9 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
 
   const view = cell<View>(FIT);
   const timeline = createTimelineView();
+  const roomy = untrack(() => viewport().width) >= 1700;
   const size = (name: string, initial: number) => stored(`reel-studio.size.${name}`, initial, isNumber);
-  const sizes = { side: size("side", 250), right: size("right", 400), timeline: size("timeline", 220), inspector: size("inspector", 0.48) };
+  const sizes = { side: size("side", 250), right: size("right", roomy ? 520 : 400), timeline: size("timeline", roomy ? 260 : 220), inspector: size("inspector", 0.48) };
   const [dialog, setDialog] = createSignal<DialogName | null>(null, { ownedWrite: true });
   const [tab, setTab] = createSignal<"layers" | "assets">("layers");
 
@@ -53,14 +54,18 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
 
   const nodes: Partial<Record<Pane, HostNode>> = {};
   const at = (name: Pane, n: HostNode) => void (nodes[name] = n);
+  const host = useHost();
+  let root: HostNode | undefined;
   const holds = (node: HostNode, inside: HostNode | null) => {
-    for (let n = inside as (HostNode & { parent?: HostNode | null }) | null; n; n = n.parent ?? null) if (n === node) return true;
+    for (let n = inside; n; n = host.parentNode?.(n) ?? null) if (n === node) return true;
     return false;
   };
   const nextPane = (by: number) => {
+    // A pane that shows no list (no layers, no files) has nothing to focus.
+    const order = PANES.map((p) => nodes[p]).filter((n): n is HostNode => !!n && !!root && holds(root, n));
     const now = untrack(active);
-    const i = PANES.findIndex((p) => nodes[p] && holds(nodes[p]!, now));
-    const next = nodes[PANES[(i < 0 ? (by > 0 ? 0 : PANES.length - 1) : i + by + PANES.length) % PANES.length]!];
+    const i = order.findIndex((n) => holds(n, now));
+    const next = order[i < 0 ? (by > 0 ? 0 : order.length - 1) : (i + by + order.length) % order.length];
     if (next) focus(next);
   };
 
@@ -148,7 +153,6 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
       toaster[n.tone](n.detail ?? title, { id: n.key, ...(n.detail ? { title } : {}), duration: n.tone === "error" ? 8000 : 3000 });
     },
   );
-  onCleanup(() => toaster.dismiss());
 
   const tabs = () => (
     <Tabs
@@ -164,7 +168,7 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
   const empty = createMemo(() => !s.loading() && !s.compositions().length);
 
   return (
-    <FocusScope global ignoreWhileEditing={false} width={W()} height={viewport().height} color={c.background} onKeyDown={onKeyDown}>
+    <FocusScope ref={(n: HostNode) => void (root = n)} global ignoreWhileEditing={false} width={W()} height={viewport().height} color={c.background} onKeyDown={onKeyDown}>
       <TopBar studio={s} width={W()} open={setDialog} />
       <Box y={TOP} width={W()} height={1} color={c.border} />
       <Show when={!empty()} fallback={<Note y={TOP + 24} width={W()} text={t("noCompositions")} />}>

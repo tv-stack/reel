@@ -2,7 +2,7 @@
 // tarball into an empty folder, and uses it: a still, a check and a short render of the title
 // example, from the folder that installed it and from a folder with no package.json; then an
 // import of the core in Node. Run after pack.mjs; it needs npm, the network and a Chrome.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -39,6 +39,26 @@ try {
     run(reel, ["stop"], project);
   }
 
+  // The studio, served from the package's own copy of the app.
+  const studio = spawn(reel, ["studio", "scene.ts", "--port", "0"], { cwd: project, stdio: ["ignore", "pipe", "inherit"] });
+  try {
+    const url = await new Promise((resolve, reject) => {
+      let out = "";
+      studio.stdout.on("data", (d) => {
+        out += d;
+        const found = /http:\/\/[\d.]+:\d+\//.exec(out);
+        if (found) resolve(found[0]);
+      });
+      studio.on("exit", (code) => reject(new Error(`pack-smoke: reel studio exited (${code}): ${out}`)));
+    });
+    const page = await (await fetch(url)).text();
+    const script = /src="([^"]+\.js)"/.exec(page)?.[1];
+    if (!page.includes("<title>Reel Studio</title>") || !script || !(await fetch(new URL(script, url))).ok) throw new Error(`pack-smoke: reel studio did not serve the app: ${page.slice(0, 300)}`);
+  } finally {
+    studio.removeAllListeners("exit");
+    studio.kill();
+  }
+
   // In a folder with no package.json: @js-stack/reel resolves to the CLI's own copy.
   const loose = join(dir, "loose");
   mkdirSync(loose);
@@ -60,7 +80,7 @@ try {
   // The core in Node, from dist/.
   const value = run("node", ["--input-type=module", "-e", 'import { interpolate } from "@js-stack/reel"; console.log(interpolate(5, [0, 10], [0, 1]));'], project).trim();
   if (value !== "0.5") throw new Error(`pack-smoke: interpolate gave ${value}`);
-  console.log(`pack-smoke: installed ${tarball.split("/").pop()}; still, check, render, the film template and imports work`);
+  console.log(`pack-smoke: installed ${tarball.split("/").pop()}; still, check, render, the studio, the film template and imports work`);
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

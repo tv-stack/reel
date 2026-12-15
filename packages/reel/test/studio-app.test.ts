@@ -1,0 +1,155 @@
+// The studio as a person uses it, in a real browser with real mouse and keyboard events: open an
+// example, edit it on the preview and in the inspector, see the source file change, undo, write code,
+// and export. It needs the built app (`pnpm build:studio`) and a Chrome, and is skipped without one.
+import { copyFileSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { findChrome, launchChrome, type CdpBrowser, type CdpPage } from "../src/node/cdp.ts";
+import { startPreview, studioAppDir, type Preview } from "../src/node/preview.ts";
+
+const example = fileURLToPath(new URL("../../../examples/title-intro/scene.ts", import.meta.url));
+const ready = (() => {
+  try {
+    findChrome();
+    return studioAppDir() !== null;
+  } catch {
+    return false;
+  }
+})();
+
+const KEYS: Record<string, number> = { Enter: 13, Escape: 27, Backspace: 8, End: 35 };
+const CONTROL = 2;
+
+describe.skipIf(!ready)("the studio app", () => {
+  let dir: string;
+  let file: string;
+  let studio: Preview;
+  let browser: CdpBrowser;
+  let page: CdpPage;
+  const errors: string[] = [];
+  const source = () => readFileSync(file, "utf8");
+
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const until = async (what: string, is: () => boolean | Promise<boolean>, ms = 30_000) => {
+    for (const start = Date.now(); Date.now() - start < ms; await wait(50)) if (await is()) return;
+    const state = await page?.evaluate("JSON.stringify({ at: location.href, error: globalThis.__studio?.error(), loading: globalThis.__studio?.loading(), notice: globalThis.__studio?.notice(), question: globalThis.__studio?.question()?.kind })").catch(String);
+    throw new Error(`timed out: ${what}; page: ${state}; errors: ${errors.join("; ")}`);
+  };
+  const inPage = (what: string, expression: string, ms?: number) => until(what, () => page.evaluate<boolean>(`!!(${expression})`).catch(() => false), ms);
+  const mouse = (type: string, x: number, y: number, buttons = 0) => page.call("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" && !buttons ? "none" : "left", buttons, clickCount: 1 });
+  const click = async (label: string) => {
+    await inPage(`"${label}" on the screen`, `__studioPlace(${JSON.stringify(label)})`);
+    // A dialog or a panel may still be on its way to its place.
+    await wait(350);
+    const r = await page.evaluate<{ x: number; y: number; width: number; height: number }>(`__studioPlace(${JSON.stringify(label)})`);
+    const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
+    await mouse("mouseMoved", x, y);
+    await mouse("mousePressed", x, y, 1);
+    await mouse("mouseReleased", x, y);
+  };
+  const key = async (name: string, modifiers = 0) => {
+    const code = KEYS[name] ?? name.toUpperCase().charCodeAt(0);
+    const text = modifiers ? undefined : name === "Enter" ? "\r" : name.length === 1 ? name : undefined;
+    await page.call("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", key: name, windowsVirtualKeyCode: code, modifiers, text });
+    await page.call("Input.dispatchKeyEvent", { type: "keyUp", key: name, windowsVirtualKeyCode: code, modifiers });
+  };
+
+  beforeAll(async () => {
+    dir = realpathSync(mkdtempSync(join(tmpdir(), "reel-test-studio-app-")));
+    file = join(dir, "scene.ts");
+    copyFileSync(example, file);
+    studio = await startPreview({ paths: [file], port: 0, cacheDir: join(dir, ".reel/cache"), check: false, page: "studio" });
+    browser = await launchChrome(findChrome());
+    page = await browser.newPage();
+    page.onLog((type, text) => type === "error" && errors.push(text));
+    await page.setViewport(1440, 900);
+    await page.navigate(studio.url);
+    await inPage("the scene", "globalThis.__studio?.index()", 30_000);
+  }, 90_000);
+
+  afterAll(async () => {
+    await browser?.close();
+    await studio?.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("serves the app, and the old page at /preview", async () => {
+    expect(studio.page).toBe("studio");
+    expect(await (await fetch(new URL("/", studio.url))).text()).toContain("<title>Reel Studio</title>");
+    expect((await fetch(new URL("/preview", studio.url))).status).toBe(200);
+  });
+
+  it("a layer dragged on the preview is written to the source once, and undo takes it back", async () => {
+    const before = source();
+    await page.evaluate("__studio.seek(90)");
+    await inPage("the title in view", '__studio.index().all.find((i) => i.node.label === "title").node.screenRect.x > 150');
+    const at = await page.evaluate<{ x: number; y: number; w: number; h: number }>('__studio.index().all.find((i) => i.node.label === "title").node.screenRect');
+    const pane = await page.evaluate<{ x: number; y: number; width: number; height: number }>('__studioPlace("Preview: click")');
+    // The picture is fitted in the pane with 16 px around it.
+    const k = Math.min((pane.width - 32) / 1920, (pane.height - 32) / 1080);
+    const x = pane.x + pane.width / 2 + (at.x + at.w / 2 - 960) * k;
+    const y = pane.y + pane.height / 2 + (at.y + at.h / 2 - 540) * k;
+    await mouse("mouseMoved", x, y);
+    await mouse("mousePressed", x, y, 1);
+    for (let i = 1; i <= 10; i++) await mouse("mouseMoved", x, y + 4 * i, 1);
+    expect(source()).toBe(before);
+    await mouse("mouseReleased", x, y + 40);
+    await until("the source to change", () => source() !== before);
+    const changed = source().split("\n").filter((line, i) => line !== before.split("\n")[i]);
+    expect(changed).toHaveLength(1);
+    expect(changed[0]).toMatch(/y: \d+,/);
+    expect(Math.abs(Number(/y: (\d+)/.exec(changed[0]!)![1]) - 430 - 40 / k)).toBeLessThan(3);
+    await inPage("the step", "__studio.history().past.length === 1 && !__studio.busy()");
+    await click("Undo");
+    await until("the source to go back", () => source() === before);
+  });
+
+  it("a prop typed in the inspector is written to the source", async () => {
+    await page.evaluate('__studio.select(__studio.index().all.find((i) => i.node.label === "title").key)');
+    await inPage("no write going on", "!__studio.busy() && !__studio.loading()");
+    await click("Name");
+    for (let i = 0; i < 5; i++) await key("Backspace");
+    for (const ch of "big") await key(ch);
+    await key("Enter");
+    await until("the name in the source", () => source().includes('name: "big"'));
+  });
+
+  it("code typed in the pane is saved with the keyboard; a change from outside is read again", async () => {
+    await inPage("no write going on", "!__studio.busy() && !__studio.loading()");
+    await click("Code of scene.ts");
+    await inPage("the caret", "document.activeElement?.tagName === 'TEXTAREA'");
+    await key("End");
+    for (const ch of "//e2e") await key(ch);
+    await inPage("the text", "__studio.code().text.includes('//e2e')");
+    expect(source()).not.toContain("//e2e");
+    await key("s", CONTROL);
+    await until("the save", () => source().includes("//e2e"));
+    await inPage("no write going on", "!__studio.busy()");
+    writeFileSync(file, source().replace("//e2e", "//outside"));
+    await inPage("the outside change", "__studio.code().text.includes('//outside')");
+  });
+
+  it("exports a still and a video from the dialog", async () => {
+    await page.evaluate("__studio.select(null)");
+    await key("e", CONTROL);
+    await click("Still");
+    await click("Frame");
+    const start = async (ending: string): Promise<Buffer> => {
+      const jobs = await page.evaluate<number>("__studio.jobs().length");
+      await inPage("no export going on", "!__studio.jobs().some((j) => j.status === 'running')");
+      await click("Export");
+      await inPage(`an export to ${ending}`, `__studio.jobs().length > ${jobs}`);
+      await inPage(`${ending} to be done`, "__studio.jobs().at(-1).status !== 'running'", 90_000);
+      const job = await page.evaluate<{ status: string; output: string }>("__studio.jobs().at(-1)");
+      expect(job).toMatchObject({ status: "done", output: expect.stringMatching(new RegExp(`^out/.+\\${ending}$`)) });
+      return readFileSync(join(dir, job.output));
+    };
+    expect((await start(".png")).subarray(1, 4).toString()).toBe("PNG");
+    await click("Video");
+    expect((await start(".mp4")).subarray(4, 8).toString()).toBe("ftyp");
+  }, 180_000);
+
+  it("played without an error on the page", () => expect(errors).toEqual([]));
+});

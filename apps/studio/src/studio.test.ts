@@ -1,0 +1,209 @@
+import { expect, test } from "vitest";
+import { DATA, fakeProject, FILE } from "./testing.ts";
+
+const layers = () => [
+  { name: "title", x: 10, y: 20, text: "Hello" },
+  { name: "caption", x: 1, y: 2, fromData: ["text"] },
+  { name: "act", run: [30, 90] as [number, number] },
+];
+async function opened(audio?: { src: string; from?: number; duration?: number }[]) {
+  const p = fakeProject({ layers: layers(), ...(audio ? { audio } : {}) }, { text: "From data" });
+  await p.studio.start();
+  await p.settle();
+  return p;
+}
+
+test("a drag shows live and writes once, with the version it was made from", async () => {
+  const p = await opened();
+  const s = p.studio;
+  s.select("0");
+  for (const x of [11, 15, 30]) s.preview("0", { x }, "Move title");
+  expect(p.patches).toHaveLength(0);
+  expect(p.overrides).toHaveLength(3);
+  expect(s.live.now().get("0")).toEqual({ x: 30 });
+  s.commit();
+  await p.settle();
+  expect(p.patches).toHaveLength(1);
+  expect(p.patches[0]!.op).toMatchObject({ op: "setProps", props: { x: 30 } });
+  expect(p.patches[0]!.etags.etag).toMatch(/^e/);
+  expect(p.source().layers[0]).toMatchObject({ x: 30, y: 20 });
+  expect(s.live.now().size).toBe(0);
+  expect(s.selected.now()).toBe("0");
+});
+
+test("a canceled drag writes nothing", async () => {
+  const p = await opened();
+  p.studio.preview("0", { x: 99 }, "Move");
+  p.studio.cancelDraft();
+  p.studio.commit();
+  await p.settle();
+  expect(p.patches).toHaveLength(0);
+  expect(p.overrides.at(-1)).toBe("clear");
+});
+
+test("a prop from a JSON file is written there, with both etags", async () => {
+  const p = await opened();
+  p.studio.setProps("1", { text: "New", x: 5 }, "Edit");
+  await p.settle();
+  expect(JSON.parse(p.files.get(DATA)!)).toEqual({ text: "New" });
+  expect(p.source().layers[1]!.x).toBe(5);
+  const toData = p.patches.find((x) => "props" in x.op && "text" in x.op.props!)!;
+  expect(Object.keys(toData.etags).toSorted()).toEqual(["dataEtag", "etag"]);
+  // Both files are one step back.
+  p.studio.undo();
+  await p.settle();
+  expect(JSON.parse(p.files.get(DATA)!)).toEqual({ text: "From data" });
+  expect(p.source().layers[1]!.x).toBe(1);
+});
+
+test("edits made one after the other are each written on the version before", async () => {
+  const p = await opened();
+  p.studio.setProps("0", { x: 1 }, "a");
+  p.studio.setProps("0", { y: 2 }, "b");
+  p.studio.setProps("0", { text: "c" }, "c");
+  await p.settle();
+  expect(p.source().layers[0]).toMatchObject({ x: 1, y: 2, text: "c" });
+  expect(p.studio.question.now()).toBeNull();
+});
+
+test("undo and redo go through visual and code edits in order", async () => {
+  const p = await opened();
+  const s = p.studio;
+  const start = p.files.get(FILE)!;
+  s.setProps("0", { x: 50 }, "Move");
+  await p.settle();
+  const moved = p.files.get(FILE)!;
+  s.typed(moved.replace("Hello", "Typed"));
+  await s.save();
+  await p.settle();
+  const typed = p.files.get(FILE)!;
+  expect(typed).toContain("Typed");
+  s.undo();
+  await p.settle();
+  expect(p.files.get(FILE)).toBe(moved);
+  expect(s.code.now()!.text).toBe(moved);
+  s.undo();
+  await p.settle();
+  expect(p.files.get(FILE)).toBe(start);
+  s.redo();
+  s.redo();
+  await p.settle();
+  expect(p.files.get(FILE)).toBe(typed);
+});
+
+test("an edit of a file that changed meanwhile asks, and writes only when told to", async () => {
+  const p = await opened();
+  const s = p.studio;
+  const theirs = p.files.get(FILE)!.replace("Hello", "Theirs");
+  p.behind(FILE, theirs);
+  s.setProps("0", { x: 77 }, "Move");
+  await p.settle();
+  expect(s.question.now()).toMatchObject({ kind: "edit-conflict", file: FILE });
+  expect(p.files.get(FILE)).toBe(theirs);
+  const q = s.question.now()!;
+  if (q.kind !== "edit-conflict") throw new Error(q.kind);
+  q.reapply();
+  await p.settle();
+  expect(p.source().layers[0]).toMatchObject({ x: 77, text: "Theirs" });
+});
+
+test("a save over a changed file asks: cancel keeps both, the disk's text or one's own on request", async () => {
+  const p = await opened();
+  const s = p.studio;
+  const mine = p.files.get(FILE)!.replace("Hello", "Mine");
+  const theirs = p.files.get(FILE)!.replace("Hello", "Theirs");
+  s.typed(mine);
+  p.outside(FILE, theirs);
+  await p.settle();
+  expect(s.code.now()).toMatchObject({ text: mine, outside: { text: theirs } });
+  const first = s.save();
+  await p.settle();
+  const q = s.question.now()!;
+  if (q.kind !== "save-conflict") throw new Error(q.kind);
+  q.cancel();
+  expect(await first).toBe(false);
+  expect(p.files.get(FILE)).toBe(theirs);
+  expect(s.code.now()!.text).toBe(mine);
+  const second = s.save();
+  await p.settle();
+  const again = s.question.now()!;
+  if (again.kind !== "save-conflict") throw new Error(again.kind);
+  again.overwrite();
+  expect(await second).toBe(true);
+  expect(p.files.get(FILE)).toBe(mine);
+});
+
+test("a clean code pane follows the file; an undo over a change from outside is not offered", async () => {
+  const p = await opened();
+  p.studio.setProps("0", { x: 3 }, "Move");
+  await p.settle();
+  expect(p.studio.history.now().past).toHaveLength(1);
+  const theirs = p.files.get(FILE)!.replace("Hello", "Theirs");
+  p.outside(FILE, theirs);
+  await p.settle();
+  expect(p.studio.code.now()!.text).toBe(theirs);
+  expect(p.studio.history.now().past).toHaveLength(0);
+});
+
+test("a panel edit of a file with unsaved text asks first", async () => {
+  const p = await opened();
+  const s = p.studio;
+  s.typed(p.files.get(FILE)!.replace("Hello", "Draft"));
+  s.setProps("0", { x: 9 }, "Move");
+  await p.settle();
+  const q = s.question.now()!;
+  if (q.kind !== "unsaved") throw new Error(q.kind);
+  expect(p.patches).toHaveLength(0);
+  q.save();
+  await p.settle();
+  expect(p.source().layers[0]).toMatchObject({ text: "Draft", x: 9 });
+});
+
+test("clips write their timing; deleting and adding follow the selection", async () => {
+  const p = await opened([{ src: "/m.mp3", from: 0, duration: 4 }]);
+  const s = p.studio;
+  const act = s.index.now()!.all.find((i) => i.node.label === "act")!;
+  s.setTiming(act.key, { from: 40 }, "Move act");
+  await p.settle();
+  expect(p.source().layers[2]!.run).toEqual([40, 100]);
+  s.setAudio(0, { volume: 0.5 }, "Volume");
+  await p.settle();
+  expect(p.source().audio![0]).toMatchObject({ volume: 0.5 });
+  s.addNode("text", { text: "Hi" }, "text", "Add");
+  await p.settle();
+  expect(s.index.now()!.byKey.get(s.selected.now()!)!.node.label).toBe("text");
+  s.remove(s.selected.now()!, "Delete");
+  await p.settle();
+  expect(p.source().layers.map((l) => l.name)).toEqual(["title", "caption", "act"]);
+  expect(s.selected.now()).toBeNull();
+});
+
+test("playback follows the clock, loops or stops at the end", async () => {
+  const p = await opened();
+  const s = p.studio;
+  s.loop.set(false);
+  s.play();
+  p.advance(1000);
+  expect(s.frame.now()).toBe(30);
+  p.advance(20_000);
+  expect([s.frame.now(), s.playing.now()]).toEqual([299, false]);
+  s.loop.set(true);
+  s.seek(298);
+  s.play();
+  p.advance(100);
+  expect(s.frame.now()).toBeLessThan(5);
+  expect(s.playing.now()).toBe(true);
+  s.pause();
+});
+
+test("an export reports its progress and its end; a stopped one is not a failure", async () => {
+  const p = await opened();
+  const s = p.studio;
+  const job = (await s.startExport({ kind: "video", output: "out/a.mp4" }))!;
+  p.send({ type: "render-progress", id: "0", jobId: job.jobId, percent: 40, encodedFrames: 4 });
+  expect(s.jobs.now()[0]).toMatchObject({ percent: 40, output: "out/a.mp4" });
+  s.cancelExport(job);
+  await p.settle();
+  expect(s.jobs.now()[0]!.status).toBe("cancelled");
+  expect(s.notice.now()).toMatchObject({ key: "exportCancelled", tone: "info" });
+});

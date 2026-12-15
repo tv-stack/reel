@@ -12,6 +12,13 @@ export interface ExportForm {
   content: "default" | "detail";
 }
 
+/** What a composition's exports are called: its folder for a `scene.ts`, else its file. */
+export function baseName(composition: string): string {
+  const [file = "", folder] = composition.split("/").toReversed();
+  const own = file.replace(/\.[^.]*$/, "");
+  return folder && /^(scene|index|main)$/.test(own) ? folder : own || "video";
+}
+
 /** The file an export goes to unless another is named. */
 export const outputName = (name: string, kind: ExportKind): string => `out/${name}${kind === "video" ? ".mp4" : kind === "still" ? ".png" : "-sheet.jpg"}`;
 

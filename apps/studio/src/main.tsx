@@ -5,6 +5,7 @@ import { createViewport } from "@tv-ui/app/viewport";
 import { createStage } from "@tv-ui/app/stage";
 import { startTvStack } from "@tv-ui/app/tvstack";
 import { AppFrame } from "@tv-ui/app/frame";
+import { metaOf } from "@tv-ui/adapter-tvstack";
 import { clipboard } from "@tv-ui/adapter-tvstack/clipboard";
 import { desktop } from "@tv-ui/adapter-tvstack/desktop";
 import { image } from "@tv-ui/adapter-tvstack/image";
@@ -26,7 +27,7 @@ import { Shell } from "./ui/Shell.tsx";
 const screen = createScreen();
 const studio = createStudio({ api: createApi(), openPlayer, show: screen.show });
 
-const { render } = await startTvStack({
+const { render, renderer } = await startTvStack({
   theme: themes[themeName.now()],
   stage: createStage({ desktop: true }),
   add: [overlay, image, motion, clipboard, rightClick, desktop, liveViewport, liveTexture],
@@ -45,7 +46,7 @@ function App() {
     </Show>
   );
 }
-render(() => <App />);
+const app = render(() => <App />);
 
 // The composition in the address opens, and stays there over a reload.
 const wanted = new URLSearchParams(location.search).get("composition") ?? undefined;
@@ -62,5 +63,19 @@ addEventListener("beforeunload", (e) => {
   if (open && open.text !== open.disk) e.preventDefault();
 });
 
-// For the end-to-end test and for measuring the preview.
-Object.assign(globalThis, { __studio: studio });
+// For the end-to-end test and for measuring the preview: the state, and where the focusable whose
+// label starts with a text is drawn, so a test presses what a person would.
+type Drawn = Parameters<typeof metaOf>[0];
+const placeOf = (label: string) => {
+  const look = (node: Drawn): { x: number; y: number; width: number; height: number } | null => {
+    // The front-most first: a dialog's button before one under it.
+    for (const child of node.children.toReversed()) {
+      const found = look(child as Drawn);
+      if (found) return found;
+    }
+    const own: unknown = metaOf(node)?.props.label;
+    return typeof own === "string" && own.startsWith(label) ? (app.bounds?.(node as never) ?? null) : null;
+  };
+  return look(renderer.root as Drawn);
+};
+Object.assign(globalThis, { __studio: studio, __studioPlace: placeOf });

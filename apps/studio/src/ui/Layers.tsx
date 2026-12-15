@@ -80,6 +80,7 @@ export function Layers(props: { studio: Studio; width: number; height: number; h
       <Box y={HEADER} width={props.width} height={props.height - HEADER}>
         <Show when={rows().length} fallback={<Note text={s.loading() ? t("loading") : t("noLayers")} width={props.width} />}>
           <TreeView
+            ref={(n: HostNode) => props.ref?.(n)}
             items={rows()}
             width={props.width}
             height={props.height - HEADER}
@@ -138,7 +139,7 @@ export function removeSelected(s: Studio): void {
 
 /** A name no layer has yet: `text`, `text-2`… */
 export function nextName(s: Studio, base: string): string {
-  const taken = new Set(s.index.now()?.all.map((i) => i.node.meta.name));
+  const taken = new Set(s.index.now()?.all.flatMap((i) => [i.node.meta.name, i.node.source?.variableName]));
   for (let n = 1; ; n++) {
     const name = n === 1 ? base : `${base}-${n}`;
     if (!taken.has(name)) return name;

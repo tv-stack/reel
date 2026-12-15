@@ -24,7 +24,8 @@ export interface GroupSpec {
   fields: readonly FieldSpec[];
 }
 
-const px = (prop: string, initial: number | undefined = 0, more: Partial<FieldSpec> = {}): FieldSpec => ({ prop, type: "number", step: 1, decimals: 2, initial, ...more });
+/** A number; `initial` null when leaving it out means "as the content needs" rather than a number. */
+const px = (prop: string, initial: number | null = 0, more: Partial<FieldSpec> = {}): FieldSpec => ({ prop, type: "number", step: 1, decimals: 2, ...(initial === null ? {} : { initial }), ...more });
 
 const NAME: GroupSpec = { id: "name", fields: [{ prop: "name", type: "text" }] };
 const LAYOUT: GroupSpec = {
@@ -32,8 +33,8 @@ const LAYOUT: GroupSpec = {
   fields: [
     px("x"),
     px("y"),
-    px("w", undefined, { min: 0 }),
-    px("h", undefined, { min: 0 }),
+    px("w", null, { min: 0 }),
+    px("h", null, { min: 0 }),
     px("scale", 1, { step: 0.01, decimals: 3, min: 0 }),
     px("alpha", 1, { step: 0.01, decimals: 2, min: 0, max: 1 }),
     { prop: "hidden", type: "boolean", initial: false },
@@ -44,11 +45,11 @@ const TEXT: GroupSpec = {
   id: "text",
   fields: [
     { prop: "text", type: "longtext" },
-    px("fontSize", undefined, { min: 1 }),
+    px("fontSize", null, { min: 1 }),
     { prop: "fontWeight", type: "choice", options: ["400", "500", "600", "700", "800", "900"] },
     { prop: "fontFamily", type: "text" },
-    px("lineHeight", undefined, { min: 0 }),
-    px("maxLines", undefined, { min: 0, decimals: 0 }),
+    px("lineHeight", null, { min: 0 }),
+    px("maxLines", null, { min: 0, decimals: 0 }),
     { prop: "textAlign", type: "choice", options: ["left", "center", "right"], initial: "left" },
     { prop: "color", type: "color" },
   ],
@@ -72,13 +73,13 @@ const CHILDREN: GroupSpec = {
     { prop: "align", type: "choice", options: ["start", "center", "end"], initial: "start" },
   ],
 };
-const TIMING: GroupSpec = { id: "timing", fields: [px("from", 0, { decimals: 0 }), px("durationInFrames", undefined, { min: 1, decimals: 0 })] };
+const TIMING: GroupSpec = { id: "timing", fields: [px("from", 0, { decimals: 0 }), px("durationInFrames", null, { min: 1, decimals: 0 })] };
 
 /** The groups of fields for a kind of node. */
 export function groupsFor(kind: NodeKind): readonly GroupSpec[] {
   switch (kind) {
     case "sequence":
-      return [NAME, TIMING];
+      return [TIMING];
     case "text":
       return [NAME, TEXT, LAYOUT];
     case "image":
@@ -134,7 +135,7 @@ export function shownValue(node: SceneNode, spec: FieldSpec): unknown {
   if (spec.prop === "from") return node.meta.run?.from;
   if (spec.prop === "durationInFrames") return node.meta.run && node.meta.run.end !== null && Number.isFinite(node.meta.run.end) ? node.meta.run.end - node.meta.run.from : undefined;
   const value = (node.props as unknown as Record<string, unknown>)[spec.prop];
-  if (spec.type === "color" && typeof value === "number") return colorOf(value);
+  if (spec.type === "color" && typeof value === "number") return value === 0 ? undefined : colorOf(value);
   // 0 for a size or a limit nobody set is the renderer's "as the content needs".
   if (value === 0 && spec.type === "number" && spec.initial === undefined) return undefined;
   return value === null ? undefined : value;

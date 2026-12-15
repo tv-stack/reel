@@ -44,3 +44,7 @@
     layout: "row", justify: "center", align: "center" });
   stage.node({ text: "8.7", fontSize: 40, color: "#111111" }, badge);
   ```
+- **Slow motion is smooth as it is.** Nodes are drawn at their exact place (fractions of a pixel,
+  antialiased edges), and a node that does not move from the frame before is put on whole pixels,
+  so resting text is sharp. Animate with any numbers: no rounding, no tiny scale or radius to
+  smooth motion.

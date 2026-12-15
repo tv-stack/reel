@@ -100,7 +100,7 @@ describe.skipIf(!hasChrome())("in the browser", () => {
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), "reel-test-"));
     copyFileSync(join(fixtures, "scene.ts"), join(dir, "scene.ts"));
-    for (const f of ["solid.tsx", "solid-helpers.tsx", "solid-text.tsx", "react.tsx", "react-helpers.tsx", "react-text.tsx", "problems.ts", "blur.ts", "long.ts", "fade.ts", "layout.ts", "solid-layout.tsx", "react-layout.tsx"]) copyFileSync(join(fixtures, f), join(dir, f));
+    for (const f of ["solid.tsx", "solid-helpers.tsx", "solid-text.tsx", "react.tsx", "react-helpers.tsx", "react-text.tsx", "problems.ts", "blur.ts", "long.ts", "fade.ts", "layout.ts", "solid-layout.tsx", "react-layout.tsx", "motion.ts"]) copyFileSync(join(fixtures, f), join(dir, f));
     for (const f of ["clip.ts", "video.ts", "video-a.ts", "video-b.ts", "svg.ts", "charts.ts", "transitions.ts", "solid-transitions.tsx", "react-transitions.tsx", "content.ts", "solid-content.tsx", "react-content.tsx", "long-detail.ts"]) {
       copyFileSync(join(fixtures, f), join(dir, f));
     }
@@ -128,6 +128,50 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     const other = await still("scene.ts", 10, "e.png");
     expect(other.equals(fresh)).toBe(false);
   }, 60_000);
+
+  it("moves slowly by even steps, and draws text at rest on whole pixels", async () => {
+    const out = join(dir, "motion.mp4");
+    await reel("render", "motion.ts", "-o", out, "--bitrate", "40M");
+    const { code } = await bundleModule(join(fixtures, "centroids.ts"), fixtures);
+    const server = await serve(code, dir);
+    const browser = await launchChrome(findChrome());
+    let centroids: number[][] | string | undefined;
+    try {
+      const page = await browser.newPage();
+      await page.navigate(`${server.url}?src=/motion.mp4&bands=4&band=64`);
+      while (!(centroids = await page.evaluate<typeof centroids>("window.reelCentroids"))) await new Promise((wake) => setTimeout(wake, 100));
+    } finally {
+      await browser.close();
+      await server.close();
+    }
+    expect(typeof centroids === "string" ? centroids : "ok").toBe("ok");
+    // Each band's centroid moves 0.3 px a frame: the RMS of (step - 0.3) is under 0.05 px for the
+    // text, the box, the image and the rounded box (whole-pixel drawing gave 0.46, 0.46, 0.21, 0.17).
+    const deviation = (c: number[]) => {
+      const steps = c.slice(1).map((x, i) => x - c[i]! - 0.3);
+      return Math.sqrt(steps.reduce((a, d) => a + d * d, 0) / steps.length);
+    };
+    const rms = (centroids as number[][]).map(deviation);
+    expect((centroids as number[][]).map((c) => c.length)).toEqual([60, 60, 60, 60]);
+    for (const [i, name] of ["text", "box", "image", "rounded box"].entries()) expect(rms[i], name).toBeLessThan(0.05);
+    rmSync(out);
+
+    // At rest, a text placed between pixels (x = 40.4) is drawn on the whole pixel (x = 40): the
+    // same pixels as the same text at x = 340.
+    const png = pngPixels(await still("motion.ts", 30, "rest.png"));
+    const crop = (x0: number) => {
+      const rows: number[] = [];
+      for (let y = 256; y < 320; y++) for (let x = x0; x < x0 + 200; x++) for (let k = 0; k < 3; k++) rows.push(png.data[(y * png.width + x) * png.channels + k]!);
+      return rows;
+    };
+    const between = crop(40);
+    expect(between.some((v) => v > 200)).toBe(true);
+    expect(between).toEqual(crop(340));
+    // A moving frame is the same drawn first in a new page or after other frames.
+    const fresh = await still("motion.ts", 20, "m-a.png", "--no-daemon");
+    await still("motion.ts", 45, "m-b.png");
+    expect((await still("motion.ts", 20, "m-c.png")).equals(fresh)).toBe(true);
+  }, 90_000);
 
   /** The video packets of an MP4: their bytes' hash, key flag, timestamp and duration (µs). */
   const packets = async (file: string) => {

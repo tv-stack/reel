@@ -19,6 +19,23 @@ const title = stage.node({ name: "title", x: 192, y: 300, w: 1536, text: "The Sa
 - `textAlign: "center"` centers the lines inside `w`. To center the box, set
   `x = (width - w) / 2`.
 
+## Moving and resting text
+
+Text, boxes and images are drawn at their exact place, to a fraction of a pixel, with antialiased
+edges, so slow motion (a title drifting 0.3 px a frame) moves by even steps. Place and animate
+with any numbers; nothing needs to be rounded.
+
+A node that does not move is put on whole pixels, so a title at rest is sharp. The rule:
+
+- A node **rests** at frame N when its box on the screen (place and size) is the same as at frame
+  N - 1. On the first frame it is shown (frame 0, or the first frame of its sequence), the frame
+  compared is N + 1.
+- A resting node is drawn at the nearest whole pixel; a moving one at its exact place. A text that
+  stops between pixels moves to the nearest pixel (at most half a pixel) on the frame it stops.
+- Both boxes come from the frame numbers only: frame N looks the same in a still, a sheet, a
+  check, the studio and a render, however it is reached, and `--deterministic` renders keep the
+  same bytes.
+
 ## Fit before you place
 
 `stage.fit(node)` tells you how a text fits right after you make it:

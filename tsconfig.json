@@ -13,6 +13,9 @@
       "@tv-stack/renderer": [
         "./.stack/packages/renderer/src/index.ts"
       ],
+      "@tv-stack/renderer/subpixel": [
+        "./.stack/packages/renderer/src/subpixel.ts"
+      ],
       "@tv-stack/renderer/solid": [
         "./.stack/packages/renderer/src/solid.ts"
       ],

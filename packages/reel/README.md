@@ -457,6 +457,18 @@ once per node: a warning on stderr by default, a failed render with
 `textOverflow: "error"`. `stage.fit(node)` tells you before: `{ lines, width, height,
 naturalWidth, truncated, overflowsHeight, fits }`.
 
+**Motion and pixels.** Everything is drawn at its exact place, to a fraction of a pixel, with
+antialiased edges: a text, a box or an image moving 0.3 px a frame moves by even steps, with no
+stair steps and no need for tricks. A node that does not move is put on whole pixels, so text at
+rest is as sharp as text placed at whole coordinates. The rule: a node rests at frame N when its
+box on the screen (place and size) is the same as at frame N - 1 (on the first frame it is shown,
+frame 0 or after a frame it was hidden, the same as at N + 1). A resting node is drawn at the
+nearest whole pixel; a moving one at its exact place, so a text that stops between pixels lands
+on the nearest pixel (at most half a pixel) on the frame it stops. Both boxes are computed from the
+frames' numbers alone, so frame N is the same drawn first or reached by playing, and
+`--deterministic` renders keep the same bytes. Exact places cost about 2 to 7% of a render's time
+on the bench scenes.
+
 **Alpha.** A parent's `alpha` multiplies into each child, and each child is then blended on its
 own: it is not a fade of the flattened group (overlapping children show through each other). To
 fade the whole picture to a color, fade in `stage.cover(color)`:

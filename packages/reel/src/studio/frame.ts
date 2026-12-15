@@ -40,7 +40,7 @@ declare global {
 
 const post = (m: PlayerMessage, transfer: Transferable[] = []) => parent.postMessage({ reel: m }, "*", transfer);
 
-function propsOf(n: Node): NodePropsSnapshot {
+function propsOf(n: Node, stage: MountedStage): NodePropsSnapshot {
   const pad = n.padding;
   const padding: [number, number, number, number] = Array.isArray(pad) ? [pad[0], pad[1], pad[2], pad[3]] : [pad, pad, pad, pad];
   const border = n.border ? { width: n.border.width, color: Number(n.border.color) >>> 0 } : null;
@@ -54,8 +54,9 @@ function propsOf(n: Node): NodePropsSnapshot {
       }
     : null;
   return {
-    x: n.x,
-    y: n.y,
+    // As the composition set them, not where a resting node was put on whole pixels.
+    x: stage.debug.posed(n, "x"),
+    y: stage.debug.posed(n, "y"),
     w: n.w,
     h: n.h,
     scale: n.scale,
@@ -104,7 +105,7 @@ function snapshotTree(stage: MountedStage, frame: number, config: StudioConfig):
       worldAlpha: n.wa,
       worldScale: n.ws,
       visible,
-      props: propsOf(n),
+      props: propsOf(n, stage),
       meta: { ...m },
       ...(n.text != null ? { textFit: stage.fit(n) } : {}),
       children: n.children.map((c) => visit(c, n.id, parts, visible)),

@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import type { AudioTrackSnapshot, NodeSnapshot, SceneSnapshot, StudioConfig } from "../../studio/protocol.ts";
 import { isUserFile, parseLoc, type SourceMap, type SourcePlace } from "../sourcemap.ts";
-import { inspectNodeSource, parseSourceFile, type NodeSourceInfo, type PropBinding } from "./patch.ts";
+import { inspectAudio, inspectNodeSource, parseSourceFile, type NodeSourceInfo, type PropBinding } from "./patch.ts";
 
 /** Resolved source location + AST prop editability metadata for one scene node. */
 export interface ResolvedNodeSource {
@@ -28,11 +28,24 @@ export interface ResolvedNodeSnapshot extends Omit<NodeSnapshot, "children"> {
   children: ResolvedNodeSnapshot[];
 }
 
+/** Where a track of the composition's `audio` list is in the source: `index` is what the audio patches take. */
+export interface ResolvedAudioSource {
+  file: string;
+  index: number;
+  etag: string;
+  props: Record<string, PropBinding>;
+}
+
+/** An audio track; one the stage added in code (`stage.audio`, a clip's sound) has no `source`. */
+export interface ResolvedAudioTrack extends AudioTrackSnapshot {
+  source?: ResolvedAudioSource;
+}
+
 export interface ResolvedSceneSnapshot {
   frame: number;
   config: StudioConfig;
   nodes: ResolvedNodeSnapshot[];
-  audioTracks: AudioTrackSnapshot[];
+  audioTracks: ResolvedAudioTrack[];
 }
 
 function relTo(root: string, file: string): string {
@@ -56,6 +69,8 @@ export function resolveInspect(
   snapshot: SceneSnapshot,
   map: SourceMap | null,
   projectRoot: string,
+  /** The composition's file, whose `audio` list the tracks are matched with. */
+  entry?: string,
 ): ResolvedSceneSnapshot {
   const root = resolve(projectRoot);
   // Cache parsed ASTs per file during one inspect call so a scene with many nodes parses each file once.
@@ -106,10 +121,16 @@ export function resolveInspect(
     };
   };
 
+  // The composition's own tracks come first, in the order of its `audio` list.
+  const parsedEntry = entry ? getParsed(entry) : null;
+  const audio = parsedEntry ? inspectAudio(parsedEntry) : null;
   return {
     frame: snapshot.frame,
     config: snapshot.config,
     nodes: snapshot.nodes.map(visit),
-    audioTracks: snapshot.audioTracks,
+    audioTracks: snapshot.audioTracks.map((track, index) => {
+      const props = audio?.[index];
+      return props ? { ...track, source: { file: relTo(root, entry!), index, etag: parsedEntry!.etag, props } } : track;
+    }),
   };
 }

@@ -25,8 +25,8 @@ const usage = `reel: video as code, drawn on the GPU, encoded with WebCodecs.
   reel still  <entry.ts> [--frame N] [-o out.png] [--watch]
   reel sheet  <entry.ts> [--count 12 | --every N | --frames 0,30,90 | --frames a:b] [--columns 4] [--guides] [-o sheet.jpg] [--watch]
   reel check  <entry.ts> [--sheet [-o sheet.jpg]] [--step N] [--frames a:b] [--title-safe 90] [--min-font-size 24] [--min-contrast 4.5] [--strict] [--watch]
-  reel preview [entry.ts | dir ...] [--port 3700] [--no-check] [--open]
-  reel studio  [entry.ts | dir ...] [--port 3700] [--no-check] [--open]  (alias of preview)
+  reel preview [entry.ts | dir ...] [--port 3700] [--no-check] [--open]  A light player page that reloads on save
+  reel studio  [entry.ts | dir ...] [--port 3700] [--no-check] [--open]  The editor: layers, timeline, inspector, code, export
   reel init   [dir] [--template title|film|showcase|trailer|stats] [--list] [--force]
   reel add-skills [dir] [--to .claude/skills,.agents/skills]
   reel daemon            Runs the daemon in the foreground (a still, sheet, check or render starts one in the background)
@@ -63,9 +63,9 @@ Options:
   --sheet         check: also writes the contact sheet (12 frames and each problem's first frame)
                   from the same page: the whole loop in one call (-o, --count, --every, --guides apply)
   --watch         still, sheet, check: runs again whenever a file of the composition changes
-  --port          preview: the studio's port (default 3700; 0 for any free one)
-  --no-check      preview: do not run reel check after each change
-  --open          preview: opens the studio in the default browser
+  --port          studio, preview: the studio's port (default 3700; 0 for any free one)
+  --no-check      studio, preview: do not run reel check after each change
+  --open          studio, preview: opens it in the default browser
   --template      init: the template (default title); --list lists them
   --force         init: writes into a folder that has files (same names are overwritten)
   --to            add-skills: comma-separated skill folders (default .claude/skills,.agents/skills)
@@ -187,10 +187,14 @@ async function run(argv: string[]): Promise<number> {
         publicFlag: values.public,
         check: !values["no-check"],
         executablePath: chrome,
+        page: command,
       });
+      if (command === "studio" && studio.page === "preview") {
+        process.stderr.write("reel: the editor is not built (pnpm build:studio): showing the player page instead\n");
+      }
       print(
-        { url: studio.url, compositions: studio.compositions },
-        `reel studio: ${studio.url} (${studio.compositions.map((c) => c.name).join(", ")}; ctrl-c to stop)`,
+        { url: studio.url, page: studio.page, compositions: studio.compositions },
+        `reel ${command}: ${studio.url} (${studio.compositions.map((c) => c.name).join(", ")}; ctrl-c to stop)`,
       );
       if (values.open) {
         const { spawn } = await import("node:child_process");

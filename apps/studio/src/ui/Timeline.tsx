@@ -120,7 +120,8 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
   const onHover = (e: HostPointerEvent | null) => {
     if (!e) return;
     const p = at(e.x, e.y);
-    setCursor(p.on === "ruler" ? "ew-resize" : p.on === "clip" && p.part !== "body" ? "ew-resize" : "default");
+    // The ruler scrubs and a clip's ends trim; a clip's body (or its track's label) selects and moves it.
+    setCursor(p.on === "ruler" || (p.on === "clip" && p.part !== "body") ? "ew-resize" : p.on === "clip" ? "pointer" : "default");
   };
 
   const drag = createDrag<Press>({

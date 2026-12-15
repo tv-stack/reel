@@ -2,7 +2,7 @@
 // above them, with the selected layer's box. A click selects, a drag moves the layer (shown live,
 // written once on release), the wheel moves a zoomed picture and a pinch or Ctrl+wheel zooms it.
 import { createEffect, createMemo, createSignal, Show, untrack, type Element } from "solid-js";
-import { Box, Focusable, useBounds, useMeasureText, type HostKeyEvent, type HostNode } from "@tv-ui/base";
+import { Box, Focusable, useBounds, useMeasureText, type HostKeyEvent, type HostNode, type HostPointerEvent } from "@tv-ui/base";
 import { createLiveSource, LiveTexture, useTheme } from "@tv-ui/component";
 import { t, type MessageKey } from "../i18n/index.ts";
 import { cell, type Cell } from "../lib/cell.ts";
@@ -70,6 +70,15 @@ export function Preview(props: PreviewProps): Element {
   const free = (item: Item, at: { x: number; y: number }) => {
     const locks = locksOf(item);
     return { ...(locks.x ? {} : { x: at.x }), ...(locks.y ? {} : { y: at.y }) };
+  };
+
+  // Over a layer a click would select, the pointer says so.
+  const [overLayer, setOverLayer] = createSignal(false);
+  const onHover = (e: HostPointerEvent | null) => {
+    const index = s.index.now();
+    if (!e || !index) return void setOverLayer(false);
+    const at = toPicture(e.x, e.y);
+    setOverLayer(!!hitTest(index, at.x, at.y));
   };
 
   const drag = createDrag<{ item: Item; lock: string | null; x: number; y: number } | "empty">({
@@ -145,7 +154,8 @@ export function Preview(props: PreviewProps): Element {
       height={props.height}
       clip
       label={t("previewLabel")}
-      cursor={dragging() ? "grabbing" : "default"}
+      cursor={dragging() ? "grabbing" : overLayer() ? "pointer" : "default"}
+      onHover={onHover}
       onKeyDown={onKeyDown}
       {...drag}
       style={{ color: look.canvas, $hover: {} }}

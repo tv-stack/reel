@@ -50,6 +50,8 @@ export const themes: Record<ThemeName, ThemeTokens> = {
       info: "#5fa1f3ff",
       infoForeground: "#0a0a0aff",
     },
+    // A 1px caret in the text's own color, on the boundary between two characters.
+    caret: { ...desktopDarkTheme.caret, width: 1, color: "#fafafaff" },
   },
   light: {
     ...desktopLightTheme,
@@ -79,6 +81,7 @@ export const themes: Record<ThemeName, ThemeTokens> = {
       info: "#006bffff",
       infoForeground: "#ffffffff",
     },
+    caret: { ...desktopLightTheme.caret, width: 1, color: "#0a0a0aff" },
   },
 };
 

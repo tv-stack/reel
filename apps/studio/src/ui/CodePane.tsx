@@ -298,7 +298,7 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
           <For each={shown()} keyed={false}>
             {(line) => <Line line={lines()[line()] ?? ""} tokens={tokens()[line()] ?? []} x={-scroll().x} y={line() * LINE - top()} measure={measure} />}
           </For>
-          <Box x={field.caret().x - scroll().x} y={field.caret().y - top() + 1} width={2} height={LINE - 2} color={c.foreground} alpha={field.caretOn() ? 1 : 0} />
+          <Box x={Math.round(field.caret().x - scroll().x)} y={field.caret().y - top() + 1} width={1} height={LINE - 2} color={c.foreground} alpha={field.caretOn() ? 1 : 0} />
         </Box>
         <For each={shown()} keyed={false}>
           {(line) => {

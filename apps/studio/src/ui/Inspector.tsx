@@ -47,9 +47,13 @@ export function Inspector(props: { studio: Studio; width: number; height: number
     return key?.startsWith("audio:") ? (s.index()?.scene.audioTracks[Number(key.slice(6))] ?? null) : null;
   });
 
+  // A group's title, rows and divider are each a child of the panel's list, so focus in a field
+  // reveals only its row: one tall child would make the list jump to show all of it.
   const Group = (g: { title: string; fields: readonly FieldSpec[]; field: (spec: FieldSpec) => Omit<FieldProps, "width" | "files"> }) => (
-    <Box direction="column" gap={10} width={inner()} padding={[4, 0, 12, 0]}>
-      <Label color={c.foreground}>{g.title}</Label>
+    <>
+      <Box width={inner()} height={20} direction="row" align="end">
+        <Label color={c.foreground}>{g.title}</Label>
+      </Box>
       <For each={rowsOf(g.fields)} keyed={(row) => row[0]!.prop}>
         {(row) => (
           <HostList orientation="horizontal" gap={8} width={inner()} scroll="none">
@@ -73,7 +77,7 @@ export function Inspector(props: { studio: Studio; width: number; height: number
         )}
       </For>
       <Box width={inner()} height={1} color={useLook().hairline} />
-    </Box>
+    </>
   );
   const files = (spec: FieldSpec) =>
     s
@@ -160,6 +164,7 @@ export function Inspector(props: { studio: Studio; width: number; height: number
           width={inner()}
           height={props.height - HEADER}
           padding={[4, 0, 24, 0]}
+          gap={10}
         >
           <Show when={item()?.key} keyed>
             {(key) => {
@@ -167,7 +172,7 @@ export function Inspector(props: { studio: Studio; width: number; height: number
               return (
                 <Show when={of()}>
                   {(i) => (
-                    <Box direction="column" gap={6} width={inner()}>
+                    <>
                       <HostList orientation="horizontal" gap={8} align="center" scroll="none">
                         <Label width={inner() - 110} color={c.foreground} size="md">{i().node.label}</Label>
                         <Show when={i().node.source}>
@@ -184,7 +189,7 @@ export function Inspector(props: { studio: Studio; width: number; height: number
                       <For each={groupsFor(i().kind) as GroupSpec[]} keyed={(g) => g.id}>
                         {(g) => <Group title={t(`group_${g().id}` as MessageKey)} fields={g().fields} field={(spec) => layerField(i())(spec)} />}
                       </For>
-                    </Box>
+                    </>
                   )}
                 </Show>
               );
@@ -214,7 +219,7 @@ export function Inspector(props: { studio: Studio; width: number; height: number
             }}
           </Show>
           <Show when={!s.selected() && s.config()}>
-            <Box direction="column" gap={8} width={inner()}>
+            <>
               <Label width={inner()} maxLines={3} color={c.mutedForeground}>{t("nothingSelected")}</Label>
               <Group
                 title={t("group_video")}
@@ -229,7 +234,7 @@ export function Inspector(props: { studio: Studio; width: number; height: number
                   )
                 }
               />
-            </Box>
+            </>
           </Show>
         </HostList>
         {scrollBar()({ target: list, orientation: "vertical", x: 0, y: 0, width: props.width, height: props.height - HEADER })}

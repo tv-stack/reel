@@ -78,7 +78,7 @@ export function IconButton(props: IconButtonProps): Element {
         disabled={props.disabled}
         onPress={() => props.onPress()}
         onFocusChange={setFocused}
-        cursor="default"
+        cursor={props.disabled ? "default" : "pointer"}
         style={{
           radius: 0,
           color: props.primary ? c.primary : CLEAR,

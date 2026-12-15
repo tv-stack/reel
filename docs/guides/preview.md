@@ -1,4 +1,4 @@
-# The studio: `reel preview`
+# The preview page: `reel preview`
 
 ```sh
 reel preview scene.ts            # one composition
@@ -7,7 +7,8 @@ reel preview a.ts b.tsx --open   # these two, and open the browser
 ```
 
 `reel preview` starts a local page (`http://127.0.0.1:3700/`; `--port`, or `--port 0` for any
-free port) for people to watch and edit a video. An agent reads sheets and stills instead.
+free port) for people to watch a video while its code changes. To edit it with the mouse, use
+[`reel studio`](studio.md). An agent reads sheets and stills instead.
 
 - **A player**: the composition drawn by your browser's GPU, scaled to fit, frame-exact.
 - **A timeline**: click or drag to scrub. Keys: `space` plays and pauses, `←` `→` move one frame,
@@ -22,8 +23,8 @@ free port) for people to watch and edit a video. An agent reads sheets and still
   and marked on the timeline over their frames; click one to jump to it. `--no-check` turns it
   off.
 
-The studio runs until ctrl-c and needs no daemon. `window.__studio` holds its state (the frame,
+It runs until ctrl-c and needs no daemon. `window.__studio` holds its state (the frame,
 the last reload and its time, the problems) for tests and scripts.
 
-The studio answers only this machine: a request from another website, or under another host name,
+It answers only this machine: a request from another website, or under another host name,
 gets a 403. Open it at `localhost` or `127.0.0.1`.

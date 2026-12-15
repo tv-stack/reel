@@ -10,7 +10,8 @@ from `docs/` in the repository); runnable examples are in `examples/`.
 - [Quick start](#quick-start)
 - [The agent loop](#the-agent-loop): `check --sheet`, `sheet`, `still`, JSON errors, skills
 - [Templates](#templates)
-- [The studio](#the-studio-reel-preview) (`reel preview`)
+- [The studio](#the-studio-reel-studio) (`reel studio`)
+- [The preview page](#the-preview-page-reel-preview) (`reel preview`)
 - [The CLI](#the-cli)
 - [Rendering: parallel, software or hardware](#rendering-parallel-software-or-hardware)
 - [Core API](#core-api-js-stackreel) (`@js-stack/reel`)
@@ -59,7 +60,8 @@ export default defineComposition({
 ```sh
 reel still intro.ts --frame 30 -o frame.png     # one frame (about 0.5 s cold, under 0.1 s warm)
 reel render intro.ts -o intro.mp4               # the video
-reel preview intro.ts                           # the studio: play, scrub, edit and see it reload
+reel studio intro.ts                            # edit the layers, the timing and the code in one window
+reel preview intro.ts                           # play and scrub; it reloads on every save
 ```
 
 **No `package.json` needed.** The CLI bundles the entry itself and resolves `@js-stack/reel`
@@ -117,7 +119,26 @@ anything it needs; a `package.json` and `tsconfig.json` when the folder has none
 | [`trailer`](templates/trailer/README.md) | A product trailer cut on the beat of a music track it writes (`public/music.wav`): name, features, a number, a call to action (12 s) | ![trailer](templates/trailer/still.jpg) |
 | [`stats`](templates/stats/README.md) | A stats video from `data.json`: a title with an SVG logo and counters, a bar chart, a line chart and a donut, joined by a slide and a wipe (10.7 s) | ![stats](templates/stats/still.jpg) |
 
-## The studio (`reel preview`)
+## The studio (`reel studio`)
+
+```sh
+reel studio scene.ts             # one composition
+reel studio                      # every composition under this folder
+```
+
+A desktop editor in the browser that edits the composition's own source. It has the layers, a live
+preview to drag them on, a timeline to move and trim sequences and sounds, an inspector, a code
+pane, and an export dialog (MP4, still, sheet). Plain values and values from imported JSON files are
+edited in place; computed ones are read-only and say why. A drag writes the source once, when it
+ends. Undo goes through edits and saved code alike. A file changed by another program is never
+overwritten without asking. English and Vietnamese, dark and light. The guide, with every key, is
+`docs/guides/studio.md`.
+
+It takes the options of `reel preview` below and serves that page at `/preview`. The app is
+`apps/studio` in the repository (drawn with tv-ui; `pnpm build:studio`) and `studio/` in the package.
+In a checkout where it is not built, `reel studio` says so and serves the preview page.
+
+## The preview page (`reel preview`)
 
 ```sh
 reel preview scene.ts            # one composition
@@ -125,8 +146,8 @@ reel preview                     # every composition under this folder (a picker
 reel preview a.ts b.tsx --open   # these two, and open the browser
 ```
 
-`reel preview [entry | dir ...]` (alias `reel studio`) starts a local page (`http://127.0.0.1:3700/`; `--port`, `--port
-0` for any free one) for people to watch and edit a video:
+`reel preview [entry | dir ...]` starts a local page (`http://127.0.0.1:3700/`; `--port`, `--port
+0` for any free one) for people to watch a video while its code changes:
 
 - **A player**: the composition drawn by your browser's GPU, scaled to fit, frame-exact.
 - **A timeline**: click or drag to scrub; the head shows the frame and the time.
@@ -148,8 +169,8 @@ reel preview a.ts b.tsx --open   # these two, and open the browser
   and its problems are listed in the side panel and marked on the timeline, one row per
   severity, over their frames. Click one to jump to its first frame. `--no-check` turns it off.
 
-The studio runs until ctrl-c. It needs no daemon and does not use one. Its page is in
-`src/studio/` (`protocol.ts`, shared types; `ui.ts`, the page; `frame.ts`, the player frame with
+Both run until ctrl-c, and need no daemon. The page is in
+`src/studio/` (`protocol.ts`, the types it shares with the studio app; `ui.ts`, the page; `frame.ts`, the player frame with
 `inspect`, transient prop `override`, and canvas `capture`); `window.__studio` holds its state
 for tests and scripts. Its server (`src/node/preview.ts` and `src/node/studio/`) also exposes
 `/api/inspect`, `/api/file`, `/api/patch`, `/api/assets`, and `/api/render` (still, sheet, and
@@ -185,7 +206,7 @@ reel sheet  <entry> [--count 12 | --every N | --frames 0,30,90 | --frames a:b] [
 reel check  <entry> [--sheet [-o sheet.jpg]] [--step N] [--frames a:b] [--title-safe 90]
                     [--min-font-size 24] [--min-contrast 4.5] [--strict] [--watch] [--json]
 reel preview [entry | dir ...] [--port 3700] [--no-check] [--open] [--public dir]
-reel studio  [entry | dir ...] [--port 3700] [--no-check] [--open] [--public dir]  # alias of preview
+reel studio  [entry | dir ...] [--port 3700] [--no-check] [--open] [--public dir]  # the editor
 reel init   [dir] [--template film|title|showcase|trailer|stats] [--list] [--force] [--json]
 reel add-skills [dir] [--to .claude/skills,.agents/skills] [--json]
 reel daemon         # the daemon in the foreground

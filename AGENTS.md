@@ -31,7 +31,9 @@ task-shaped skill). Numbers: `bench/RESULTS.md`. Full API reference:
 | `packages/reel/src/charts.ts` | `@js-stack/reel/charts`: `barChart`, `lineChart`, `pieChart` (reel nodes and svg shapes, grow-in by frame) |
 | `packages/reel/src/transitions.ts`, `src/solid/transitions.ts`, `src/react/transitions.ts` | `@js-stack/reel/transitions` (`transitionSeries`, `fade`, `crossfade`, `slide`, `wipe`, the pure arithmetic) and `<TransitionSeries>` for Solid and React |
 | `packages/reel/src/react.ts`, `src/react/` | `@js-stack/reel/react`: `defineReactComposition` (a react-reconciler host), the same hooks and components as Solid; its JSX runtime |
-| `packages/reel/src/studio/protocol.ts`, `ui.ts`, `frame.ts` | The shared studio protocol (`SceneSnapshot`, `StudioCommand`, `PlayerMessage`), the studio page of `reel preview`, and the player frame (`inspect`, transient `override`, surface `capture`, `window.__reelPlayer`) |
+| `apps/studio/` | The app `reel studio` serves, drawn with tv-ui: `src/main.tsx` (the only file that names the adapter and renderer), `src/studio.ts` (state and every action), `src/model/` (pure logic: timeline, scene, props, history, tokens), `src/player/` (the hidden player frame and its live texture), `src/ui/` (the panels), `src/i18n/` (English and Vietnamese) |
+| `vendor/tv-ui/` | tv-ui as a git submodule, run from source, with its own pinned renderer in `vendor/stack`. Do not edit it here: change tv-ui in its repository and move the pin |
+| `packages/reel/src/studio/protocol.ts`, `ui.ts`, `frame.ts` | The shared studio protocol (`SceneSnapshot`, `StudioCommand`, `PlayerMessage`), the page of `reel preview`, and the player frame (`inspect`, transient `override`, surface `capture`, `window.__reelPlayer`) |
 | `packages/reel/src/shared` | Code both sides use: codec string, `splitFrames`, `sheetFrames` |
 | `packages/reel/src/node/cdp.ts` | Finds Chrome and drives it over the DevTools protocol on a pipe (no Playwright) |
 | `packages/reel/src/node/session.ts`, `render.ts`, `mux.ts`, `server.ts` | Browser and pages, render and still, MP4 muxer (mediabunny), the static server |
@@ -65,6 +67,7 @@ tv-stack/stack at the commit pinned in that file into `.stack/` (gitignored); th
 ## Run
 
 ```sh
+git submodule update --init --recursive                               # vendor/tv-ui, for the studio app
 pnpm install
 pnpm reel init my-video --template film                                # a starting point (film, title, showcase, trailer, stats); keeps public/ files
 pnpm reel sheet bench/reel/scenes/title.ts                             # 12 labelled frames in one image (~0.09 s warm)
@@ -76,7 +79,9 @@ pnpm reel render scene.ts --concurrency 1                              # one enc
 pnpm reel render scene.ts --deterministic                              # the same bytes every time (fresh pages)
 pnpm reel render scene.ts --hw                                         # hardware (VideoToolbox): slower here, better quality per bit
 pnpm reel render scene.ts --content detail                             # encoder tuned for graphics and text: about a third of the size
-pnpm reel preview bench/reel/scenes                                    # the studio at http://localhost:3700 (hot reload on save; alias: reel studio)
+pnpm reel preview bench/reel/scenes                                    # a player at http://localhost:3700 (hot reload on save)
+pnpm build:studio && pnpm reel studio bench/reel/scenes                # the editor (layers, timeline, inspector, code, export)
+pnpm studio:dev                                                        # the editor from source on 5180, with the API of `reel studio --port 3777` (or REEL_STUDIO_URL)
 pnpm reel render scene.ts --frames 60:120                              # a range
 pnpm reel still scene.ts --frame 120 --watch                           # again on every save (sheet and check too)
 pnpm reel add-skills                                                   # the agent skill into .claude/skills and .agents/skills
@@ -123,7 +128,16 @@ pnpm bench:reel                                                        # reel's 
   has no creation time. `--json` prints the result and the time of each step. `REEL_DEBUG=1`
   prints the page's console. Blurs are kept in `.reel/cache/blur` (by file, size, modification
   time and radius), so the next command does not blur again.
-- **Studio.** `reel preview [paths]` (alias `reel studio`) serves a player for every composition
+- **Studio.** `reel studio [paths]` serves the built app of `apps/studio` (`apps/studio/dist`, or
+  `studio/` in the package), and the preview page when it is not built. Its preview is a hidden
+  player frame on the composition's own port: each frame comes over `postMessage` as a transferred
+  `ImageBitmap` and is drawn as a live texture, so dialogs show above it. An edit is shown with
+  `override`, then written once with its etags (`etag`, `dataEtag`); a 409 asks the user. Rules of
+  the app: tv-ui components only (no DOM layer), no scale on focus, colors from the theme, every
+  string through `t()` in both languages, and no signal written while a component is set up.
+  Its browser test is `packages/reel/test/studio-app.test.ts`; `pnpm test` skips it when the app is
+  not built.
+- **Preview.** `reel preview [paths]` serves a player for every composition
   it finds: timeline, keys (space, arrows, shift for 1 s, `l` loop), problems from `reel check`
   on the timeline, an editor for imported JSON files, and the studio backend APIs (`/api/inspect`,
   `/api/file`, `/api/patch`, `/api/assets`, `/api/render` with SSE progress and cancel). Its

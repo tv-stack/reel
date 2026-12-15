@@ -41,7 +41,9 @@ const NAV = [
       ["Charts", "guides/charts"],
       ["Transitions", "guides/transitions"],
       ["Templates", "guides/templates"],
-      ["The studio", "guides/preview"],
+      ["The studio", "guides/studio"],
+      ["Studio (tiếng Việt)", "guides/studio-vi"],
+      ["The preview page", "guides/preview"],
       ["Rendering", "guides/rendering"],
       ["Solid and React", "guides/adapters"],
       ["In a web page", "guides/browser"],
@@ -58,6 +60,10 @@ const slug = (s) =>
     .toLowerCase()
     .replace(/<[^>]+>/g, "")
     .replace(/&[a-z]+;/g, "")
+    // A Vietnamese heading keeps its letters, without their marks.
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
     .replace(/[^a-z0-9\s-]/g, "")
     .trim()
     .replace(/\s+/g, "-");
@@ -122,7 +128,7 @@ function layout(page, title, body, headings) {
         .join("")}</ul></nav>`
     : "";
   return `<!doctype html>
-<html lang="en">
+<html lang="${page.endsWith("-vi") ? "vi" : "en"}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

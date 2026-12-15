@@ -4,7 +4,7 @@
 // stage or with the Solid components.
 import { Children, createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import type { Node } from "@tv-stack/renderer";
-import { Sequence, useCurrentFrame, useStage, useVideoConfig } from "../react.ts";
+import { Sequence, useCurrentFrame, useStage, useVideoConfig, type SequenceProps } from "../react.ts";
 import { fadeCover, partStyle, transitionTimings, type Transition } from "../transitions.ts";
 
 export { crossfade, fade, slide, wipe, type Transition, type TransitionDirection } from "../transitions.ts";
@@ -69,7 +69,15 @@ export function TransitionSeries(props: TransitionSeriesProps): ReactElement {
       createElement(
         "view",
         { x: st ? -st.clipX : 0, y: st ? -st.clipY : 0, w: width, h: height },
-        createElement(Sequence, { from: t.from, durationInFrames: t.durationInFrames }, child.props.children),
+        createElement(
+          Sequence,
+          {
+            from: t.from,
+            durationInFrames: t.durationInFrames,
+            "data-loc": (child.props as unknown as Record<string, unknown>)["data-loc"],
+          } as SequenceProps,
+          child.props.children,
+        ),
       ),
     );
   });

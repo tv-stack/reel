@@ -143,7 +143,7 @@ export const fastOptions = {
 };
 
 /** Bits per second from `8M`, `192k` or a number. */
-function bits(v, flag) {
+export function bits(v, flag) {
   const m = /^(\d+(?:\.\d+)?)([kKmM]?)$/.exec(v);
   if (!m) throw new ReelError("usage", `bad --${flag} ${v} (a number with k or M, e.g. 8M)`);
   const n = Number(m[1]);

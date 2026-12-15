@@ -41,7 +41,7 @@ export async function launchChrome(chrome: string | SpawnedChrome): Promise<CdpB
   const write = child.stdio[3] as Writable;
   const read = child.stdio[4] as Readable;
   let nextId = 1;
-  const calls = new Map<number, { resolve(v: unknown): void; reject(e: Error): void; method: string }>();
+  const calls = new Map<number, { resolve(v: unknown): void; reject(e: Error): void; method: string; sessionId?: string }>();
   const events = new Map<string, Handler[]>(); // `${sessionId}|${method}`
   let closed: Error | null = null;
   let pending: Buffer = Buffer.alloc(0);
@@ -88,7 +88,7 @@ export async function launchChrome(chrome: string | SpawnedChrome): Promise<CdpB
     if (closed) return Promise.reject(closed);
     const id = nextId++;
     return new Promise<T>((resolve, reject) => {
-      calls.set(id, { resolve: resolve as (v: unknown) => void, reject, method });
+      calls.set(id, { resolve: resolve as (v: unknown) => void, reject, method, sessionId });
       write.write(JSON.stringify({ id, method, params, sessionId }) + "\0");
     });
   }
@@ -185,6 +185,13 @@ export async function launchChrome(chrome: string | SpawnedChrome): Promise<CdpB
         },
         async close() {
           await send("Target.disposeBrowserContext", { browserContextId }).catch(() => {});
+          // Chrome does not answer calls that were still running in the page (a render being
+          // cancelled): without this they would wait for ever.
+          for (const [id, call] of calls) {
+            if (call.sessionId !== sessionId) continue;
+            calls.delete(id);
+            call.reject(new ReelError("browser-failed", `${call.method}: the page was closed`));
+          }
         },
       };
     },

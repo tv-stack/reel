@@ -31,13 +31,13 @@ task-shaped skill). Numbers: `bench/RESULTS.md`. Full API reference:
 | `packages/reel/src/charts.ts` | `@js-stack/reel/charts`: `barChart`, `lineChart`, `pieChart` (reel nodes and svg shapes, grow-in by frame) |
 | `packages/reel/src/transitions.ts`, `src/solid/transitions.ts`, `src/react/transitions.ts` | `@js-stack/reel/transitions` (`transitionSeries`, `fade`, `crossfade`, `slide`, `wipe`, the pure arithmetic) and `<TransitionSeries>` for Solid and React |
 | `packages/reel/src/react.ts`, `src/react/` | `@js-stack/reel/react`: `defineReactComposition` (a react-reconciler host), the same hooks and components as Solid; its JSX runtime |
-| `packages/reel/src/studio/ui.ts`, `frame.ts` | The studio page of `reel preview` (player, timeline, problems, data editor) and the page each composition plays in (an iframe) |
+| `packages/reel/src/studio/protocol.ts`, `ui.ts`, `frame.ts` | The shared studio protocol (`SceneSnapshot`, `StudioCommand`, `PlayerMessage`), the studio page of `reel preview`, and the player frame (`inspect`, transient `override`, surface `capture`, `window.__reelPlayer`) |
 | `packages/reel/src/shared` | Code both sides use: codec string, `splitFrames`, `sheetFrames` |
 | `packages/reel/src/node/cdp.ts` | Finds Chrome and drives it over the DevTools protocol on a pipe (no Playwright) |
 | `packages/reel/src/node/session.ts`, `render.ts`, `mux.ts`, `server.ts` | Browser and pages, render and still, MP4 muxer (mediabunny), the static server |
 | `packages/reel/src/node/bundle.ts` | rolldown bundle of the entry, cached in `.reel/cache`; Solid JSX compile |
 | `packages/reel/src/node/daemon.ts`, `client.js`, `cli.ts` | The daemon (still, sheet, check, render), its client (plain JS: the warm path loads no TypeScript), the CLI |
-| `packages/reel/src/node/preview.ts` | `reel preview`: finds compositions, serves the studio, rebuilds on save, runs `reel check` in the background, saves JSON data |
+| `packages/reel/src/node/preview.ts`, `src/node/studio/` | `reel preview` / `reel studio`: serves the studio, hot reloads on save with self-write suppression, runs `reel check`, and exposes `/api/inspect`, `/api/file`, `/api/patch` (AST source patcher), `/api/assets`, and `/api/render` (export with SSE progress and cancel) |
 | `packages/reel/src/node/errors.js` | `ReelError` and the error codes (plain JS, like client.js); printed as text or `--json` |
 | `packages/reel/src/node/check.ts`, `sourcemap.ts` | `reel check`: static checks, merging the page's problems into frame ranges, mapping stacks to `file:line` |
 | `packages/reel/src/node/init.ts` | `reel init` (templates) and `reel add-skills` |
@@ -76,7 +76,7 @@ pnpm reel render scene.ts --concurrency 1                              # one enc
 pnpm reel render scene.ts --deterministic                              # the same bytes every time (fresh pages)
 pnpm reel render scene.ts --hw                                         # hardware (VideoToolbox): slower here, better quality per bit
 pnpm reel render scene.ts --content detail                             # encoder tuned for graphics and text: about a third of the size
-pnpm reel preview bench/reel/scenes                                    # the studio at http://localhost:3700 (hot reload on save)
+pnpm reel preview bench/reel/scenes                                    # the studio at http://localhost:3700 (hot reload on save; alias: reel studio)
 pnpm reel render scene.ts --frames 60:120                              # a range
 pnpm reel still scene.ts --frame 120 --watch                           # again on every save (sheet and check too)
 pnpm reel add-skills                                                   # the agent skill into .claude/skills and .agents/skills
@@ -123,11 +123,17 @@ pnpm bench:reel                                                        # reel's 
   has no creation time. `--json` prints the result and the time of each step. `REEL_DEBUG=1`
   prints the page's console. Blurs are kept in `.reel/cache/blur` (by file, size, modification
   time and radius), so the next command does not blur again.
-- **Studio.** `reel preview [paths]` serves a player for every composition it finds: timeline,
-  keys (space, arrows, shift for 1 s, `l` loop), problems from `reel check` on the timeline, and
-  an editor for the JSON files the entry imports. A save reloads on the same frame (55 to 100
-  ms on the bench scenes).
-  `window.__studio` exposes its state to tests.
+- **Studio.** `reel preview [paths]` (alias `reel studio`) serves a player for every composition
+  it finds: timeline, keys (space, arrows, shift for 1 s, `l` loop), problems from `reel check`
+  on the timeline, an editor for imported JSON files, and the studio backend APIs (`/api/inspect`,
+  `/api/file`, `/api/patch`, `/api/assets`, `/api/render` with SSE progress and cancel). Its
+  servers answer loopback `Host` and `Origin` only (`isLoopbackHost`, `isLoopbackOrigin` in
+  `server.ts`); every path a request names goes through `resolveWorkspacePath` or
+  `assertInsideRoot` (`studio/patch.ts`, symlinks followed), every body through a size limit, and
+  every rebuild through `enqueueRebuild`. `test/studio-safety.test.ts` covers these. A save
+  reloads on the same frame (55 to 100 ms on the bench scenes). `window.__studio` exposes its
+  state to tests; `window.__reelPlayer` exposes the player handle (`inspect`, `override`,
+  `capture`, `canvas`) inside the composition frame.
 
 ## Writing a composition
 

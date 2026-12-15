@@ -102,6 +102,10 @@ export function Sequence(props: SequenceProps): Element {
   group.w = parent.config.width;
   group.h = parent.config.height;
   (group as unknown as { name: string }).name = `sequence ${t.from}-${t.end - 1}`;
+  const loc = untrack(() => (props as unknown as Record<string, unknown>)["data-loc"]);
+  if (typeof loc === "string") (group as unknown as Record<string, unknown>)["data-loc"] = loc;
+  parent.stage.adopt(group);
+  parent.stage.annotate(group, { kind: "sequence", run: { from: t.from, end: t.end } });
   createRenderEffect(
     () => t.contains(parent.frame()),
     (on) => {
@@ -188,15 +192,17 @@ Series.Sequence = function SeriesSequence(props: SeriesSequenceProps): Element {
   const series = useContext(SeriesContext);
   if (!series) throw new Error("reel/solid: <Series.Sequence> must be inside <Series>");
   const from = untrack(() => series.next(props.durationInFrames, props.offset ?? 0));
+  const loc = untrack(() => (props as unknown as Record<string, unknown>)["data-loc"]);
   return Sequence({
     from,
+    "data-loc": loc,
     get durationInFrames() {
       return props.durationInFrames;
     },
     get children() {
       return props.children;
     },
-  });
+  } as SequenceProps);
 };
 
 /**

@@ -5,7 +5,7 @@
 import { createContext, createRenderEffect, untrack, useContext, type Element } from "solid-js";
 import { createComponent, createElement, insert } from "@tv-stack/renderer/solid";
 import type { Node } from "@tv-stack/renderer";
-import { Sequence, useCurrentFrame, useStage, useVideoConfig } from "../solid.ts";
+import { Sequence, useCurrentFrame, useStage, useVideoConfig, type SequenceProps } from "../solid.ts";
 import { fadeCover, partStyle, type PartTiming, type Transition } from "../transitions.ts";
 
 export { crossfade, fade, slide, wipe, type Transition, type TransitionDirection } from "../transitions.ts";
@@ -118,15 +118,17 @@ TransitionSeries.Sequence = function TransitionSequence(props: TransitionSequenc
       stage.annotate(group, { part: registry.series });
     },
   );
+  const loc = untrack(() => (props as unknown as Record<string, unknown>)["data-loc"]);
   insert(
     inner,
     Sequence({
       from,
       durationInFrames: duration,
+      "data-loc": loc,
       get children() {
         return props.children;
       },
-    }),
+    } as SequenceProps),
   );
   insert(group, inner as unknown as Element);
   return group as unknown as Element;

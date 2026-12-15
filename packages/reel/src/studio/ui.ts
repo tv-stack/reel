@@ -2,7 +2,7 @@
 // timeline to scrub frame by frame with the problems of `reel check` marked on it, play, pause
 // and loop, a picker when the project has several compositions, and an editor for the JSON files
 // a composition imports. Plain DOM, no framework. `window.__studio` exposes the state for tests.
-import type { PlayerMessage } from "./frame.ts";
+import type { PlayerMessage } from "./protocol.ts";
 
 interface Problem {
   code: string;

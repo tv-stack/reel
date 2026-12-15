@@ -223,6 +223,16 @@ export function codedError(code: string, message: string, extra: Record<string, 
   return Object.assign(new Error(message), { code, ...extra });
 }
 
+/** Human-readable label for a scene node, shared between `reel check` and the Studio inspector. */
+export function nodeLabel(n: Node, meta: NodeMeta | undefined): string {
+  if (meta?.name) return meta.name;
+  if (meta?.kind === "sequence" && meta.run) return `sequence ${meta.run.from}-${meta.run.end - 1}`;
+  if (meta?.kind === "cover") return "cover";
+  if (n.text != null) return `text ${JSON.stringify(n.text.length > 40 ? n.text.slice(0, 40) + "…" : n.text)}`;
+  if (n.src) return n.src.startsWith("blob:") ? "image (blurred)" : `image ${n.src}`;
+  return `node#${n.id}`;
+}
+
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 interface Scope {
@@ -255,7 +265,9 @@ function run(scope: Scope, frame: number, after: { fn: () => void; late: boolean
 export async function mountStage(
   composition: Composition<Stage>,
   canvas: HTMLCanvasElement | OffscreenCanvas,
+  options?: { studio?: boolean },
 ): Promise<MountedStage> {
+  const studio = options?.studio === true;
   const { width, height, background } = composition;
   const renderer = createRenderer({
     canvas: canvas as HTMLCanvasElement,
@@ -283,6 +295,7 @@ export async function mountStage(
   const failures: StageFailure[] = [];
   const nodes: Node[] = [];
   const metas = new WeakMap<Node, NodeMeta>();
+  const pendingMetas = new WeakMap<Node, Partial<NodeMeta>>();
   const wraps = { get: (n: Node) => metas.get(n)?.wrap };
   const seen = new WeakMap<Node, TextLayout | undefined>();
   const covers: Node[] = [];
@@ -422,16 +435,23 @@ export async function mountStage(
       annotate(node, extra) {
         const known = metas.get(node);
         if (known) Object.assign(known, extra);
+        else pendingMetas.set(node, { ...pendingMetas.get(node), ...extra });
       },
       adopt(top) {
         const visit = (n: Node) => {
           if (!metas.has(n)) {
-            const extra = n as unknown as { wrap?: unknown; name?: unknown; allowOverlap?: unknown };
+            const extra = n as unknown as { wrap?: unknown; name?: unknown; allowOverlap?: unknown; "data-loc"?: unknown };
+            const queued = pendingMetas.get(n);
+            if (queued) pendingMetas.delete(n);
+            const loc = typeof extra["data-loc"] === "string" ? extra["data-loc"] : undefined;
+            const at = queued?.at ?? loc ?? (studio ? new Error().stack : undefined);
             metas.set(n, {
               kind: "node",
               wrap: extra.wrap === true,
               name: typeof extra.name === "string" ? extra.name : undefined,
               ...(extra.allowOverlap === true ? { allowOverlap: true } : {}),
+              ...queued,
+              ...(at ? { at } : {}),
             });
             nodes.push(n);
           }

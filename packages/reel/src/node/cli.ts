@@ -26,6 +26,7 @@ const usage = `reel: video as code, drawn on the GPU, encoded with WebCodecs.
   reel sheet  <entry.ts> [--count 12 | --every N | --frames 0,30,90 | --frames a:b] [--columns 4] [--guides] [-o sheet.jpg] [--watch]
   reel check  <entry.ts> [--sheet [-o sheet.jpg]] [--step N] [--frames a:b] [--title-safe 90] [--min-font-size 24] [--min-contrast 4.5] [--strict] [--watch]
   reel preview [entry.ts | dir ...] [--port 3700] [--no-check] [--open]
+  reel studio  [entry.ts | dir ...] [--port 3700] [--no-check] [--open]  (alias of preview)
   reel init   [dir] [--template title|film|showcase|trailer|stats] [--list] [--force]
   reel add-skills [dir] [--to .claude/skills,.agents/skills]
   reel daemon            Runs the daemon in the foreground (a still, sheet, check or render starts one in the background)
@@ -174,7 +175,8 @@ async function run(argv: string[]): Promise<number> {
       );
       return 0;
     }
-    case "preview": {
+    case "preview":
+    case "studio": {
       const { startPreview } = await import("./preview.ts");
       const port = Number(values.port);
       if (!Number.isInteger(port) || port < 0 || port > 65535) throw new ReelError("usage", `--port must be a port number (got ${values.port})`);

@@ -6,6 +6,8 @@ export interface Muxer {
   addVideo(chunks: WireChunk[]): Promise<void>;
   addAudio(chunks: WireChunk[]): Promise<void>;
   finish(): Promise<void>;
+  /** Gives the file up unfinished and closes it. */
+  cancel(): Promise<void>;
 }
 
 export interface MuxVideo {
@@ -79,5 +81,6 @@ export async function createMuxer(path: string, video: MuxVideo, audio: PageAudi
       audioSource?.close();
       await output.finalize();
     },
+    cancel: () => output.cancel(),
   };
 }

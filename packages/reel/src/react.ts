@@ -12,6 +12,7 @@ import {
   createContext,
   createElement,
   isValidElement,
+  useCallback,
   useContext,
   type Key,
   type ReactElement,
@@ -88,9 +89,24 @@ export function Sequence(props: SequenceProps): ReactElement {
   const t = sequence({ from: props.from, durationInFrames: props.durationInFrames });
   const length = Math.min(t.durationInFrames, Math.max(0, parent.length - t.from));
   const value: Timeline = { ...parent, frame: t.local(parent.frame), length };
+  const ref = useCallback(
+    (n: Node | null) => {
+      if (!n) return;
+      parent.stage.adopt(n);
+      parent.stage.annotate(n, { kind: "sequence", run: { from: t.from, end: t.end } });
+    },
+    [parent.stage, t.from, t.end],
+  );
   return createElement(
     "view",
-    { w: parent.config.width, h: parent.config.height, hidden: !t.contains(parent.frame), name: `sequence ${t.from}-${t.end - 1}` },
+    {
+      w: parent.config.width,
+      h: parent.config.height,
+      hidden: !t.contains(parent.frame),
+      name: `sequence ${t.from}-${t.end - 1}`,
+      "data-loc": (props as unknown as Record<string, unknown>)["data-loc"],
+      ref,
+    },
     createElement(TimelineContext.Provider, { value }, props.children),
   );
 }
@@ -149,7 +165,16 @@ export function Series(props: { from?: number; children?: ReactNode }): ReactEle
     }
     const from = at + (child.props.offset ?? 0);
     at = from + child.props.durationInFrames;
-    return createElement(Sequence, { key: child.key, from, durationInFrames: child.props.durationInFrames }, child.props.children);
+    return createElement(
+      Sequence,
+      {
+        key: child.key,
+        from,
+        durationInFrames: child.props.durationInFrames,
+        "data-loc": (child.props as unknown as Record<string, unknown>)["data-loc"],
+      } as SequenceProps,
+      child.props.children,
+    );
   });
   return createElement(TimelineContext.Provider, { value: useTimeline() }, parts);
 }

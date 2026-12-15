@@ -6,7 +6,8 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, extname, join, normalize, sep } from "node:path";
 
-const types: Record<string, string> = {
+/** MIME types for files served from `public/` (shared with Studio's asset browser). */
+export const MEDIA_TYPES: Record<string, string> = {
   ".html": "text/html",
   ".css": "text/css",
   ".js": "text/javascript",
@@ -22,6 +23,11 @@ const types: Record<string, string> = {
   ".woff2": "font/woff2",
   ".ttf": "font/ttf",
   ".otf": "font/otf",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".mov": "video/quicktime",
+  ".mkv": "video/x-matroska",
+  ".m4v": "video/x-m4v",
   ".mp3": "audio/mpeg",
   ".m4a": "audio/mp4",
   ".aac": "audio/aac",
@@ -30,6 +36,20 @@ const types: Record<string, string> = {
   ".opus": "audio/ogg",
   ".flac": "audio/flac",
 };
+
+/** Whether a Host header names this machine. Any other name is a web page that rebound its own domain to 127.0.0.1. */
+export function isLoopbackHost(host: string): boolean {
+  return /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host);
+}
+
+/** Whether an Origin header is a page served from this machine. */
+export function isLoopbackOrigin(origin: string): boolean {
+  const m = /^https?:\/\/(.+)$/i.exec(origin);
+  return m !== null && isLoopbackHost(m[1]!);
+}
+
+/** Only pages of this machine may put the player or the studio in a frame (a frame's parent can ask the player for its pixels). */
+export const FRAME_ANCESTORS = { "content-security-policy": "frame-ancestors localhost:* 127.0.0.1:*" };
 
 // The classic script runs first: an error while the bundle itself runs (a bad composition, a
 // throw at the top of a module) is kept for the CLI, which would otherwise wait for a page that
@@ -55,6 +75,8 @@ export interface Server {
   expectUpload(token: string): Promise<Buffer>;
   /** Serves `code` as the bundle from now on. */
   setCode(code: string): void;
+  /** Updates the public directory served at `/` (e.g. after first asset upload). */
+  setPublicDir(dir: string | null): void;
   close(): Promise<void>;
 }
 
@@ -65,6 +87,7 @@ export interface Server {
  */
 export async function serve(code: string, publicDir: string | null, cacheDir?: string): Promise<Server> {
   let bundle = code;
+  let pub = publicDir;
   const uploads = new Map<string, { resolve(b: Buffer): void; reject(e: Error): void }>();
   // Blurs by source and radius, with the source file's modification time (an edited image makes
   // them again). A key being made has waiters: pages that asked while the first page blurred it.
@@ -72,9 +95,9 @@ export async function serve(code: string, publicDir: string | null, cacheDir?: s
   const making = new Map<string, Array<(b: Buffer | null) => void>>();
   let blurBytes = 0;
   const statOf = (src: string): { mtime: number; size: number } | null => {
-    if (!publicDir) return null;
-    const file = normalize(join(publicDir, src));
-    if (!file.startsWith(publicDir + sep) || !existsSync(file)) return null;
+    if (!pub) return null;
+    const file = normalize(join(pub, src));
+    if (!file.startsWith(pub + sep) || !existsSync(file)) return null;
     const st = statSync(file);
     return { mtime: st.mtimeMs, size: st.size };
   };
@@ -87,8 +110,20 @@ export async function serve(code: string, publicDir: string | null, cacheDir?: s
     return join(cacheDir, "blur", `${id}.jpg`);
   };
   const server = createServer((req, res) => {
-    const url = new URL(req.url ?? "/", "http://x");
-    const path = decodeURIComponent(url.pathname);
+    if (req.headers.host !== undefined && !isLoopbackHost(req.headers.host)) {
+      res.writeHead(403).end();
+      return;
+    }
+    let url: URL;
+    let path: string;
+    try {
+      url = new URL(req.url ?? "/", "http://x");
+      path = decodeURIComponent(url.pathname);
+    } catch {
+      // Not a URL (`//`, `/%`): an error thrown here would end the process.
+      res.writeHead(400).end();
+      return;
+    }
     if (path === "/__reel/blur") {
       const src = url.searchParams.get("src") ?? "";
       const key = `${src}\n${url.searchParams.get("r")}`;
@@ -159,19 +194,21 @@ export async function serve(code: string, publicDir: string | null, cacheDir?: s
       return;
     }
     if (path === "/") {
-      res.writeHead(200, { "content-type": "text/html" }).end(html);
+      res.writeHead(200, { "content-type": "text/html", ...FRAME_ANCESTORS }).end(html);
       return;
     }
     if (path === "/app.js") {
       res.writeHead(200, { "content-type": "text/javascript", "cache-control": "no-store" }).end(bundle);
       return;
     }
-    if (publicDir) {
-      const file = normalize(join(publicDir, path));
-      if (file.startsWith(publicDir + sep) && existsSync(file) && statSync(file).isFile()) {
+    if (pub) {
+      const file = normalize(join(pub, path));
+      if (file.startsWith(pub + sep) && existsSync(file) && statSync(file).isFile()) {
+        const origin = req.headers.origin;
         res.writeHead(200, {
-          "content-type": types[extname(file).toLowerCase()] ?? "application/octet-stream",
-          "access-control-allow-origin": "*",
+          "content-type": MEDIA_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream",
+          vary: "Origin",
+          ...(origin && isLoopbackOrigin(origin) ? { "access-control-allow-origin": origin } : {}),
         });
         createReadStream(file).pipe(res);
         return;
@@ -188,6 +225,9 @@ export async function serve(code: string, publicDir: string | null, cacheDir?: s
     },
     setCode(next) {
       bundle = next;
+    },
+    setPublicDir(dir) {
+      pub = dir;
     },
     close: () =>
       new Promise<void>((r) => {

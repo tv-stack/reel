@@ -22,7 +22,8 @@ const ready = (() => {
 const KEYS: Record<string, number> = { Enter: 13, Escape: 27, Backspace: 8, End: 35 };
 const CONTROL = 2;
 
-describe.skipIf(!ready)("the studio app", () => {
+// A machine with no GPU draws in software, where one screenshot of the app can take a second.
+describe.skipIf(!ready)("the studio app", { timeout: 90_000 }, () => {
   let dir: string;
   let file: string;
   let studio: Preview;

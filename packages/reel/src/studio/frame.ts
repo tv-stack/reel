@@ -4,7 +4,7 @@
 // texture upload or postMessage capture.
 import type { Node } from "@tv-stack/renderer";
 import type { Composition } from "../core/composition.ts";
-import { mountStage, type MountedStage, type NodeMeta, type Stage } from "../draw/stage.ts";
+import { mountStage, nodeLabel, type MountedStage, type NodeMeta, type Stage } from "../draw/stage.ts";
 import { pageError } from "../browser/runtime.ts";
 import type {
   AudioTrackSnapshot,
@@ -39,19 +39,6 @@ declare global {
 }
 
 const post = (m: PlayerMessage, transfer: Transferable[] = []) => parent.postMessage({ reel: m }, "*", transfer);
-
-function shortText(text: string): string {
-  return text.length > 40 ? text.slice(0, 40) + "…" : text;
-}
-
-function labelOf(n: Node, meta: NodeMeta | undefined): string {
-  if (meta?.name) return meta.name;
-  if (meta?.kind === "sequence" && meta.run) return `sequence ${meta.run.from}-${meta.run.end - 1}`;
-  if (meta?.kind === "cover") return "cover";
-  if (n.text != null) return `text ${JSON.stringify(shortText(n.text))}`;
-  if (n.src) return n.src.startsWith("blob:") ? "image (blurred)" : `image ${n.src}`;
-  return `node#${n.id}`;
-}
 
 function propsOf(n: Node): NodePropsSnapshot {
   const pad = n.padding;
@@ -104,7 +91,7 @@ function snapshotTree(stage: MountedStage, frame: number, config: StudioConfig):
   const { meta } = stage.debug;
   const visit = (n: Node, parentId: number | null, ancestors: string[], parentVisible: boolean): NodeSnapshot => {
     const m: NodeMeta = meta(n) ?? { kind: "node", wrap: false };
-    const label = labelOf(n, m);
+    const label = nodeLabel(n, m);
     const parts = [...ancestors, label];
     const r = n.screenRect();
     const visible = parentVisible && !n.hidden && n.wa > 0;
@@ -189,19 +176,23 @@ export async function mountPlayer(
     return run;
   };
 
-  function restoreOriginals(): void {
+  function restoreOriginals(): boolean {
+    let restored = false;
     for (const [id, saved] of originals) {
       const node = findNode(stage.renderer.root, id);
       if (!node) continue;
       const target = node as unknown as Record<string, unknown>;
-      for (const [k, v] of Object.entries(saved)) target[k] = v;
+      for (const [k, v] of Object.entries(saved)) {
+        target[k] = v;
+        restored = true;
+      }
     }
     originals.clear();
+    return restored;
   }
 
-  async function applyOverrides(): Promise<void> {
-    if (!overrides.size) return;
-    let changed = false;
+  async function applyOverrides(forceRedraw = false): Promise<void> {
+    let changed = forceRedraw;
     for (const [id, patch] of overrides) {
       const node = findNode(stage.renderer.root, id);
       if (!node) continue;
@@ -224,10 +215,19 @@ export async function mountPlayer(
     const d0 = performance.now();
     restoreOriginals();
     await stage.draw(clamped, { lenient: true });
-    await applyOverrides();
+    await applyOverrides(false);
     currentFrame = clamped;
     hasDrawn = true;
     return { frame: clamped, warnings: stage.takeWarnings(), ms: Math.round(performance.now() - d0) };
+  }
+
+  /** Re-applies transient overrides on the already-posed frame with a single WebGL redraw (no re-pose). */
+  async function redrawOverridesNow(): Promise<{ frame: number; warnings: string[]; ms: number }> {
+    if (!hasDrawn) return drawNow(currentFrame);
+    const d0 = performance.now();
+    const restored = restoreOriginals();
+    await applyOverrides(restored);
+    return { frame: currentFrame, warnings: stage.takeWarnings(), ms: Math.round(performance.now() - d0) };
   }
 
   function mergeOverrides(list: NodeOverride[]): void {
@@ -260,13 +260,18 @@ export async function mountPlayer(
       if (!gl) throw new Error("reel: WebGL context is not available for RGBA capture");
       const raw = new Uint8Array(width * height * 4);
       gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, raw);
-      // Flip WebGL bottom-up rows to standard top-down RGBA layout.
-      const flipped = new Uint8Array(width * height * 4);
+      // Flip WebGL bottom-up rows in place to standard top-down RGBA layout using one row scratch buffer.
       const stride = width * 4;
-      for (let y = 0; y < height; y++) {
-        flipped.set(raw.subarray((height - 1 - y) * stride, (height - y) * stride), y * stride);
+      const tmp = new Uint8Array(stride);
+      const half = height >> 1;
+      for (let y = 0; y < half; y++) {
+        const top = y * stride;
+        const bot = (height - 1 - y) * stride;
+        tmp.set(raw.subarray(top, top + stride));
+        raw.copyWithin(top, bot, bot + stride);
+        raw.set(tmp, bot);
       }
-      return { frame: currentFrame, width, height, rgba: flipped.buffer };
+      return { frame: currentFrame, width, height, rgba: raw.buffer };
     }
     const blob =
       "convertToBlob" in canvas
@@ -296,12 +301,12 @@ export async function mountPlayer(
     override: (nodeId, props) =>
       enqueue(async () => {
         mergeOverrides([{ nodeId, props }]);
-        return drawNow(currentFrame);
+        return redrawOverridesNow();
       }),
     setOverrides: (list) =>
       enqueue(async () => {
         mergeOverrides(list);
-        return drawNow(currentFrame);
+        return redrawOverridesNow();
       }),
     clearOverrides: (nodeIds) =>
       enqueue(async () => {
@@ -310,7 +315,7 @@ export async function mountPlayer(
         } else {
           overrides.clear();
         }
-        return drawNow(currentFrame);
+        return redrawOverridesNow();
       }),
     capture: (format, mimeType, quality) => enqueue(() => captureNow(format, mimeType, quality)),
   };
@@ -334,6 +339,7 @@ export async function play(load: () => Promise<{ default: Composition<Stage> }>)
   } catch (e) {
     const error = pageError(e, "setup-failed");
     if (error.message.startsWith("composition: ")) error.code = "composition-invalid";
+    window.__reelError = error;
     post({ type: "error", error });
     return;
   }
@@ -391,8 +397,19 @@ export async function play(load: () => Promise<{ default: Composition<Stage> }>)
       return;
     }
     if (m.type === "clear-overrides") {
-      if (m.nodeIds?.length) clearIds = clearIds ? [...clearIds, ...m.nodeIds] : [...m.nodeIds];
-      else clearAll = true;
+      if (m.nodeIds?.length) {
+        const drop = new Set(m.nodeIds);
+        if (pendingOverrides) {
+          pendingOverrides = pendingOverrides.filter((o) => !drop.has(o.nodeId));
+          if (!pendingOverrides.length) pendingOverrides = null;
+        }
+        if (!clearAll) clearIds = clearIds ? [...clearIds, ...m.nodeIds] : [...m.nodeIds];
+      } else {
+        // Clear-all supersedes any earlier queued overrides so a drag-release never gets re-applied.
+        pendingOverrides = null;
+        clearIds = null;
+        clearAll = true;
+      }
       void pump();
       return;
     }

@@ -92,6 +92,7 @@ export function request(socket: string, message: object): Promise<Reply | null>;
 export function replyError(reply: Reply): ReelError;
 export function startDaemon(socket: string, cwd: string, args: string[], logFile: string): Promise<void>;
 export const fastOptions: Record<FastCommand, NonNullable<ParseArgsConfig["options"]>>;
+export function bits(value: string, flag: string): number;
 export function publicDirOf(entryAbs: string, flag: string | undefined): string | null;
 export function frameRange(value: string | undefined): { from?: number; to?: number };
 export function fastRequest(command: FastCommand, entry: string | undefined, values: FastValues): FastRequest;

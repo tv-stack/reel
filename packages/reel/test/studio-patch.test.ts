@@ -383,3 +383,80 @@ export default defineReactComposition({
     expect(cfgRes.text).toContain('content: "detail"');
   });
 });
+
+describe("studio AST patcher: edits that must not break the file", () => {
+  const solid = (body: string) => `import { defineSolidComposition, Series } from "@js-stack/reel/solid";
+import { TransitionSeries } from "@js-stack/reel/solid/transitions";
+export default defineSolidComposition({ width: 100, height: 100, fps: 30, durationInFrames: 30, component: () => (
+  <>
+    ${body}
+  </>
+) });
+`;
+  const set = (file: string, src: string, needle: string, prop: string, value: unknown) =>
+    applyPatch({ op: "setProp", target: { file, ...lineOf(src, needle) }, prop, value }).text;
+
+  it("refuses JSX prop names that are not attribute names", () => {
+    const src = solid("<view x={1} />");
+    const file = writeFixture("names.tsx", src);
+    for (const prop of ["x={1} y", "a b", "y={evil()} z", "", "a>"]) {
+      expect(() => set(file, src, "<view", prop, 2), prop).toThrowError(StudioError);
+      expect(() => applyPatch({ op: "addNode", file, kind: "view", props: { [prop]: 2 } }), prop).toThrowError(StudioError);
+    }
+    expect(readFileSync(file, "utf8")).toBe(src);
+    expect(set(file, src, "<view", "y", 2)).toContain("<view x={1} y={2} />");
+  });
+
+  it("writes any string as a JSX prop or child without it ending early or changing", () => {
+    const src = solid('<text x={1} name="t">Old</text>');
+    for (const value of ['say "hi"', 'x" y=1 z="', "a\\b", "R&amp;D", "two\nlines", " spaced "]) {
+      const file = writeFixture("strings.tsx", src);
+      set(file, src, "<text", "name", value);
+      const next = set(file, src, "<text", "text", value);
+      const props = inspectNodeSource(file, 5, 5)!.props;
+      expect(props.name, value).toMatchObject({ kind: "literal", value });
+      expect(props.y, value).toBeUndefined();
+      const plain = !/[&\n]|^ /.test(value);
+      expect(next).toContain(`>${plain ? value : `{${JSON.stringify(value)}}`}</text>`);
+    }
+  });
+
+  it("adds a property after one with a comment before its comma", () => {
+    for (const tail of ["200 /* keep */,", "200 // keep, this\n      ,", "200 /* a */ /* b, c */ ,", "200 // keep, this"]) {
+      const src = `import { defineComposition } from "@js-stack/reel";
+export default defineComposition({ width: 100, height: 100, fps: 30, durationInFrames: 30,
+  setup(stage) {
+    stage.node({
+      x: 100,
+      y: ${tail}
+    });
+    return () => {};
+  },
+});
+`;
+      const file = writeFixture("comma.ts", src);
+      const next = set(file, src, "stage.node", "w", 50);
+      expect(next, tail).toContain("w: 50");
+      expect(next, tail).toContain(/\/[*/].*/.exec(tail)![0].split("\n")[0]!.replace(/ ?,$/, ""));
+    }
+  });
+
+  it("refuses `from` on a part whose start its series decides", () => {
+    const src = solid("<Series><Series.Sequence durationInFrames={10} /></Series>\n    <TransitionSeries><TransitionSeries.Sequence durationInFrames={10} /></TransitionSeries>");
+    const file = writeFixture("series.tsx", src);
+    for (const tag of ["<Series.Sequence", "<TransitionSeries.Sequence"]) {
+      const target = { file, ...lineOf(src, tag) };
+      expect(() => applyPatch({ op: "setSequenceTiming", target, from: 20 }), tag).toThrowError(/computed by its parent/);
+      expect(applyPatch({ op: "setSequenceTiming", target, durationInFrames: 12 }).text).toContain(`${tag} durationInFrames={12}`);
+    }
+    expect(readFileSync(file, "utf8")).not.toContain("from=");
+  });
+
+  it("edits the right place after Vietnamese text and emoji", () => {
+    const src = solid('<text x={1} text="Chào buổi sáng 🎬👨‍👩‍👧" /><view x={2} />');
+    const file = writeFixture("unicode.tsx", src);
+    expect(set(file, src, "<view", "x", 30)).toBe(src.replace("x={2}", "x={30}"));
+    const next = readFileSync(file, "utf8");
+    expect(set(file, next, "<text", "text", "Tiếng Việt 🚀")).toContain('text="Tiếng Việt 🚀" /><view x={30} />');
+  });
+});

@@ -153,7 +153,25 @@ The studio runs until ctrl-c. It needs no daemon and does not use one. Its page 
 `inspect`, transient prop `override`, and canvas `capture`); `window.__studio` holds its state
 for tests and scripts. Its server (`src/node/preview.ts` and `src/node/studio/`) also exposes
 `/api/inspect`, `/api/file`, `/api/patch`, `/api/assets`, and `/api/render` (still, sheet, and
-MP4 export with SSE progress and cancel).
+MP4 export with SSE progress and cancel). What a client of them must know:
+
+- **Only this machine.** A request whose `Host` is not `localhost`, `127.0.0.1` or `[::1]`, or
+  whose `Origin` is another website's, gets a 403 (`origin-forbidden`). Only pages of this machine
+  can put the studio or its player in a frame.
+- **Only the project.** Files are read and written inside the composition's folder, with symlinks
+  followed first (403 `path-invalid` outside it, and in `.git`, `node_modules`, `.reel` and
+  `.stack`). `/api/assets` does not list symlinks.
+- **Etags.** Send the `etag` you read with a write: a file that changed or was deleted since gives a
+  409 (`etag-mismatch`). A patch of a prop bound to a JSON file writes that file: its answer has
+  that file's `etag` and the source's as `sourceEtag`. Send `dataEtag` (in the prop's `/api/inspect`
+  entry) to check the JSON file too.
+- **Limits.** A body over 10 MB (200 MB for an asset) gets a 413 (`payload-too-large`).
+- **Renders.** `output` is an `.mp4` for a video, a `.png`, `.jpg` or `.webp` for a still or a
+  sheet. The file is written beside it and moved into place when it is done, so a cancelled or
+  failed render leaves the last export as it was. Each job has a browser of its own: several run at
+  once, and cancelling one does not touch the others.
+- **Series.** The start of a `<Series.Sequence>` or `<TransitionSeries.Sequence>` comes from its
+  series: setting its `from` gives a 422 (`unsupported`).
 
 ## The CLI
 

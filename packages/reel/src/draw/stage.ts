@@ -223,6 +223,16 @@ export function codedError(code: string, message: string, extra: Record<string, 
   return Object.assign(new Error(message), { code, ...extra });
 }
 
+/** Human-readable label for a scene node, shared between `reel check` and the Studio inspector. */
+export function nodeLabel(n: Node, meta: NodeMeta | undefined): string {
+  if (meta?.name) return meta.name;
+  if (meta?.kind === "sequence" && meta.run) return `sequence ${meta.run.from}-${meta.run.end - 1}`;
+  if (meta?.kind === "cover") return "cover";
+  if (n.text != null) return `text ${JSON.stringify(n.text.length > 40 ? n.text.slice(0, 40) + "…" : n.text)}`;
+  if (n.src) return n.src.startsWith("blob:") ? "image (blurred)" : `image ${n.src}`;
+  return `node#${n.id}`;
+}
+
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 interface Scope {

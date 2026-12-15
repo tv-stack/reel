@@ -3,7 +3,7 @@
 import { existsSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import type { AudioTrackSnapshot, NodeSnapshot, SceneSnapshot, StudioConfig } from "../../studio/protocol.ts";
-import { isUserFile, type SourceMap, type SourcePlace } from "../sourcemap.ts";
+import { isUserFile, parseLoc, type SourceMap, type SourcePlace } from "../sourcemap.ts";
 import { inspectNodeSource, parseSourceFile, type NodeSourceInfo, type PropBinding } from "./patch.ts";
 
 /** Resolved source location + AST prop editability metadata for one scene node. */
@@ -43,10 +43,9 @@ function relTo(root: string, file: string): string {
 /** Resolves a single `at` string (V8 stack or `loc:file:line:col`) to user source frames. */
 export function resolveStack(at: string | undefined, map: SourceMap | null): SourcePlace[] {
   if (!at) return [];
-  if (at.startsWith("loc:")) {
-    const m = /^loc:(.+):(\d+):(\d+)$/.exec(at);
-    if (!m) return [];
-    const place: SourcePlace = { file: resolve(m[1]!), line: Number(m[2]), column: Number(m[3]) };
+  const loc = parseLoc(at);
+  if (loc) {
+    const place: SourcePlace = { file: resolve(loc.file), line: loc.line, column: loc.column };
     return isUserFile(place.file) ? [place] : [];
   }
   return map?.trace(at) ?? [];

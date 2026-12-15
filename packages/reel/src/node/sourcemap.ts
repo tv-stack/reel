@@ -70,10 +70,8 @@ export class SourceMap {
   /** Every frame of a stack trace that maps to a file `keep` accepts, innermost first. */
   trace(stack: string | undefined, keep: (file: string) => boolean = isUserFile): SourcePlace[] {
     if (stack?.startsWith("loc:")) {
-      const m = /^loc:(.+):(\d+):(\d+)$/.exec(stack);
-      if (!m) return [];
-      const place: SourcePlace = { file: m[1]!, line: Number(m[2]), column: Number(m[3]) };
-      return keep(place.file) ? [place] : [];
+      const place = parseLoc(stack);
+      return place && keep(place.file) ? [place] : [];
     }
     const out: SourcePlace[] = [];
     for (const m of (stack ?? "").matchAll(/app\.js:(\d+):(\d+)/g)) {
@@ -82,6 +80,32 @@ export class SourceMap {
     }
     return out;
   }
+}
+
+/** Parses a studio `loc:<file>:<line>:<column>` marker into a 1-based SourcePlace. */
+export function parseLoc(at: string | undefined): SourcePlace | null {
+  if (!at?.startsWith("loc:")) return null;
+  const m = /^loc:(.+):(\d+):(\d+)$/.exec(at);
+  return m ? { file: m[1]!, line: Number(m[2]), column: Number(m[3]) } : null;
+}
+
+/** Builds an array of UTF-16 character offsets where each 1-based line begins. */
+export function computeLineStarts(src: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < src.length; i++) if (src.charCodeAt(i) === 10) starts.push(i + 1);
+  return starts;
+}
+
+/** Converts a UTF-16 character offset into a 1-based `{ line, column }` using `lineStarts`. */
+export function lineColOf(lineStarts: number[], offset: number): { line: number; column: number } {
+  let lo = 0;
+  let hi = lineStarts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (lineStarts[mid]! <= offset) lo = mid;
+    else hi = mid - 1;
+  }
+  return { line: lo + 1, column: offset - lineStarts[lo]! + 1 };
 }
 
 /** A file of the composition, not of reel, the renderer or a package. */

@@ -213,6 +213,8 @@ export async function renderVideo(project: Project, o: VideoOptions, timings: Ti
       })();
       await (await muxer).addVideo(chunks);
     });
+    // Awaited below; a failure before that must not count as an unhandled rejection.
+    queue.catch(() => {});
     return queue;
   };
   const advance = () => {
@@ -260,6 +262,8 @@ export async function renderVideo(project: Project, o: VideoOptions, timings: Ti
     const report = await project.call<PageAudioReport | null>(first, `audio(${from}, ${to}, ${o.audioBitrate ?? 192e3})`);
     return { report, chunks: audioChunks.splice(0) };
   })();
+  // Prevent an unhandled rejection if video encoding fails or aborts before `await audioJob`.
+  audioJob.catch(() => {});
 
   const encode = async (tab: ReelTab, job: Segment[]): Promise<PageVideoReport> => {
     tab.sink = sink;
@@ -326,10 +330,14 @@ export async function renderVideo(project: Project, o: VideoOptions, timings: Ti
     await queue;
     checkAborted();
   } catch (err) {
-    if (o.signal?.aborted) {
-      rmSync(o.output, { force: true });
-      checkAborted();
+    // Pages may still be mixing audio or sending chunks: let that settle before the file goes.
+    await Promise.allSettled([audioJob, queue]);
+    if (muxer) {
+      await (muxer as Promise<Muxer>).then((m) => m.cancel()).catch(() => {});
+      // Only a file this render began to write; before that it is an earlier one, still whole.
+      if (o.signal?.aborted) rmSync(o.output, { force: true });
     }
+    checkAborted();
     throw err;
   } finally {
     o.signal?.removeEventListener("abort", onAbort);

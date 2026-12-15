@@ -1,8 +1,9 @@
 // Lists and uploads assets in a composition's `public/` folder with type, MIME, size, and
 // header-parsed image dimensions (PNG, JPEG, WebP, GIF, SVG) with zero external dependencies.
-import { existsSync, mkdirSync, openSync, readSync, readdirSync, closeSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, normalize, relative, resolve, sep } from "node:path";
-import { StudioError } from "./patch.ts";
+import { MEDIA_TYPES } from "../server.ts";
+import { assertInsideRoot, StudioError } from "./patch.ts";
 
 export type AssetKind = "image" | "video" | "audio" | "font" | "other";
 
@@ -18,33 +19,15 @@ export interface AssetInfo {
   height?: number;
 }
 
-const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
+export const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
 
-const EXT_INFO: Record<string, { kind: AssetKind; mime: string }> = {
-  ".png": { kind: "image", mime: "image/png" },
-  ".jpg": { kind: "image", mime: "image/jpeg" },
-  ".jpeg": { kind: "image", mime: "image/jpeg" },
-  ".webp": { kind: "image", mime: "image/webp" },
-  ".gif": { kind: "image", mime: "image/gif" },
-  ".avif": { kind: "image", mime: "image/avif" },
-  ".svg": { kind: "image", mime: "image/svg+xml" },
-  ".mp4": { kind: "video", mime: "video/mp4" },
-  ".webm": { kind: "video", mime: "video/webm" },
-  ".mov": { kind: "video", mime: "video/quicktime" },
-  ".mkv": { kind: "video", mime: "video/x-matroska" },
-  ".m4v": { kind: "video", mime: "video/x-m4v" },
-  ".mp3": { kind: "audio", mime: "audio/mpeg" },
-  ".m4a": { kind: "audio", mime: "audio/mp4" },
-  ".aac": { kind: "audio", mime: "audio/aac" },
-  ".wav": { kind: "audio", mime: "audio/wav" },
-  ".ogg": { kind: "audio", mime: "audio/ogg" },
-  ".opus": { kind: "audio", mime: "audio/ogg" },
-  ".flac": { kind: "audio", mime: "audio/flac" },
-  ".woff": { kind: "font", mime: "font/woff" },
-  ".woff2": { kind: "font", mime: "font/woff2" },
-  ".ttf": { kind: "font", mime: "font/ttf" },
-  ".otf": { kind: "font", mime: "font/otf" },
-};
+function kindOfMime(mime: string): AssetKind {
+  if (mime.startsWith("image/")) return "image";
+  if (mime.startsWith("video/")) return "video";
+  if (mime.startsWith("audio/")) return "audio";
+  if (mime.startsWith("font/")) return "font";
+  return "other";
+}
 
 function readHead(file: string, maxBytes: number): Buffer {
   const fd = openSync(file, "r");
@@ -132,20 +115,21 @@ function describeAsset(publicDir: string, absFile: string): AssetInfo {
   const st = statSync(absFile);
   const rel = relative(publicDir, absFile).split(sep).join("/");
   const ext = extname(absFile).toLowerCase();
-  const meta = EXT_INFO[ext] ?? { kind: "other" as AssetKind, mime: "application/octet-stream" };
-  const dims = meta.kind === "image" ? imageSize(absFile, ext) : null;
+  const mime = MEDIA_TYPES[ext] ?? "application/octet-stream";
+  const kind = kindOfMime(mime);
+  const dims = kind === "image" ? imageSize(absFile, ext) : null;
   return {
     src: `/${rel}`,
     name: basename(absFile),
-    kind: meta.kind,
-    mime: meta.mime,
+    kind,
+    mime,
     size: st.size,
     mtimeMs: st.mtimeMs,
     ...(dims ? { width: dims.width, height: dims.height } : {}),
   };
 }
 
-/** Lists all assets in `publicDir` recursively, sorted by URL path. */
+/** Lists all assets in `publicDir` recursively, sorted by URL path (skips symlinks safely). */
 export function listAssets(publicDir: string | null): AssetInfo[] {
   if (!publicDir || !existsSync(publicDir)) return [];
   const root = resolve(publicDir);
@@ -154,7 +138,13 @@ export function listAssets(publicDir: string | null): AssetInfo[] {
     for (const name of readdirSync(dir).toSorted()) {
       if (name.startsWith(".")) continue;
       const full = join(dir, name);
-      const st = statSync(full);
+      let st;
+      try {
+        st = lstatSync(full);
+      } catch {
+        continue;
+      }
+      if (st.isSymbolicLink()) continue;
       if (st.isDirectory()) walk(full);
       else if (st.isFile()) out.push(describeAsset(root, full));
     }
@@ -187,6 +177,7 @@ export function uploadAsset(
   if (!abs.startsWith(root + sep)) {
     throw new StudioError("path-invalid", `asset path escapes public directory: ${JSON.stringify(requestedPath)}`, 403);
   }
+  assertInsideRoot(root, abs, requestedPath);
   if (!options.overwrite && existsSync(abs)) {
     throw new StudioError("etag-mismatch", `asset already exists: /${segments.join("/")} (pass overwrite to replace)`, 409);
   }

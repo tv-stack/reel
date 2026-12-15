@@ -4,7 +4,7 @@
 // sampled frames they were seen at; the CLI merges frames into ranges, maps each element's
 // creation stack to a source line, and adds the static checks.
 import type { Node } from "@tv-stack/renderer";
-import type { MountedStage, TextFit } from "../draw/stage.ts";
+import { nodeLabel, type MountedStage, type TextFit } from "../draw/stage.ts";
 import type { Composition } from "../core/composition.ts";
 
 export interface CheckOptions {
@@ -129,14 +129,7 @@ export async function checkStage(
   const label = (n: Node): string => {
     const known = labels.get(n);
     if (known) return known;
-    const mm = meta(n);
-    let l: string;
-    if (mm?.name) l = mm.name;
-    else if (mm?.kind === "sequence" && mm.run) l = `sequence ${mm.run.from}-${mm.run.end - 1}`;
-    else if (mm?.kind === "cover") l = "cover";
-    else if (n.text != null) l = `text ${JSON.stringify(short(n.text))}`;
-    else if (n.src) l = n.src.startsWith("blob:") ? "image (blurred)" : `image ${n.src}`;
-    else l = `node#${n.id}`;
+    const l = nodeLabel(n, meta(n));
     labels.set(n, l);
     return l;
   };

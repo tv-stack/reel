@@ -114,6 +114,7 @@ async function openProject(
   let files = built.files;
   const server: Server = await serve(built.code, publicDir ? resolve(publicDir) : null, cacheDir);
   let pool: Promise<ReelTab>[] = [];
+  const poolTabs = new Map<Promise<ReelTab>, ReelTab>();
   const pages: CdpPage[] = [];
 
   async function newTab(): Promise<ReelTab> {
@@ -153,6 +154,7 @@ async function openProject(
   async function dropPages(): Promise<void> {
     const old = pages.splice(0);
     pool = [];
+    poolTabs.clear();
     await Promise.all(old.map((p) => p.close().catch(() => {})));
   }
 
@@ -187,10 +189,16 @@ async function openProject(
     startTabs(n) {
       while (pool.length < n) {
         const p = newTab();
-        // A page that failed to start leaves the pool, so the next call tries again.
-        p.catch(() => {
-          pool = pool.filter((x) => x !== p);
-        });
+        p.then(
+          (tab) => {
+            if (pool.includes(p)) poolTabs.set(p, tab);
+          },
+          () => {
+            // A page that failed to start leaves the pool, so the next call tries again.
+            pool = pool.filter((x) => x !== p);
+            poolTabs.delete(p);
+          },
+        );
         pool.push(p);
       }
       return pool.slice(0, n);
@@ -204,11 +212,18 @@ async function openProject(
       const tab = first && (await first.catch(() => null));
       if (tab && !tab.used && pool[0] === first) {
         pool.shift();
+        poolTabs.delete(first);
         return tab;
       }
       return newTab();
     },
     async closeTab(tab) {
+      for (const [p, t] of poolTabs) {
+        if (t === tab) {
+          poolTabs.delete(p);
+          pool = pool.filter((x) => x !== p);
+        }
+      }
       const i = pages.indexOf(tab.page);
       if (i < 0) return;
       pages.splice(i, 1);

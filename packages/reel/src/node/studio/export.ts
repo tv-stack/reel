@@ -1,15 +1,18 @@
 // Export / render job manager for the Studio server (`POST/GET/DELETE /api/render`).
-// Drives `renderVideo`, `renderStill`, and `renderSheet` asynchronously while streaming
-// `render-progress` and `render-done` events over SSE and supporting instant cancellation.
+// Drives `renderVideo`, `renderStill`, and `renderSheet` asynchronously into atomic temp files
+// (so cancellation never deletes an existing export), isolates each running job onto its own
+// browser session (so concurrent jobs never corrupt streams and cancelling one never kills
+// another), and streams `render-progress` / `render-done` events over SSE.
 import { randomUUID } from "node:crypto";
-import { rmSync } from "node:fs";
-import { basename, extname, join, relative, resolve, sep } from "node:path";
+import { mkdirSync, renameSync, rmSync } from "node:fs";
+import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import type { Acceleration } from "../../browser/encode.ts";
 import type { VideoContent } from "../../core/composition.ts";
+import { bits } from "../client.js";
 import { ReelError, errorJson } from "../errors.js";
 import { renderSheet, renderStill, renderVideo, type RenderResult, type SheetResult, type StillResult } from "../render.ts";
 import { launch, type Session, type Timings } from "../session.ts";
-import { StudioError } from "./patch.ts";
+import { resolveWorkspacePath } from "./patch.ts";
 
 export type RenderJobKind = "video" | "still" | "sheet";
 export type RenderJobStatus = "running" | "done" | "cancelled" | "error";
@@ -66,16 +69,17 @@ export interface ExportManagerOptions {
   emit: (event: object) => void;
 }
 
+const IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp"]);
+
 function parseRate(v: number | string | undefined, fallback: number, name: string): number {
   if (v === undefined) return fallback;
   if (typeof v === "number") {
-    if (!(v > 0)) throw new ReelError("usage", `${name} must be > 0 (got ${v})`);
-    return v;
+    if (!Number.isFinite(v) || !(v > 0)) throw new ReelError("usage", `${name} must be > 0 (got ${v})`);
+    return Math.round(v);
   }
-  const m = /^(\d+(?:\.\d+)?)\s*([kKmM])?$/.exec(v.trim());
-  if (!m) throw new ReelError("usage", `${name} must be a number, optionally with k or M (got ${v})`);
-  const scale = m[2] ? (m[2].toLowerCase() === "m" ? 1e6 : 1e3) : 1;
-  return Math.round(Number(m[1]) * scale);
+  const parsed = bits(v.trim(), name);
+  if (!(parsed > 0)) throw new ReelError("usage", `${name} must be > 0 (got ${v})`);
+  return parsed;
 }
 
 function resolveOutputPath(target: RenderTarget, kind: RenderJobKind, requested: string | undefined, frame: number): string {
@@ -88,9 +92,13 @@ function resolveOutputPath(target: RenderTarget, kind: RenderJobKind, requested:
         : join("out", `${stem}-sheet.jpg`);
   const relOrAbs = requested?.trim() || fallback;
   const root = resolve(target.projectRoot);
-  const abs = resolve(root, relOrAbs);
-  if (abs !== root && !abs.startsWith(root + sep)) {
-    throw new StudioError("path-invalid", `output path must stay inside project root: ${relOrAbs}`, 403);
+  const abs = resolveWorkspacePath(root, relOrAbs);
+  const ext = extname(abs).toLowerCase();
+  if (kind === "video" && ext !== ".mp4") {
+    throw new ReelError("output-invalid", `a video render writes an .mp4 file (got ${relOrAbs})`);
+  }
+  if ((kind === "still" || kind === "sheet") && !IMAGE_EXTS.has(ext)) {
+    throw new ReelError("output-invalid", `a ${kind} writes a .png, .jpg or .webp file (got ${relOrAbs})`);
   }
   return abs;
 }
@@ -105,7 +113,8 @@ interface InternalJob {
 export class ExportManager {
   private readonly opts: ExportManagerOptions;
   private readonly jobs = new Map<string, InternalJob>();
-  private sharedSession: Session | null = null;
+  // Warm browser sessions idle between sequential exports; each running job owns its session exclusively.
+  private readonly idleSessions: Session[] = [];
 
   constructor(opts: ExportManagerOptions) {
     this.opts = opts;
@@ -189,28 +198,48 @@ export class ExportManager {
       if (j.snapshot.status !== "running") continue;
       cancelled.push(j.snapshot.jobId);
       j.controller.abort();
-      // Closing the job's browser session stops in-flight Chrome WebCodecs work immediately.
+      // Closing only this job's exclusive browser session stops its Chrome work without touching other jobs.
       if (j.session) {
         const s = j.session;
         j.session = null;
-        if (this.sharedSession === s) this.sharedSession = null;
         await s.close().catch(() => {});
       }
     }
     return cancelled;
   }
 
-  /** Cancels all running jobs and closes the browser session. */
+  /** Cancels all running jobs and closes all browser sessions. */
   async close(): Promise<void> {
     for (const j of this.jobs.values()) {
       if (j.snapshot.status === "running") j.controller.abort();
     }
-    const sessions = new Set<Session>();
-    if (this.sharedSession) sessions.add(this.sharedSession);
-    for (const j of this.jobs.values()) if (j.session) sessions.add(j.session);
-    this.sharedSession = null;
+    const sessions = new Set<Session>(this.idleSessions.splice(0));
+    for (const j of this.jobs.values()) {
+      if (j.session) {
+        sessions.add(j.session);
+        j.session = null;
+      }
+    }
     await Promise.all([...sessions].map((s) => s.close().catch(() => {})));
     await Promise.all([...this.jobs.values()].map((j) => j.done.catch(() => {})));
+  }
+
+  private acquireSession(): Session {
+    return (
+      this.idleSessions.pop() ??
+      launch({
+        cacheDir: this.opts.cacheDir,
+        executablePath: this.opts.executablePath,
+      })
+    );
+  }
+
+  private releaseSession(session: Session, healthy: boolean): void {
+    if (healthy && this.idleSessions.length < 1) {
+      this.idleSessions.push(session);
+    } else {
+      void session.close().catch(() => {});
+    }
   }
 
   private emitProgress(s: RenderJobSnapshot): void {
@@ -241,23 +270,24 @@ export class ExportManager {
   ): Promise<void> {
     const { snapshot, controller } = job;
     const timings: Timings = {};
+    const ext = extname(resolved.output);
+    const tempOutput = join(dirname(resolved.output), `.reel-tmp-${snapshot.jobId}${ext}`);
+    let healthy = false;
     try {
       if (controller.signal.aborted) throw abortError();
-      const session = (this.sharedSession ??= launch({
-        cacheDir: this.opts.cacheDir,
-        executablePath: this.opts.executablePath,
-      }));
+      const session = this.acquireSession();
       job.session = session;
       const project = await session.open(target.entry, target.publicDir);
       await project.refresh();
       if (controller.signal.aborted) throw abortError();
 
+      mkdirSync(dirname(resolved.output), { recursive: true });
       let result: RenderResult | StillResult | SheetResult;
       if (resolved.kind === "video") {
         result = await renderVideo(
           project,
           {
-            output: resolved.output,
+            output: tempOutput,
             acceleration: resolved.acceleration,
             bitrate: resolved.bitrate,
             audioBitrate: resolved.audioBitrate,
@@ -281,7 +311,7 @@ export class ExportManager {
         snapshot.phase = "encoding";
         snapshot.totalFrames = 1;
         this.emitProgress(snapshot);
-        result = await renderStill(project, { output: resolved.output, frame: resolved.frame }, timings);
+        result = await renderStill(project, { output: tempOutput, frame: resolved.frame }, timings);
         snapshot.encodedFrames = 1;
         snapshot.percent = 100;
       } else {
@@ -290,7 +320,7 @@ export class ExportManager {
         result = await renderSheet(
           project,
           {
-            output: resolved.output,
+            output: tempOutput,
             from: req.from,
             to: req.to,
             count: req.count,
@@ -308,10 +338,12 @@ export class ExportManager {
       }
 
       if (controller.signal.aborted) {
-        rmSync(resolved.output, { force: true });
+        rmSync(tempOutput, { force: true });
         throw abortError();
       }
 
+      renameSync(tempOutput, resolved.output);
+      healthy = true;
       snapshot.status = "done";
       snapshot.phase = "done";
       snapshot.percent = 100;
@@ -330,8 +362,8 @@ export class ExportManager {
         timings: result.timings,
       });
     } catch (err) {
+      rmSync(tempOutput, { force: true });
       if (controller.signal.aborted || (err instanceof Error && err.name === "AbortError")) {
-        rmSync(resolved.output, { force: true });
         snapshot.status = "cancelled";
         snapshot.phase = "cancelled";
         this.opts.emit({
@@ -356,7 +388,9 @@ export class ExportManager {
         });
       }
     } finally {
+      const s = job.session;
       job.session = null;
+      if (s) this.releaseSession(s, healthy && !controller.signal.aborted);
     }
   }
 }

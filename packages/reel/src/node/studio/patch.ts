@@ -2,9 +2,10 @@
 // Parses with rolldown's OXC parser (`rolldown/utils`) and applies exact character-offset edits so
 // comments, formatting, imports, and custom animation code remain untouched.
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, extname, resolve } from "node:path";
+import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { parseSync } from "rolldown/utils";
+import { computeLineStarts, lineColOf } from "../sourcemap.ts";
 
 /** Classification of a node property binding discovered in source code. */
 export type PropBindingKind = "literal" | "data" | "expression";
@@ -17,9 +18,10 @@ export interface PropBinding {
   value?: unknown;
   /** Raw source text of the property value expression. */
   raw: string;
-  /** For `data`: absolute path to the imported JSON file and path inside it. */
+  /** For `data`: absolute path to the imported JSON file, path inside it, and current JSON etag. */
   dataFile?: string;
   dataPath?: (string | number)[];
+  dataEtag?: string;
   /** True when `setProp` can safely edit this property without destroying dynamic code. */
   editable: boolean;
   /** 1-based line and column of the property in the source file. */
@@ -92,6 +94,8 @@ export type PatchOperation =
 export interface PatchOptions {
   /** Expected SHA-1 etag of the source file; mismatch throws `etag-mismatch` (409). */
   expectedEtag?: string;
+  /** Expected SHA-1 etag of an imported JSON data file when patching a `data` binding. */
+  expectedDataEtag?: string;
   /** Compute the patched text without writing to disk. */
   dryRun?: boolean;
 }
@@ -101,6 +105,8 @@ export interface PatchResult {
   file: string;
   etag: string;
   previousEtag: string;
+  /** When patching a JSON data file, the unchanged etag of the TS/TSX source file. */
+  sourceEtag?: string;
   changed: boolean;
   text: string;
 }
@@ -112,6 +118,8 @@ export type StudioErrorCode =
   | "target-not-found"
   | "syntax-error"
   | "path-invalid"
+  | "origin-forbidden"
+  | "payload-too-large"
   | "unsupported";
 
 /** Structured error thrown by the studio patcher and server APIs. */
@@ -132,6 +140,57 @@ export class StudioError extends Error {
 /** Computes a stable SHA-1 etag for file text. */
 export function etagOf(text: string): string {
   return createHash("sha1").update(text, "utf8").digest("hex");
+}
+
+/** Folders inside a project that the studio's file and render APIs never touch (any letter case: macOS and Windows ignore it). */
+const FORBIDDEN_SEGMENT = /(^|[\\/])(node_modules|\.git|\.reel|\.stack)([\\/]|$)/i;
+
+/** The real path of `target`, or for one that does not exist yet, of its nearest existing ancestor plus the rest. */
+function realpathNearest(target: string, label: string): string {
+  let cur = resolve(target);
+  const tail: string[] = [];
+  for (;;) {
+    let exists = true;
+    try {
+      lstatSync(cur);
+    } catch {
+      exists = false;
+    }
+    if (exists) {
+      try {
+        return join(realpathSync(cur), ...tail.toReversed());
+      } catch {
+        // The link is there but what it points to is not (or it loops): a write would go through it.
+        throw new StudioError("path-invalid", `broken symlink is not allowed: ${label}`, 403);
+      }
+    }
+    const parent = dirname(cur);
+    if (parent === cur) return resolve(target);
+    tail.push(basename(cur));
+    cur = parent;
+  }
+}
+
+/** Throws a 403 unless `target` is strictly inside `root` with every symlink followed; returns its real path from `root`. */
+export function assertInsideRoot(root: string, target: string, label: string): string {
+  const rel = relative(realpathNearest(root, root), realpathNearest(target, label));
+  if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+    throw new StudioError("path-invalid", `path escapes root: ${label}`, 403);
+  }
+  return rel;
+}
+
+/**
+ * The absolute path of `requested` in the project at `root`. Throws a 403 when it (or what it
+ * links to) is outside the project or in one of the folders the studio never touches.
+ */
+export function resolveWorkspacePath(root: string, requested: string): string {
+  const abs = resolve(root, requested);
+  const real = assertInsideRoot(root, abs, requested);
+  if (FORBIDDEN_SEGMENT.test(real) || FORBIDDEN_SEGMENT.test(relative(root, abs))) {
+    throw new StudioError("path-invalid", `path is not allowed: ${requested}`, 403);
+  }
+  return abs;
 }
 
 // ---- Internal AST types & parser helpers ----
@@ -166,26 +225,9 @@ function langOf(file: string): "ts" | "tsx" | "js" | "jsx" {
   return "ts";
 }
 
-function computeLineStarts(src: string): number[] {
-  const starts = [0];
-  for (let i = 0; i < src.length; i++) if (src.charCodeAt(i) === 10) starts.push(i + 1);
-  return starts;
-}
-
 function offsetOf(lineStarts: number[], srcLength: number, line: number, column: number): number {
   const idx = Math.max(0, Math.min(lineStarts.length - 1, line - 1));
   return Math.max(0, Math.min(srcLength, lineStarts[idx]! + Math.max(0, column - 1)));
-}
-
-function lineColOf(lineStarts: number[], offset: number): { line: number; column: number } {
-  let lo = 0;
-  let hi = lineStarts.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (lineStarts[mid]! <= offset) lo = mid;
-    else hi = mid - 1;
-  }
-  return { line: lo + 1, column: offset - lineStarts[lo]! + 1 };
 }
 
 function walkAst(node: unknown, visit: (n: AstNode, ancestors: AstNode[]) => void, ancestors: AstNode[] = []): void {
@@ -310,17 +352,19 @@ function resolveDataRef(
   return null;
 }
 
-function readJsonAt(file: string, path: (string | number)[]): unknown {
-  if (!existsSync(file)) return undefined;
+function readJsonInfo(file: string, path: (string | number)[]): { value: unknown; etag?: string } {
+  if (!existsSync(file)) return { value: undefined };
   try {
-    let cur: unknown = JSON.parse(readFileSync(file, "utf8"));
+    const text = readFileSync(file, "utf8");
+    const etag = etagOf(text);
+    let cur: unknown = JSON.parse(text);
     for (const seg of path) {
-      if (cur == null || typeof cur !== "object") return undefined;
+      if (cur == null || typeof cur !== "object") return { value: undefined, etag };
       cur = (cur as Record<string | number, unknown>)[seg];
     }
-    return cur;
+    return { value: cur, etag };
   } catch {
-    return undefined;
+    return { value: undefined };
   }
 }
 
@@ -390,13 +434,15 @@ function classifyExpression(
   }
   const data = resolveDataRef(expr, parsed.dataBindings);
   if (data) {
+    const info = readJsonInfo(data.file, data.path);
     return {
       name,
       kind: "data",
-      value: readJsonAt(data.file, data.path),
+      value: info.value,
       raw,
       dataFile: data.file,
       dataPath: data.path,
+      ...(info.etag ? { dataEtag: info.etag } : {}),
       editable: true,
       line: pos.line,
       column: pos.column,
@@ -473,7 +519,8 @@ function findTarget(parsed: ParsedFile, line: number, column: number): TargetMat
   if (!candidates.length) return null;
 
   // 1. Exact hit inside header (JSX opening tag or call callee).
-  const inHeader = candidates.filter((c) => c.headerStart <= targetOffset && targetOffset <= c.headerEnd);
+  // The end is not part of it: in `<a/><b/>` the place where one ends is where the next begins.
+  const inHeader = candidates.filter((c) => c.headerStart <= targetOffset && targetOffset < c.headerEnd);
   if (inHeader.length) {
     inHeader.sort((a, b) => (a.headerEnd - a.headerStart) - (b.headerEnd - b.headerStart));
     return inHeader[0]!;
@@ -652,6 +699,16 @@ function lineIndentAt(src: string, offset: number): string {
   return src.slice(lineStart, i);
 }
 
+const VALID_JSX_ATTR = /^[A-Za-z_$][A-Za-z0-9_$-]*$/;
+// The comma after a property, past any comments between them.
+const TRAILING_COMMA_RE = /^(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*,/;
+
+function assertValidJsxAttr(key: string): void {
+  if (!VALID_JSX_ATTR.test(key)) {
+    throw new StudioError("unsupported", `invalid JSX attribute name: ${JSON.stringify(key)}`, 400);
+  }
+}
+
 function formatKey(key: string): string {
   return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) ? key : JSON.stringify(key);
 }
@@ -671,8 +728,14 @@ function formatJsValue(value: unknown): string {
 }
 
 function formatJsxAttrValue(value: unknown): string {
-  if (typeof value === "string") return JSON.stringify(value);
+  // A JSX string has no escapes (a quote ends it) and decodes `&` entities: such text goes in braces.
+  if (typeof value === "string" && !/["\\&\p{Cc}]/u.test(value)) return `"${value}"`;
   return `{${formatJsValue(value)}}`;
+}
+
+/** Whether `text` would not read back the same as plain text between JSX tags. */
+function needsJsxExpression(text: string): boolean {
+  return /[{}<>&\r\n]|^\s|\s$|^$/.test(text);
 }
 
 function patchObjectProp(
@@ -732,11 +795,11 @@ function patchObjectProp(
 
   const last = props[props.length - 1]!;
   const afterLast = src.slice(last.end, obj.end - 1);
+  const commaMatch = TRAILING_COMMA_RE.exec(afterLast);
+  const hasComma = commaMatch !== null;
   const multiline = src.slice(obj.start, obj.end).includes("\n");
   if (multiline) {
     const propIndent = lineIndentAt(src, last.start);
-    const hasComma = /^\s*,/.test(afterLast);
-    const commaMatch = /^\s*,/.exec(afterLast);
     const afterComma = commaMatch ? last.end + commaMatch[0].length : last.end;
     // Stay after any inline comment on the last property's line.
     const restOfLine = src.slice(afterComma, obj.end - 1);
@@ -758,10 +821,9 @@ function patchObjectProp(
     };
   }
 
-  // Single-line object `{ x: 10, y: 20 }`: insert right after `last`.
-  const hasTrailingComma = /^\s*,/.test(afterLast);
-  if (hasTrailingComma) {
-    const commaOffset = last.end + afterLast.indexOf(",") + 1;
+  // Single-line object `{ x: 10, y: 20 }`: insert right after `last` (or its trailing comma).
+  if (commaMatch) {
+    const commaOffset = last.end + commaMatch[0].length;
     return { start: commaOffset, end: commaOffset, text: ` ${formatted},` };
   }
   return { start: last.end, end: last.end, text: `, ${formatted}` };
@@ -775,6 +837,7 @@ function patchJsxProp(
   parsed: ParsedFile,
   allowInlineData: boolean,
 ): TextEdit {
+  assertValidJsxAttr(key);
   const opening = el.openingElement as AstNode;
   const attrs = (opening.attributes as AstNode[] | undefined) ?? [];
   const existing = attrs.find((a) => a.type === "JSXAttribute" && jsxNameText(a.name as AstNode) === key);
@@ -814,7 +877,7 @@ function patchJsxProp(
     );
     if (children.length === 1 && children[0]!.type === "JSXText" && typeof value === "string") {
       const child = children[0]!;
-      const needsExpr = /[{}<>]/.test(value);
+      const needsExpr = needsJsxExpression(value);
       const raw = src.slice(child.start, child.end);
       const lead = /^\s*/.exec(raw)?.[0] ?? "";
       const trail = /\s*$/.exec(raw)?.[0] ?? "";
@@ -840,7 +903,7 @@ function patchJsxProp(
           return {
             start: exprChild.start,
             end: exprChild.end,
-            text: typeof value === "string" && !/[{}<>]/.test(value) ? value : `{${formatJsValue(value)}}`,
+            text: typeof value === "string" && !needsJsxExpression(value) ? value : `{${formatJsValue(value)}}`,
           };
         }
       } else {
@@ -863,13 +926,28 @@ function patchJsxProp(
   return { start: insertAt, end: insertAt, text: ` ${key}=${formatJsxAttrValue(value)}` };
 }
 
-function patchJsonFile(file: string, path: (string | number)[], value: unknown, dryRun: boolean): PatchResult {
+function patchJsonFile(
+  file: string,
+  path: (string | number)[],
+  value: unknown,
+  dryRun: boolean,
+  sourceEtag: string,
+  expectedDataEtag?: string,
+): PatchResult {
   const abs = resolve(file);
   if (!existsSync(abs)) {
     throw new StudioError("target-not-found", `data file not found: ${file}`, 404);
   }
   const src = readFileSync(abs, "utf8");
   const prevEtag = etagOf(src);
+  if (expectedDataEtag && expectedDataEtag !== prevEtag) {
+    throw new StudioError(
+      "etag-mismatch",
+      `data file changed on disk (expected ${expectedDataEtag}, found ${prevEtag})`,
+      409,
+      { currentEtag: prevEtag, expectedEtag: expectedDataEtag },
+    );
+  }
   let doc: unknown;
   try {
     doc = JSON.parse(src);
@@ -898,7 +976,7 @@ function patchJsonFile(file: string, path: (string | number)[], value: unknown, 
   const next = JSON.stringify(doc, null, indent) + trailing;
   const changed = next !== src;
   if (changed && !dryRun) writeFileSync(abs, next, "utf8");
-  return { ok: true, file: abs, etag: etagOf(next), previousEtag: prevEtag, changed, text: next };
+  return { ok: true, file: abs, etag: etagOf(next), previousEtag: prevEtag, sourceEtag, changed, text: next };
 }
 
 function findCompositionConfigObject(parsed: ParsedFile): AstNode | null {
@@ -980,6 +1058,7 @@ function formatNewNodeSnippet(
     }
     const tag = kind === "text" ? "text" : "view";
     const entries = Object.entries(props).filter(([, v]) => v !== undefined);
+    for (const [k] of entries) assertValidJsxAttr(k);
     const attrs = entries.map(([k, v]) => `${k}=${formatJsxAttrValue(v)}`).join(" ");
     return `${indent}<${tag}${attrs ? ` ${attrs}` : ""} />`;
   }
@@ -1093,7 +1172,7 @@ export function applyPatch(op: PatchOperation, options: PatchOptions = {}): Patc
       );
     }
     if (existing?.kind === "data" && op.dataMode !== "inline" && existing.dataFile && existing.dataPath) {
-      return patchJsonFile(existing.dataFile, existing.dataPath, op.value, options.dryRun === true);
+      return patchJsonFile(existing.dataFile, existing.dataPath, op.value, options.dryRun === true, parsed.etag, options.expectedDataEtag);
     }
     if (match.syntax === "stage-call" || match.syntax === "stage-sequence") {
       const args = (match.node.arguments as AstNode[] | undefined) ?? [];
@@ -1117,6 +1196,16 @@ export function applyPatch(op: PatchOperation, options: PatchOptions = {}): Patc
     const match = findTarget(parsed, op.target.line, op.target.column);
     if (!match || (match.syntax !== "stage-sequence" && match.syntax !== "jsx-sequence")) {
       throw new StudioError("target-not-found", `no sequence found at ${file}:${op.target.line}:${op.target.column}`, 404);
+    }
+    if (
+      op.from !== undefined &&
+      (match.tagName === "Series.Sequence" || match.tagName === "TransitionSeries.Sequence")
+    ) {
+      throw new StudioError(
+        "unsupported",
+        `cannot set \`from\` on <${match.tagName}> (its start frame is computed by its parent series)`,
+        422,
+      );
     }
     const pairs: [string, number][] = [];
     if (op.from !== undefined) pairs.push(["from", op.from]);

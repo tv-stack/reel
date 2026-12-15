@@ -24,3 +24,6 @@ free port) for people to watch and edit a video. An agent reads sheets and still
 
 The studio runs until ctrl-c and needs no daemon. `window.__studio` holds its state (the frame,
 the last reload and its time, the problems) for tests and scripts.
+
+The studio answers only this machine: a request from another website, or under another host name,
+gets a 403. Open it at `localhost` or `127.0.0.1`.

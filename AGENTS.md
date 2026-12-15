@@ -126,7 +126,11 @@ pnpm bench:reel                                                        # reel's 
 - **Studio.** `reel preview [paths]` (alias `reel studio`) serves a player for every composition
   it finds: timeline, keys (space, arrows, shift for 1 s, `l` loop), problems from `reel check`
   on the timeline, an editor for imported JSON files, and the studio backend APIs (`/api/inspect`,
-  `/api/file`, `/api/patch`, `/api/assets`, `/api/render` with SSE progress and cancel). A save
+  `/api/file`, `/api/patch`, `/api/assets`, `/api/render` with SSE progress and cancel). Its
+  servers answer loopback `Host` and `Origin` only (`isLoopbackHost`, `isLoopbackOrigin` in
+  `server.ts`); every path a request names goes through `resolveWorkspacePath` or
+  `assertInsideRoot` (`studio/patch.ts`, symlinks followed), every body through a size limit, and
+  every rebuild through `enqueueRebuild`. `test/studio-safety.test.ts` covers these. A save
   reloads on the same frame (55 to 100 ms on the bench scenes). `window.__studio` exposes its
   state to tests; `window.__reelPlayer` exposes the player handle (`inspect`, `override`,
   `capture`, `canvas`) inside the composition frame.

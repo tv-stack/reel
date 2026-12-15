@@ -1,12 +1,12 @@
 // Bundles a composition and the page runtime into one ES module with rolldown, cached by the
 // files it read: a second run with no file changed reuses the bundle.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { ReelError } from "./errors.js";
-import { isUserFile, type SourceMapJson } from "./sourcemap.ts";
+import { computeLineStarts, isUserFile, lineColOf, type SourceMapJson } from "./sourcemap.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pkgRoot = resolve(here, "../..");
@@ -138,18 +138,7 @@ function studioJsxLoc() {
         const parsed = parseSync(id, code, { lang });
         if (parsed.errors.length) return null;
         // Precompute 1-based line start offsets to turn character offsets into line:column quickly.
-        const starts: number[] = [0];
-        for (let i = 0; i < code.length; i++) if (code.charCodeAt(i) === 10) starts.push(i + 1);
-        const lineCol = (offset: number): [number, number] => {
-          let lo = 0;
-          let hi = starts.length - 1;
-          while (lo < hi) {
-            const mid = (lo + hi + 1) >> 1;
-            if (starts[mid]! <= offset) lo = mid;
-            else hi = mid - 1;
-          }
-          return [lo + 1, offset - starts[lo]! + 1];
-        };
+        const starts = computeLineStarts(code);
         const insertions: { at: number; text: string }[] = [];
         const walk = (node: unknown) => {
           if (!node || typeof node !== "object") return;
@@ -167,8 +156,8 @@ function studioJsxLoc() {
             const typeArgs = n.typeArguments as { end?: number } | null | undefined;
             const insertAt = typeArgs?.end ?? name?.end;
             if (!hasLoc && typeof insertAt === "number" && typeof n.start === "number") {
-              const [line, col] = lineCol(n.start);
-              insertions.push({ at: insertAt, text: ` data-loc=${JSON.stringify(`loc:${id}:${line}:${col}`)}` });
+              const { line, column } = lineColOf(starts, n.start);
+              insertions.push({ at: insertAt, text: ` data-loc=${JSON.stringify(`loc:${id}:${line}:${column}`)}` });
             }
           }
           for (const k of Object.keys(n)) {
@@ -283,6 +272,14 @@ function bundleError(e: unknown): ReelError {
   });
 }
 
+/** Writes a cache file in one step: another session bundling or reading the same composition never sees half of it. */
+function writeAtomic(file: string, text: string): void {
+  const temp = `${file}.${process.pid}-${++writes}.tmp`;
+  writeFileSync(temp, text);
+  renameSync(temp, file);
+}
+let writes = 0;
+
 /**
  * Bundles a composition for a page: `cli` with the runtime the CLI drives (stills, renders,
  * checks), `studio` with the player of `reel preview`.
@@ -312,7 +309,7 @@ export async function bundle(entry: string, cacheDir: string, kind: "cli" | "stu
   }
   mkdirSync(dir, { recursive: true });
   const main = join(dir, "main.ts");
-  writeFileSync(
+  writeAtomic(
     main,
     kind === "cli"
       ? `import composition from ${JSON.stringify(abs)};\nimport { boot, pageError } from ${JSON.stringify(runtime)};\n` +
@@ -321,14 +318,19 @@ export async function bundle(entry: string, cacheDir: string, kind: "cli" | "stu
         `import { play } from ${JSON.stringify(studioFrame)};\nplay(() => import(${JSON.stringify(abs)}));\n`,
   );
   // Loaded only when the cache misses: a cached render never pays for the bundler.
+  const started = Date.now();
   const chunk = await bundleModule(main, dirname(abs), abs, { studio: kind === "studio" });
   // The bundler itself is part of the key: a change to how bundles are made remakes them.
   const files: Record<string, number> = { [fileURLToPath(import.meta.url)]: statSync(fileURLToPath(import.meta.url)).mtimeMs };
   for (const id of chunk.moduleIds) {
-    if (existsSync(id) && id !== main) files[id] = statSync(id).mtimeMs;
+    if (!existsSync(id) || id === main) continue;
+    const mtime = statSync(id).mtimeMs;
+    // Saved while the bundler ran: it may have read the version before, so this bundle must not
+    // pass as fresh for the file as it is now (-1 is no file's time, so the next call bundles again).
+    files[id] = mtime >= started && mtime <= Date.now() ? -1 : mtime;
   }
-  writeFileSync(jsFile, chunk.code);
-  if (chunk.map) writeFileSync(mapFile, JSON.stringify(chunk.map));
-  writeFileSync(manifestFile, JSON.stringify({ files } satisfies Manifest));
+  writeAtomic(jsFile, chunk.code);
+  if (chunk.map) writeAtomic(mapFile, JSON.stringify(chunk.map));
+  writeAtomic(manifestFile, JSON.stringify({ files } satisfies Manifest));
   return { code: chunk.code, map: chunk.map, files: Object.keys(files), cached: false, ms: performance.now() - t0 };
 }

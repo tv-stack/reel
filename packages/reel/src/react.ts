@@ -12,6 +12,7 @@ import {
   createContext,
   createElement,
   isValidElement,
+  useCallback,
   useContext,
   type Key,
   type ReactElement,
@@ -88,6 +89,14 @@ export function Sequence(props: SequenceProps): ReactElement {
   const t = sequence({ from: props.from, durationInFrames: props.durationInFrames });
   const length = Math.min(t.durationInFrames, Math.max(0, parent.length - t.from));
   const value: Timeline = { ...parent, frame: t.local(parent.frame), length };
+  const ref = useCallback(
+    (n: Node | null) => {
+      if (!n) return;
+      parent.stage.adopt(n);
+      parent.stage.annotate(n, { kind: "sequence", run: { from: t.from, end: t.end } });
+    },
+    [parent.stage, t.from, t.end],
+  );
   return createElement(
     "view",
     {
@@ -96,11 +105,7 @@ export function Sequence(props: SequenceProps): ReactElement {
       hidden: !t.contains(parent.frame),
       name: `sequence ${t.from}-${t.end - 1}`,
       "data-loc": (props as unknown as Record<string, unknown>)["data-loc"],
-      ref: (n: Node | null) => {
-        if (!n) return;
-        parent.stage.adopt(n);
-        parent.stage.annotate(n, { kind: "sequence", run: { from: t.from, end: t.end } });
-      },
+      ref,
     },
     createElement(TimelineContext.Provider, { value }, props.children),
   );

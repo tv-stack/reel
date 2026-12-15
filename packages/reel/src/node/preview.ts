@@ -13,13 +13,13 @@ import { bundle, bundleModule } from "./bundle.ts";
 import type { CheckReport } from "./check.ts";
 import { ReelError, errorJson } from "./errors.js";
 import { publicDirOf } from "./client.js";
-import { serve, type Server } from "./server.ts";
+import { FRAME_ANCESTORS, isLoopbackHost, isLoopbackOrigin, serve, type Server } from "./server.ts";
 import type { Session } from "./session.ts";
 import { SourceMap } from "./sourcemap.ts";
-import { listAssets, uploadAsset } from "./studio/assets.ts";
+import { listAssets, MAX_UPLOAD_BYTES, uploadAsset } from "./studio/assets.ts";
 import { ExportManager, type RenderJobRequest } from "./studio/export.ts";
 import { resolveInspect, resolveStack } from "./studio/inspect.ts";
-import { applyPatch, etagOf, StudioError, type PatchOperation } from "./studio/patch.ts";
+import { applyPatch, etagOf, resolveWorkspacePath, StudioError, type PatchOperation } from "./studio/patch.ts";
 
 export interface PreviewOptions {
   /** Composition files, or folders to look in (default the current folder). */
@@ -62,12 +62,18 @@ export interface Preview {
 const here = dirname(fileURLToPath(import.meta.url));
 const SKIP_DIRS = new Set(["node_modules", "out", ".reel", ".git", "public", "dist", ".stack"]);
 const EDITABLE_EXT = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".json"]);
-const FORBIDDEN_SEGMENT = /(^|[\\/])(node_modules|\.git|\.reel|\.stack)([\\/]|$)/;
-const CORS_HEADERS = {
-  "access-control-allow-origin": "*",
-  "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
-  "access-control-allow-headers": "content-type",
-};
+const MAX_TEXT_BODY_BYTES = 10 * 1024 * 1024;
+const MAX_JSON_UPLOAD_BYTES = Math.ceil((MAX_UPLOAD_BYTES * 4) / 3) + 1024 * 1024;
+
+function corsHeadersFor(origin: string | undefined): Record<string, string> {
+  if (!origin || !isLoopbackOrigin(origin)) return {};
+  return {
+    "access-control-allow-origin": origin,
+    vary: "Origin",
+    "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
+    "access-control-allow-headers": "content-type",
+  };
+}
 
 /** The composition files under `paths`: a file named, or the files in a folder that define one. */
 export function findCompositions(paths: string[]): string[] {
@@ -194,6 +200,17 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
     check(e);
   }
 
+  // Serializes all rebuilds (watcher + `/api/file` + `/api/patch`) so bundle cache writes never race.
+  let rebuilding: Promise<void> = Promise.resolve();
+  const enqueueRebuild = (fn: () => Promise<void>): Promise<void> => {
+    const next = rebuilding.then(fn, fn);
+    rebuilding = next.then(
+      () => {},
+      () => {},
+    );
+    return next;
+  };
+
   // ---- reel check, after each change ----
   let session: Session | null = null;
   const checking = new Map<string, Promise<void>>();
@@ -234,7 +251,6 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
   let changedAt = 0;
   const changed = new Set<string>();
   let timer: NodeJS.Timeout | undefined;
-  let rebuilding = Promise.resolve();
   const watchers = top.map((root) =>
     watch(root, { recursive: true }, (_event, name) => {
       const file = join(root, String(name ?? ""));
@@ -247,7 +263,7 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
         const list = [...changed];
         changedAt = 0;
         changed.clear();
-        rebuilding = rebuilding.then(() => onChange(list, at));
+        void enqueueRebuild(() => onChange(list, at));
       }, 20);
     }),
   );
@@ -271,40 +287,41 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
     `<meta name="viewport" content="width=device-width,initial-scale=1"></head>` +
     `<body><script type="module" src="/studio.js"></script></body></html>`;
 
-  const bodyText = (req: IncomingMessage) =>
-    new Promise<string>((ok, fail) => {
-      let data = "";
-      req.setEncoding("utf8");
-      req.on("data", (d: string) => (data += d));
-      req.on("end", () => ok(data));
-      req.on("error", fail);
-    });
-  const bodyBuffer = (req: IncomingMessage) =>
+  /** The request's body, or a 413 once it passes `maxBytes`; the rest is then read and dropped, so the client gets the answer. */
+  const bodyBuffer = (req: IncomingMessage, maxBytes: number) =>
     new Promise<Buffer>((ok, fail) => {
       const parts: Buffer[] = [];
-      req.on("data", (d: Buffer) => parts.push(d));
+      let received = 0;
+      const tooLarge = () => {
+        received = Infinity;
+        parts.length = 0;
+        fail(new StudioError("payload-too-large", `request body exceeds limit (${maxBytes} bytes)`, 413));
+      };
+      if (Number(req.headers["content-length"]) > maxBytes) tooLarge();
+      req.on("data", (d: Buffer) => {
+        if (received > maxBytes) return;
+        received += d.length;
+        if (received > maxBytes) tooLarge();
+        else parts.push(d);
+      });
       req.on("end", () => ok(Buffer.concat(parts)));
       req.on("error", fail);
     });
-  const reply = (res: ServerResponse, status: number, value: unknown) =>
+  const bodyText = async (req: IncomingMessage, maxBytes = MAX_TEXT_BODY_BYTES) =>
+    (await bodyBuffer(req, maxBytes)).toString("utf8");
+
+  const reply = (res: ServerResponse, status: number, value: unknown, cors: Record<string, string> = {}) =>
     res
-      .writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...CORS_HEADERS })
+      .writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...cors })
       .end(JSON.stringify(value));
   const byId = (id: string | null) => entries.find((e) => e.id === id);
 
-  /** Resolves an editable source/JSON file strictly inside the composition's project root. */
+  /** Resolves an editable source/JSON file strictly inside the composition's project root (symlink-safe). */
   const resolveProjectFile = (e: Entry, requested: string | null): string => {
     const relPath = requested?.trim() ? requested.trim() : relative(e.projectRoot, e.entry);
-    const abs = resolve(e.projectRoot, relPath);
-    if (abs !== e.projectRoot && !abs.startsWith(e.projectRoot + sep)) {
-      throw new StudioError("path-invalid", `path escapes project root: ${relPath}`, 403);
-    }
-    const relFromRoot = relative(e.projectRoot, abs);
-    if (FORBIDDEN_SEGMENT.test(relFromRoot)) {
-      throw new StudioError("path-invalid", `path is not editable: ${relFromRoot}`, 403);
-    }
+    const abs = resolveWorkspacePath(e.projectRoot, relPath);
     if (!EDITABLE_EXT.has(extname(abs).toLowerCase())) {
-      throw new StudioError("path-invalid", `unsupported file type: ${extname(abs) || relFromRoot}`, 400);
+      throw new StudioError("path-invalid", `unsupported file type: ${extname(abs) || relPath}`, 400);
     }
     return abs;
   };
@@ -359,25 +376,38 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
   });
 
   const server = createServer(async (req, res) => {
-    if (req.method === "OPTIONS") {
-      res.writeHead(204, CORS_HEADERS).end();
+    // Reject DNS rebinding (non-loopback Host) and untrusted cross-origin browser requests.
+    const host = req.headers.host;
+    if (host !== undefined && !isLoopbackHost(host)) {
+      reply(res, 403, { ok: false, error: { code: "origin-forbidden", message: "non-loopback Host header rejected" } });
       return;
     }
-    const url = new URL(req.url ?? "/", "http://x");
-    const e = byId(url.searchParams.get("id"));
+    const origin = req.headers.origin;
+    if (origin !== undefined && !isLoopbackOrigin(origin)) {
+      reply(res, 403, { ok: false, error: { code: "origin-forbidden", message: `cross-origin request blocked: ${origin}` } });
+      return;
+    }
+    const cors = corsHeadersFor(origin);
+    if (req.method === "OPTIONS") {
+      res.writeHead(204, cors).end();
+      return;
+    }
     try {
+      // Inside the try: a path like `//` is no URL, and must not end the process.
+      const url = new URL(req.url ?? "/", "http://x");
+      const e = byId(url.searchParams.get("id"));
       if (url.pathname === "/") {
-        res.writeHead(200, { "content-type": "text/html" }).end(html);
+        res.writeHead(200, { "content-type": "text/html", ...FRAME_ANCESTORS }).end(html);
       } else if (url.pathname === "/studio.js") {
         res.writeHead(200, { "content-type": "text/javascript", "cache-control": "no-store" }).end(ui.code);
       } else if (url.pathname === "/api/compositions") {
-        reply(res, 200, entries.map(info));
+        reply(res, 200, entries.map(info), cors);
       } else if (url.pathname === "/events") {
         res.writeHead(200, {
           "content-type": "text/event-stream",
           "cache-control": "no-store",
           connection: "keep-alive",
-          ...CORS_HEADERS,
+          ...cors,
         });
         res.write(": reel\n\n");
         clients.add(res);
@@ -385,22 +415,24 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
       } else if (url.pathname === "/api/data" && e) {
         // Only the JSON files the composition imports can be read or written.
         const file = resolve(dirname(e.entry), url.searchParams.get("path") ?? "");
-        if (!dataFiles(e).includes(file)) return reply(res, 404, { ok: false, error: { code: "usage", message: "not a data file of this composition" } });
+        if (!dataFiles(e).includes(file)) {
+          return reply(res, 404, { ok: false, error: { code: "usage", message: "not a data file of this composition" } }, cors);
+        }
         if (req.method === "POST") {
           const text = await bodyText(req);
           try {
             JSON.parse(text);
           } catch (err) {
-            return reply(res, 400, { ok: false, error: { code: "usage", message: `not JSON: ${(err as Error).message}` } });
+            return reply(res, 400, { ok: false, error: { code: "usage", message: `not JSON: ${(err as Error).message}` } }, cors);
           }
           writeFileSync(file, text);
-          return reply(res, 200, { ok: true });
+          return reply(res, 200, { ok: true }, cors);
         }
-        reply(res, 200, { ok: true, text: readFileSync(file, "utf8") });
+        reply(res, 200, { ok: true, text: readFileSync(file, "utf8") }, cors);
       } else if (url.pathname === "/api/error" && e && req.method === "POST") {
         // A page error from the player, with its stack mapped to the source line.
         const { reelErrorOf } = await import("./session.ts");
-        reply(res, 200, errorJson(reelErrorOf(JSON.parse(await bodyText(req)) as PageError, e.map)));
+        reply(res, 200, errorJson(reelErrorOf(JSON.parse(await bodyText(req)) as PageError, e.map)), cors);
       } else if (url.pathname === "/api/inspect" && e && req.method === "POST") {
         const raw = await bodyText(req);
         const payload = (raw.trim() ? JSON.parse(raw) : {}) as {
@@ -414,10 +446,15 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
         };
         if (typeof payload.at === "string" && !payload.snapshot && !payload.nodes) {
           const trace = resolveStack(payload.at, e.map);
-          return reply(res, 200, {
-            ok: true,
-            trace: trace.map((t) => ({ file: relative(e.projectRoot, t.file) || t.file, absFile: t.file, line: t.line, column: t.column })),
-          });
+          return reply(
+            res,
+            200,
+            {
+              ok: true,
+              trace: trace.map((t) => ({ file: relative(e.projectRoot, t.file) || t.file, absFile: t.file, line: t.line, column: t.column })),
+            },
+            cors,
+          );
         }
         let snapshot: SceneSnapshot | null = null;
         if (payload.snapshot) snapshot = payload.snapshot;
@@ -431,52 +468,79 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
         } else if (payload.live) {
           snapshot = await liveInspect(e, payload.frame ?? 0);
         } else {
-          return reply(res, 400, {
-            ok: false,
-            error: { code: "usage", message: "provide a SceneSnapshot ({ snapshot } or { nodes }), { at }, or { live: true, frame }" },
-          });
+          return reply(
+            res,
+            400,
+            {
+              ok: false,
+              error: { code: "usage", message: "provide a SceneSnapshot ({ snapshot } or { nodes }), { at }, or { live: true, frame }" },
+            },
+            cors,
+          );
         }
         const resolved = resolveInspect(snapshot, e.map, e.projectRoot);
-        reply(res, 200, { ok: true, ...resolved });
+        reply(res, 200, { ok: true, ...resolved }, cors);
       } else if (url.pathname === "/api/file" && e) {
         const abs = resolveProjectFile(e, url.searchParams.get("path"));
         const relPath = relative(e.projectRoot, abs);
         if (req.method === "GET") {
           if (!existsSync(abs)) {
-            return reply(res, 404, { ok: false, error: { code: "target-not-found", message: `file not found: ${relPath}` } });
+            return reply(res, 404, { ok: false, error: { code: "target-not-found", message: `file not found: ${relPath}` } }, cors);
           }
           const text = readFileSync(abs, "utf8");
-          return reply(res, 200, { ok: true, path: relPath, text, etag: etagOf(text) });
+          return reply(res, 200, { ok: true, path: relPath, text, etag: etagOf(text) }, cors);
         }
         if (req.method === "POST") {
           const payload = JSON.parse(await bodyText(req)) as { text?: unknown; etag?: string; suppressReload?: boolean };
           if (typeof payload.text !== "string") {
-            return reply(res, 400, { ok: false, error: { code: "usage", message: "body must contain string `text`" } });
+            return reply(res, 400, { ok: false, error: { code: "usage", message: "body must contain string `text`" } }, cors);
           }
-          if (payload.etag && existsSync(abs)) {
+          if (payload.etag) {
+            if (!existsSync(abs)) {
+              return reply(
+                res,
+                409,
+                {
+                  ok: false,
+                  error: {
+                    code: "etag-mismatch",
+                    message: `file no longer exists on disk (${relPath})`,
+                    currentEtag: null,
+                    expectedEtag: payload.etag,
+                  },
+                },
+                cors,
+              );
+            }
             const currentEtag = etagOf(readFileSync(abs, "utf8"));
             if (currentEtag !== payload.etag) {
-              return reply(res, 409, {
-                ok: false,
-                error: { code: "etag-mismatch", message: `file changed on disk (${relPath})`, currentEtag, expectedEtag: payload.etag },
-              });
+              return reply(
+                res,
+                409,
+                {
+                  ok: false,
+                  error: { code: "etag-mismatch", message: `file changed on disk (${relPath})`, currentEtag, expectedEtag: payload.etag },
+                },
+                cors,
+              );
             }
           }
           if (extname(abs).toLowerCase() === ".json") {
             try {
               JSON.parse(payload.text);
             } catch (err) {
-              return reply(res, 400, { ok: false, error: { code: "syntax-error", message: `invalid JSON: ${(err as Error).message}` } });
+              return reply(res, 400, { ok: false, error: { code: "syntax-error", message: `invalid JSON: ${(err as Error).message}` } }, cors);
             }
           }
           const nextEtag = writeManagedFile(abs, payload.text);
-          if (!payload.suppressReload) await rebuildAndNotify(e, Date.now());
-          return reply(res, 200, { ok: true, path: relPath, etag: nextEtag, version: e.version });
+          if (!payload.suppressReload) await enqueueRebuild(() => rebuildAndNotify(e, Date.now()));
+          return reply(res, 200, { ok: true, path: relPath, etag: nextEtag, version: e.version }, cors);
         }
-        res.writeHead(405, CORS_HEADERS).end();
+        res.writeHead(405, cors).end();
       } else if (url.pathname === "/api/patch" && e && req.method === "POST") {
         const raw = JSON.parse(await bodyText(req)) as Record<string, unknown>;
         const expectedEtag = typeof raw.etag === "string" ? raw.etag : undefined;
+        const expectedDataEtag = typeof raw.dataEtag === "string" ? raw.dataEtag : undefined;
         const suppressReload = raw.suppressReload === true;
         const opInput = (raw.patch && typeof raw.patch === "object" ? raw.patch : raw) as PatchOperation;
         // Resolve relative file paths against projectRoot and validate boundaries before touching disk.
@@ -492,30 +556,41 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
               : undefined;
           op = { ...opInput, file: absFile, ...(anchor ? { anchor } : {}) } as PatchOperation;
         } else {
-          return reply(res, 400, { ok: false, error: { code: "usage", message: "invalid patch operation" } });
+          return reply(res, 400, { ok: false, error: { code: "usage", message: "invalid patch operation" } }, cors);
         }
-        const result = applyPatch(op, { expectedEtag, dryRun: true });
+        const result = applyPatch(op, { expectedEtag, expectedDataEtag, dryRun: true });
         // Ensure the actual written file (which may be an imported JSON data file) is also inside projectRoot.
         const safeOut = resolveProjectFile(e, relative(e.projectRoot, result.file));
         if (result.changed) {
           writeManagedFile(safeOut, result.text);
-          if (!suppressReload) await rebuildAndNotify(e, Date.now());
+          if (!suppressReload) await enqueueRebuild(() => rebuildAndNotify(e, Date.now()));
         }
-        reply(res, 200, {
-          ok: true,
-          file: relative(e.projectRoot, safeOut),
-          etag: result.etag,
-          previousEtag: result.previousEtag,
-          changed: result.changed,
-          version: e.version,
-        });
+        reply(
+          res,
+          200,
+          {
+            ok: true,
+            file: relative(e.projectRoot, safeOut),
+            etag: result.etag,
+            previousEtag: result.previousEtag,
+            ...(result.sourceEtag ? { sourceEtag: result.sourceEtag } : {}),
+            changed: result.changed,
+            version: e.version,
+          },
+          cors,
+        );
       } else if (url.pathname === "/api/assets" && e) {
         if (req.method === "GET") {
-          return reply(res, 200, {
-            ok: true,
-            publicDir: e.publicDir ? relative(e.projectRoot, e.publicDir) : null,
-            assets: listAssets(e.publicDir),
-          });
+          return reply(
+            res,
+            200,
+            {
+              ok: true,
+              publicDir: e.publicDir ? relative(e.projectRoot, e.publicDir) : null,
+              assets: listAssets(e.publicDir),
+            },
+            cors,
+          );
         }
         if (req.method === "POST") {
           if (!e.publicDir) {
@@ -527,32 +602,37 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
           let overwrite = url.searchParams.get("overwrite") === "1" || url.searchParams.get("overwrite") === "true";
           let data: Buffer;
           if (ct.includes("application/json")) {
-            const payload = JSON.parse(await bodyText(req)) as { name?: string; path?: string; dataBase64?: string; overwrite?: boolean };
+            const payload = JSON.parse(await bodyText(req, MAX_JSON_UPLOAD_BYTES)) as {
+              name?: string;
+              path?: string;
+              dataBase64?: string;
+              overwrite?: boolean;
+            };
             name = payload.name ?? payload.path ?? name;
             overwrite = payload.overwrite === true || overwrite;
             if (typeof payload.dataBase64 !== "string") {
-              return reply(res, 400, { ok: false, error: { code: "usage", message: "JSON upload requires `dataBase64`" } });
+              return reply(res, 400, { ok: false, error: { code: "usage", message: "JSON upload requires `dataBase64`" } }, cors);
             }
             data = Buffer.from(payload.dataBase64, "base64");
           } else {
-            data = await bodyBuffer(req);
+            data = await bodyBuffer(req, MAX_UPLOAD_BYTES);
           }
           const asset = uploadAsset(e.publicDir, name, data, { overwrite });
           send({ type: "assets", id: e.id, action: "uploaded", asset });
-          return reply(res, 201, { ok: true, asset });
+          return reply(res, 201, { ok: true, asset }, cors);
         }
-        res.writeHead(405, CORS_HEADERS).end();
+        res.writeHead(405, cors).end();
       } else if (url.pathname === "/api/render" && e) {
         if (req.method === "GET") {
           const jobId = url.searchParams.get("jobId");
           if (jobId) {
             const job = exporter.get(jobId);
             if (!job || job.id !== e.id) {
-              return reply(res, 404, { ok: false, error: { code: "target-not-found", message: `render job not found: ${jobId}` } });
+              return reply(res, 404, { ok: false, error: { code: "target-not-found", message: `render job not found: ${jobId}` } }, cors);
             }
-            return reply(res, 200, { ok: true, job });
+            return reply(res, 200, { ok: true, job }, cors);
           }
-          return reply(res, 200, { ok: true, jobs: exporter.list(e.id) });
+          return reply(res, 200, { ok: true, jobs: exporter.list(e.id) }, cors);
         }
         if (req.method === "POST") {
           const raw = await bodyText(req);
@@ -561,26 +641,26 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
             { id: e.id, entry: e.entry, name: e.name, publicDir: e.publicDir, projectRoot: e.projectRoot },
             payload,
           );
-          return reply(res, 202, { ok: true, ...job });
+          return reply(res, 202, { ok: true, ...job }, cors);
         }
         if (req.method === "DELETE") {
           const jobId = url.searchParams.get("jobId") ?? undefined;
           const cancelled = await exporter.cancel(e.id, jobId);
-          return reply(res, 200, { ok: true, cancelled });
+          return reply(res, 200, { ok: true, cancelled }, cors);
         }
-        res.writeHead(405, CORS_HEADERS).end();
+        res.writeHead(405, cors).end();
       } else {
-        res.writeHead(404, CORS_HEADERS).end();
+        res.writeHead(404, cors).end();
       }
     } catch (err) {
       if (err instanceof StudioError) {
-        reply(res, err.status, { ok: false, error: { code: err.code, message: err.message, ...err.details } });
-      } else if (err instanceof SyntaxError) {
-        reply(res, 400, { ok: false, error: { code: "usage", message: err.message } });
-      } else if (err instanceof ReelError && err.code === "usage") {
-        reply(res, 400, { ok: false, error: errorJson(err) });
+        reply(res, err.status, { ok: false, error: { code: err.code, message: err.message, ...err.details } }, cors);
+      } else if (err instanceof SyntaxError || (err instanceof TypeError && "code" in err && err.code === "ERR_INVALID_URL")) {
+        reply(res, 400, { ok: false, error: { code: "usage", message: err.message } }, cors);
+      } else if (err instanceof ReelError && (err.code === "usage" || err.code === "output-invalid")) {
+        reply(res, 400, { ok: false, error: errorJson(err) }, cors);
       } else {
-        reply(res, 500, { ok: false, error: errorJson(err) });
+        reply(res, 500, { ok: false, error: errorJson(err) }, cors);
       }
     }
   });
@@ -597,6 +677,7 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
     async close() {
       clearTimeout(timer);
       for (const w of watchers) w.close();
+      await rebuilding;
       for (const c of clients) c.end();
       server.closeAllConnections();
       await new Promise<void>((r) => server.close(() => r()));

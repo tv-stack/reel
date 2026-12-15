@@ -132,7 +132,7 @@ pnpm bench:reel                                                        # reel's 
   `studio/` in the package), and the preview page when it is not built. Its preview is a hidden
   player frame on the composition's own port: each frame comes over `postMessage` as a transferred
   `ImageBitmap` and is drawn as a live texture, so dialogs show above it. An edit is shown with
-  `override`, then written once with its etags (`etag`, `dataEtag`); a 409 asks the user. Its look: monochrome, square corners everywhere (every radius token 0, tabs as `pill`), panels split by 1px `frame` lines,
+  `override`, then written once with its etags (`etag`, `dataEtag`); a 409 asks the user. Its look: monochrome, square corners everywhere (every radius token 0, tabs as `pill`), 1px borders on every control (`borderWidth: 1`: the pointer recolors a border or tints a fill, keyboard focus turns it the blue `ring`), panels split by 1px `frame` lines,
   one blue accent for the selection, a dotted backdrop behind the preview (one live texture), and
   `MONO` for timecodes, numbers and code; tv-ui's tokens are in `themes`, the studio's own (`canvas`,
   `frame`, `hairline`, `accent`, `selection`, ...) in `looks`, read with `useLook()` (`src/theme.ts`). Rules of

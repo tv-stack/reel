@@ -315,7 +315,7 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
           }}
         </For>
         <Show when={focused() && visible() && !field.editing()}>
-          <Box width={props.width} height={height()} border={{ width: 2, color: c.ring, offset: -2 }} />
+          <Box width={props.width} height={height()} border={{ width: 1, color: c.ring }} />
         </Show>
       </Focusable>
       <Show when={thumb()}>

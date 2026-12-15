@@ -13,8 +13,10 @@ export const SANS = 'Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI",
 /** Timecodes, frame numbers, numbers in fields and the code: every digit as wide as the next. */
 export const MONO = '"SF Mono", ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace';
 
-// Square corners everywhere: panels, controls, pills, dialogs and popovers alike.
+// Square corners everywhere: panels, controls, pills, dialogs and popovers alike. Every frame is
+// 1px: a focused field turns its border the ring color, a hovered one the muted text color.
 const geometry = {
+  borderWidth: 1,
   radius: { sm: 0, md: 0, lg: 0, full: 0 },
   typography: { ...desktopDarkTheme.typography, fontFamily: SANS },
 } as const;
@@ -38,7 +40,7 @@ export const themes: Record<ThemeName, ThemeTokens> = {
       destructive: "#ff6568ff",
       destructiveForeground: "#0a0a0aff",
       border: "#ffffff1a",
-      ring: "#737373ff",
+      ring: "#5fa1f3ff",
       focus: "#2466c3ff",
       focusForeground: "#ffffffff",
       success: "#4ade80ff",
@@ -67,7 +69,7 @@ export const themes: Record<ThemeName, ThemeTokens> = {
       destructive: "#e40014ff",
       destructiveForeground: "#ffffffff",
       border: "#e5e5e5ff",
-      ring: "#a1a1a1ff",
+      ring: "#006bffff",
       focus: "#006bffff",
       focusForeground: "#ffffffff",
       success: "#15803dff",

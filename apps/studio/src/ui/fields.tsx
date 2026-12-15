@@ -1,7 +1,7 @@
 // The inspector's fields: one control per kind of value, with its name above it. A value that
 // cannot be edited here shows as it is, with the reason under it, and a press on it goes to its code.
 import { createSignal, Show, untrack, type Element } from "solid-js";
-import { Box, Focusable, useFocusVisible, type Color, type HostNode } from "@tv-ui/base";
+import { Box, Focusable, type Color, type HostNode } from "@tv-ui/base";
 import { ColorPicker, Input, NumberInput, Popover, Select, Switch, ThemeProvider, Tooltip, useTheme } from "@tv-ui/component";
 import { numberScrub } from "@tv-ui/component/number-input/scrub";
 import { propName, t, type MessageKey } from "../i18n/index.ts";
@@ -149,7 +149,7 @@ function Locked(props: FieldProps): Element {
           padding={[0, theme.spacing.sm]}
           label={`${name()}, ${show(props.state.value)}. ${why()}`}
           onPress={() => props.onCode()}
-          style={{ color: c.muted, radius: 0, border: { width: 2, color: c.muted }, $hover: { color: c.secondary, border: { width: 2, color: c.secondary } }, $focus: { border: { width: 2, color: c.ring } } }}
+          style={{ color: c.muted, radius: 0, border: { width: 1, color: c.border }, $hover: { border: { width: 1, color: c.mutedForeground } }, $focus: { border: { width: 1, color: c.ring } } }}
         >
           <Label width={props.width - 2 * theme.spacing.sm} mono color={c.mutedForeground}>{show(props.state.value)}</Label>
         </Focusable>
@@ -163,8 +163,6 @@ const ROWS = 24;
 function ColorField(props: FieldProps): Element {
   const theme = useTheme();
   const c = theme.colors;
-  const visible = useFocusVisible();
-  const [focused, setFocused] = createSignal(false);
   // A mouse press opens the picker before it focuses the swatch, so the swatch is named as the anchor.
   const [swatch, setSwatch] = createSignal<{ node: HostNode } | null>(null, { ownedWrite: true });
   const name = () => propName(props.state.spec.prop);
@@ -191,10 +189,9 @@ function ColorField(props: FieldProps): Element {
             height={24}
             label={`${t("pickColor")}: ${name()}`}
             onPress={() => control.open()}
-            onFocusChange={setFocused}
-            style={{ radius: 0, color: c.muted, border: { width: 2, color: c.border } }}
+            style={{ radius: 0, color: c.muted, border: { width: 1, color: c.border }, $hover: { border: { width: 1, color: c.mutedForeground } }, $focus: { border: { width: 1, color: c.ring } } }}
           >
-            <Box x={3} y={3} width={18} height={18} radius={0} color={color()} border={focused() && visible() ? { width: 2, color: c.ring, offset: 4 } : undefined} />
+            <Box x={3} y={3} width={18} height={18} radius={0} color={color()} />
           </Focusable>
         )}
       >

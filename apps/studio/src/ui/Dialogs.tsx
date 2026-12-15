@@ -180,7 +180,7 @@ export function ProblemsDialog(props: { studio: Studio; onClose: () => void }): 
                 padding={[8, 10]}
                 label={`${p().message} ${t("goToProblem")}`}
                 onPress={() => go(p())}
-                style={{ radius: 0, color: c.muted, $hover: { color: c.secondary }, $focus: { border: { width: 2, color: c.ring, offset: -2 } } }}
+                style={{ radius: 0, color: c.muted, border: { width: 1, color: c.border }, $hover: { color: c.secondary, border: { width: 1, color: c.mutedForeground } }, $focus: { border: { width: 1, color: c.ring } } }}
               >
                 <Label width={inner - 20} maxLines={4}>{p().message}</Label>
                 <Label width={inner - 20} maxLines={3} color={c.mutedForeground}>{p().suggestion}</Label>

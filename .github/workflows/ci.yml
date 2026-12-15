@@ -9,7 +9,10 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
+      # vendor/tv-ui, the studio's UI kit, with the renderer it is pinned to.
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -21,6 +24,8 @@ jobs:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
       - run: pnpm lint
       - run: pnpm typecheck
+      # The studio, for its browser test and the package.
+      - run: pnpm build:studio
       # The browser tests use the runner's Chrome (WebGL on SwiftShader, H.264 in software).
       - run: pnpm test
         env:

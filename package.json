@@ -10,10 +10,12 @@
   "scripts": {
     "postinstall": "node scripts/stack.mjs",
     "stack": "node scripts/stack.mjs",
+    "studio:dev": "pnpm --filter reel-studio dev",
+    "build:studio": "pnpm --filter reel-studio build",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit && pnpm --filter reel-studio typecheck",
+    "test": "vitest run && pnpm --filter reel-studio test",
     "reel": "node packages/reel/bin/reel.js",
     "bench": "node bench/run.mjs",
     "size": "node packages/reel/scripts/size.mjs",
@@ -21,7 +23,7 @@
     "docs": "node docs/build.mjs",
     "docs:media": "node docs/build.mjs --media",
     "docs:check": "node docs/build.mjs && node docs/overflow.ts",
-    "pack:reel": "node packages/reel/scripts/pack.mjs",
+    "pack:reel": "pnpm build:studio && node packages/reel/scripts/pack.mjs",
     "pack:dry": "node packages/reel/scripts/pack.mjs && npm pack --dry-run ./packages/reel/.pack",
     "changeset": "changeset",
     "version-packages": "changeset version"

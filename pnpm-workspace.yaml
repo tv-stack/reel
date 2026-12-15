@@ -1,3 +1,14 @@
 packages:
   - packages/*
   - bench/reel
+  - apps/studio
+  # tv-ui is not on npm yet: the studio's UI kit comes from the vendor/tv-ui submodule and runs from source.
+  - vendor/tv-ui/packages/core
+  - vendor/tv-ui/packages/base
+  - vendor/tv-ui/packages/component
+  - vendor/tv-ui/packages/adapter-tvstack
+  - vendor/tv-ui/packages/adapter-test # Vitest host for the component tests
+  # @tv-stack/renderer and @tv-stack/focus come from tv-ui's own submodule, so the studio and tv-ui's
+  # adapter share one renderer. The videos reel draws keep the renderer pinned in scripts/stack.mjs.
+  - vendor/tv-ui/vendor/stack/packages/renderer
+  - vendor/tv-ui/vendor/stack/packages/focus

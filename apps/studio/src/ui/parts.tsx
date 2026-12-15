@@ -1,0 +1,187 @@
+// Small pieces every panel uses: text in the theme's type, an icon button with its tooltip, a
+// panel's header, the wheel over a box, and a drag that reports how far it went.
+import { createEffect, createSignal, Show, type Element } from "solid-js";
+import { Box, Focusable, Text, useFocusVisible, useHost, type HostNode, type HostPointerEvent, type HostWheelEvent } from "@tv-ui/base";
+import { Icon, Tooltip, useTheme, type IconData } from "@tv-ui/component";
+import type { Color } from "@tv-ui/base";
+import { MONO } from "../theme.ts";
+
+export const ROW = 24;
+export const HEADER = 32;
+/** A clear fill: a style needs a base color for the states to go back to. */
+export const CLEAR: Color = "#00000000";
+
+export interface LabelProps {
+  children: string;
+  color?: Color;
+  size?: "sm" | "md" | "lg";
+  width?: number;
+  maxLines?: number;
+  x?: number;
+  y?: number;
+  mono?: boolean;
+}
+
+/** One run of text. With a width it stays on one line, cut with an ellipsis, unless `maxLines` says more. */
+export function Label(props: LabelProps): Element {
+  const theme = useTheme();
+  const type = () => theme.typography[props.size ?? "sm"];
+  return (
+    <Text
+      x={props.x}
+      y={props.y}
+      width={props.width}
+      maxLines={props.width === undefined ? undefined : (props.maxLines ?? 1)}
+      fontFamily={props.mono ? MONO : theme.typography.fontFamily}
+      fontSize={type().fontSize}
+      lineHeight={type().lineHeight}
+      color={props.color ?? theme.colors.foreground}
+    >
+      {props.children}
+    </Text>
+  );
+}
+
+export interface IconButtonProps {
+  icon: IconData;
+  label: string;
+  onPress: () => void;
+  shortcut?: string;
+  active?: boolean;
+  disabled?: boolean;
+  size?: number;
+  /** The accent fill of a main action. */
+  primary?: boolean;
+  side?: "top" | "bottom";
+  ref?: (node: HostNode) => void;
+}
+
+/** A square button with an icon; its label shows in a tooltip and is announced. */
+export function IconButton(props: IconButtonProps): Element {
+  const theme = useTheme();
+  const c = theme.colors;
+  const visible = useFocusVisible();
+  const [focused, setFocused] = createSignal(false);
+  const size = () => props.size ?? 26;
+  const ink = () => (focused() && visible() ? c.focusForeground! : props.primary ? c.primaryForeground : props.active ? c.primary : c.foreground);
+  return (
+    <Tooltip content={props.label} shortcut={props.shortcut} side={props.side ?? "bottom"} hover offset={6} margin={6} disabled={props.disabled}>
+      <Focusable
+        ref={(n: HostNode) => props.ref?.(n)}
+        width={size()}
+        height={size()}
+        direction="row"
+        justify="center"
+        align="center"
+        label={props.label}
+        disabled={props.disabled}
+        onPress={() => props.onPress()}
+        onFocusChange={setFocused}
+        cursor="default"
+        style={{
+          radius: theme.radius.md,
+          color: props.primary ? c.primary : CLEAR,
+          alpha: 1,
+          $hover: { color: props.primary ? c.primary : c.muted },
+          $focus: { color: c.focus },
+          $disabled: { alpha: 0.4 },
+        }}
+      >
+        <Icon icon={props.icon} size={Math.round(size() * 0.6)} color={ink()} />
+      </Focusable>
+    </Tooltip>
+  );
+}
+
+/** A panel's title bar, with its buttons at the end. */
+export function Header(props: { title: string; width: number; children?: Element; /** In place of the title: the tabs of a pane that has several. */ lead?: Element }): Element {
+  const theme = useTheme();
+  return (
+    <Box width={props.width} height={HEADER} direction="row" align="center" justify="space-between" padding={[0, 6, 0, 12]} color={theme.colors.surface}>
+      {props.lead ?? <Label color={theme.colors.mutedForeground}>{props.title}</Label>}
+      <Box direction="row" align="center" gap={2}>
+        {props.children}
+      </Box>
+    </Box>
+  );
+}
+
+/** A muted note in the middle of an empty panel. */
+export function Note(props: { text: string; width: number; y?: number }): Element {
+  const theme = useTheme();
+  return <Label x={16} y={props.y ?? 16} width={Math.max(40, props.width - 32)} maxLines={6} color={theme.colors.mutedForeground}>{props.text}</Label>;
+}
+
+export const Divider = (props: { width: number; y?: number; x?: number; height?: number }): Element => <Box x={props.x ?? 0} y={props.y ?? 0} width={props.width} height={props.height ?? 1} color={useTheme().colors.border} />;
+
+/** Hands the wheel and the trackpad over a box to `onWheel`, pinches and Ctrl with it as `zoom`. */
+export function useWheel(onWheel: (move: { dx: number; dy: number; zoom: boolean; event?: HostWheelEvent }) => void): (node: HostNode) => void {
+  const host = useHost();
+  const [node, setNode] = createSignal<{ node: HostNode } | null>(null, { ownedWrite: true });
+  createEffect(node, (on) => {
+    const { scroll } = host;
+    if (!on || !scroll) return;
+    const stops = (["vertical", "horizontal"] as const).map((o) =>
+      scroll.wheel(
+        on.node,
+        o,
+        (delta, _smooth, event) => {
+          if (event?.ctrl) {
+            // Both directions hear a pinch: one of them answers.
+            if (o === "vertical") onWheel({ dx: 0, dy: event.deltaY, zoom: true, event });
+          } else onWheel(o === "vertical" ? { dx: 0, dy: delta, zoom: false, event } : { dx: delta, dy: 0, zoom: false, event });
+          return true;
+        },
+        { ctrl: true },
+      ),
+    );
+    return () => {
+      for (const stop of stops) stop();
+    };
+  });
+  return (n) => void setNode({ node: n });
+}
+
+/** A press that may become a drag: `onMove` gets how far the pointer went from where it went down. */
+export interface Drag {
+  onPointerDown(e: HostPointerEvent): boolean;
+  onPointerMove(e: HostPointerEvent): boolean;
+  onPointerUp(e: HostPointerEvent & { canceled?: boolean }): void;
+}
+export interface DragHandlers<T> {
+  /** What the press is on, or null to leave it alone. */
+  start(e: HostPointerEvent): T | null;
+  move?(on: T, dx: number, dy: number, e: HostPointerEvent): void;
+  /** `moved`: it went far enough to be a drag. */
+  end?(on: T, moved: boolean, canceled: boolean): void;
+}
+/** Pixels a press may wander and still be a click. */
+const SLOP = 3;
+
+export function createDrag<T>(h: DragHandlers<T>): Drag {
+  let on: { what: T; x: number; y: number; moved: boolean } | null = null;
+  return {
+    onPointerDown(e) {
+      if (e.button) return false;
+      const what = h.start(e);
+      on = what === null ? null : { what, x: e.x, y: e.y, moved: false };
+      return what !== null;
+    },
+    onPointerMove(e) {
+      if (!on) return false;
+      const dx = e.x - on.x;
+      const dy = e.y - on.y;
+      if (!on.moved && Math.hypot(dx, dy) < SLOP) return true;
+      on.moved = true;
+      h.move?.(on.what, dx, dy, e);
+      return true;
+    },
+    onPointerUp(e) {
+      const was = on;
+      on = null;
+      if (was) h.end?.(was.what, was.moved, !!e.canceled);
+    },
+  };
+}
+
+export { Show };

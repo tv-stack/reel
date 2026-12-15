@@ -34,7 +34,7 @@ ngay ở khung xem trước. Không có file dự án riêng. Nếu chỉ cần 
 Kéo đường ngăn giữa các khung để đổi kích thước. Studio nhớ kích thước, giao diện (tối hoặc sáng) và
 ngôn ngữ (tiếng Anh hoặc tiếng Việt).
 
-Cả hai giao diện đều đơn sắc: các khung vuông góc, ngăn bằng đường 1px, nền chấm phía sau hình, một
+Cả hai giao diện đều đơn sắc: mọi góc đều vuông, các khung ngăn bằng đường 1px, nền chấm phía sau hình, một
 màu xanh cho thứ đang chọn (khung của lớp, đoạn của nó, đầu phát), và phông chữ đều nét cho mã thời
 gian, số khung hình, số trong các ô và mã nguồn.
 

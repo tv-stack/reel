@@ -13,9 +13,9 @@ export const SANS = 'Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI",
 /** Timecodes, frame numbers, numbers in fields and the code: every digit as wide as the next. */
 export const MONO = '"SF Mono", ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace';
 
-// Square panels and frames; small controls keep at most 4 pixels.
+// Square corners everywhere: panels, controls, pills, dialogs and popovers alike.
 const geometry = {
-  radius: { sm: 2, md: 3, lg: 4, full: 999 },
+  radius: { sm: 0, md: 0, lg: 0, full: 0 },
   typography: { ...desktopDarkTheme.typography, fontFamily: SANS },
 } as const;
 

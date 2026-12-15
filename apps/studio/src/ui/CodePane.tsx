@@ -306,7 +306,7 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
             const digits = () => String(line() + 1);
             return (
               <Box y={line() * LINE - top()} width={left()} height={LINE}>
-                <Show when={mark()}>{(m) => <Box x={4} y={6} width={6} height={6} radius={3} color={toneColor(m().tone)} />}</Show>
+                <Show when={mark()}>{(m) => <Box x={4} y={6} width={6} height={6} radius={0} color={toneColor(m().tone)} />}</Show>
                 <Text x={left() - 10 - measure(digits())} y={0} fontFamily={MONO} fontSize={SIZE} lineHeight={LINE} color={marked() === line() + 1 ? c.foreground : c.mutedForeground}>
                   {digits()}
                 </Text>
@@ -320,7 +320,7 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
       </Focusable>
       <Show when={thumb()}>
         {(th) => (
-          <Focusable disabled={false} x={props.width - 9} y={th().y} width={7} height={th().size} label={t("scrollCode")} cursor="default" {...drag} style={{ radius: 2, color: c.secondary, $hover: { color: c.mutedForeground }, $focus: { color: c.mutedForeground } }} />
+          <Focusable disabled={false} x={props.width - 9} y={th().y} width={7} height={th().size} label={t("scrollCode")} cursor="default" {...drag} style={{ radius: 0, color: c.secondary, $hover: { color: c.mutedForeground }, $focus: { color: c.mutedForeground } }} />
         )}
       </Show>
       <Show when={strip()}>
@@ -337,7 +337,7 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
             onPress={() => s.reveal.set({ line: p().line, column: 1 })}
             style={{ color: c.surface, $hover: { color: c.muted }, $focus: { color: c.muted } }}
           >
-            <Box width={6} height={6} radius={3} color={toneColor(p().tone)} />
+            <Box width={6} height={6} radius={0} color={toneColor(p().tone)} />
             <Label width={Math.max(20, props.width - 40)}>{`${p().line}: ${p().message}`}</Label>
           </Focusable>
         )}

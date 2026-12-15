@@ -149,7 +149,7 @@ function Locked(props: FieldProps): Element {
           padding={[0, theme.spacing.sm]}
           label={`${name()}, ${show(props.state.value)}. ${why()}`}
           onPress={() => props.onCode()}
-          style={{ color: c.muted, radius: theme.radius.md, $hover: { color: c.secondary }, $focus: { border: { width: 2, color: c.ring, offset: 1 } } }}
+          style={{ color: c.muted, radius: 0, border: { width: 2, color: c.muted }, $hover: { color: c.secondary, border: { width: 2, color: c.secondary } }, $focus: { border: { width: 2, color: c.ring } } }}
         >
           <Label width={props.width - 2 * theme.spacing.sm} mono color={c.mutedForeground}>{show(props.state.value)}</Label>
         </Focusable>
@@ -192,14 +192,15 @@ function ColorField(props: FieldProps): Element {
             label={`${t("pickColor")}: ${name()}`}
             onPress={() => control.open()}
             onFocusChange={setFocused}
-            style={{ radius: theme.radius.sm, color: c.muted, border: { width: 1, color: c.border } }}
+            style={{ radius: 0, color: c.muted, border: { width: 2, color: c.border } }}
           >
-            <Box x={3} y={3} width={18} height={18} radius={1} color={color()} border={focused() && visible() ? { width: 2, color: c.ring, offset: 4 } : undefined} />
+            <Box x={3} y={3} width={18} height={18} radius={0} color={color()} border={focused() && visible() ? { width: 2, color: c.ring, offset: 4 } : undefined} />
           </Focusable>
         )}
       >
         <ColorPicker
           size="sm"
+          showInput={false}
           width={262}
           value={color()}
           border={{ width: 0, color: c.border }}

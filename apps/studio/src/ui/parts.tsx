@@ -80,7 +80,7 @@ export function IconButton(props: IconButtonProps): Element {
         onFocusChange={setFocused}
         cursor="default"
         style={{
-          radius: theme.radius.md,
+          radius: 0,
           color: props.primary ? c.primary : CLEAR,
           alpha: 1,
           $hover: { color: props.primary ? c.primary : c.muted },

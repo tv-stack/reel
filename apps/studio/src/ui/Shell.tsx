@@ -159,6 +159,7 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
   const tabs = () => (
     <Tabs
       size="sm"
+      variant="pill"
       items={[
         { value: "layers", label: t("layers") },
         { value: "assets", label: t("assets") },

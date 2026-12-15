@@ -270,7 +270,7 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
                       // The name stays in view when the clip starts left of it.
                       const inset = () => Math.max(0, -x()) + 10;
                       return (
-                        <Box x={x()} y={2} width={w()} height={TRACK - 5} radius={theme.radius.sm} color={on() ? look.selection : look.card} border={{ width: 1, color: on() ? look.accent : look.frame, offset: 0 }}>
+                        <Box x={x()} y={2} width={w()} height={TRACK - 5} radius={0} color={on() ? look.selection : look.card} border={{ width: 1, color: on() ? look.accent : look.frame }}>
                           <Box x={0} width={Math.min(2, w())} height={TRACK - 5} color={kindColor(clip())} />
                           <Show when={w() - inset() > 24}>
                             <Label x={inset()} y={2} width={w() - inset() - 6}>{clip().label}</Label>
@@ -310,7 +310,7 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
         </Show>
         <Box x={Math.round(duration() * zoom() - scroll()) - 1} width={1} y={RULER} height={bodyHeight()} color={c.border} />
         <Box x={Math.round(playX()) - 1} width={1} height={props.height} color={look.accent}>
-          <Box x={-4} width={9} height={10} radius={1} color={look.accent} />
+          <Box x={-4} width={9} height={10} radius={0} color={look.accent} />
         </Box>
       </Box>
     </Focusable>

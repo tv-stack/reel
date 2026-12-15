@@ -68,6 +68,7 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
       <Box direction="column" gap={12} width={INNER}>
         <Tabs
           size="sm"
+          variant="pill"
           items={[
             { value: "video", label: t("exportVideo") },
             { value: "still", label: t("exportStill") },
@@ -179,7 +180,7 @@ export function ProblemsDialog(props: { studio: Studio; onClose: () => void }): 
                 padding={[8, 10]}
                 label={`${p().message} ${t("goToProblem")}`}
                 onPress={() => go(p())}
-                style={{ radius: theme.radius.md, color: c.muted, $hover: { color: c.secondary }, $focus: { border: { width: 2, color: c.ring, offset: -2 } } }}
+                style={{ radius: 0, color: c.muted, $hover: { color: c.secondary }, $focus: { border: { width: 2, color: c.ring, offset: -2 } } }}
               >
                 <Label width={inner - 20} maxLines={4}>{p().message}</Label>
                 <Label width={inner - 20} maxLines={3} color={c.mutedForeground}>{p().suggestion}</Label>

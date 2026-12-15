@@ -152,7 +152,7 @@ export function Preview(props: PreviewProps): Element {
     >
       <WheelArea width={props.width} height={props.height} onWheel={onWheel} />
       <Dots width={props.width} height={props.height} color={look.dot} />
-      <Box x={place().x - 1} y={place().y - 1} width={place().width + 2} height={place().height + 2} color="#000000ff" border={{ width: 1, color: look.frame, offset: 0 }} />
+      <Box x={place().x} y={place().y} width={place().width} height={place().height} color="#000000ff" border={{ width: 1, color: look.frame, offset: 0 }} />
       <LiveTexture source={props.screen.source} x={place().x} y={place().y} width={place().width} height={place().height} fit="fill" />
       <Show when={box()}>
         {(b) => (
@@ -165,7 +165,7 @@ export function Preview(props: PreviewProps): Element {
       </Show>
       <Show when={s.error()}>
         {(e) => (
-          <Box x={16} y={16} width={Math.min(560, props.width - 32)} direction="column" gap={4} padding={12} color={look.card} border={{ width: 1, color: c.destructive, offset: 0 }}>
+          <Box x={16} y={16} width={Math.min(560, props.width - 32)} direction="column" gap={4} padding={12} color={look.card} border={{ width: 1, color: c.destructive }}>
             <Label size="md" width={Math.min(536, props.width - 56)}>{t("errorTitle")}</Label>
             <Label width={Math.min(536, props.width - 56)} maxLines={8}>{e().message}</Label>
             <Show when={e().hint}>{(hint) => <Label width={Math.min(536, props.width - 56)} maxLines={4} color={c.mutedForeground}>{hint()}</Label>}</Show>
@@ -174,7 +174,7 @@ export function Preview(props: PreviewProps): Element {
       </Show>
       <Show when={blocked() && selected() ? blocked() : null}>
         {(text) => (
-          <Box x={16} y={props.height - 44} direction="row" align="center" height={28} padding={[0, 10]} color={look.card} border={{ width: 1, color: look.frame, offset: 0 }}>
+          <Box x={16} y={props.height - 44} direction="row" align="center" height={28} padding={[0, 10]} color={look.card} border={{ width: 1, color: look.frame }}>
             <Label>{text()}</Label>
           </Box>
         )}

@@ -9,7 +9,7 @@ import { indentAfter, linesOf, reveal as revealIn } from "../model/editor.ts";
 import { createHighlighter, type TokenKind } from "../model/tokens.ts";
 import type { CodeFile, Studio } from "../studio.ts";
 import { codeColors, MONO, themeName } from "../theme.ts";
-import { createDrag, HEADER, Label, Note, useWheel } from "./parts.tsx";
+import { createDrag, HEADER, Label, Note, WheelArea, type WheelMove } from "./parts.tsx";
 
 const SIZE = 12;
 const LINE = 18;
@@ -144,7 +144,9 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
     setScroll(at);
   };
   const top = () => Math.min(scroll().y, maxY());
-  const wheel = useWheel(({ dx, dy, zoom }) => !zoom && untrack(() => goTo({ x: at.x + dx, y: at.y + dy })));
+  const onWheel = ({ dx, dy, zoom }: WheelMove) => {
+    if (!zoom) goTo({ x: at.x + dx, y: at.y + dy });
+  };
 
   // The caret stays in view as it moves; scrolling away from it does not bring it back.
   createEffect(
@@ -254,7 +256,6 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
     <Box y={props.top} width={props.width} height={props.height - props.top}>
       <Focusable
         ref={(n: HostNode) => {
-          wheel(n);
           props.ref?.(n);
         }}
         width={props.width}
@@ -275,6 +276,7 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
         }}
         style={{ color: c.background, $hover: {} }}
       >
+        <WheelArea width={props.width} height={height()} onWheel={onWheel} />
         <For each={shown()} keyed={false}>
           {(line) => {
             const y = () => line() * LINE - top();

@@ -118,6 +118,7 @@ export const en = {
   locked_layout: "Placed by its parent's layout",
   locked_shared: "Shared",
   locked_noSource: "Made by a helper or a library: edit it in the code",
+  locked_broken: "Fix the error in the code first",
   locked_series: "Set by its place in the series",
   fromData: "From {{file}}",
   animatedNote: "Animated: the code changes it while the video plays",

@@ -6,12 +6,12 @@ import { Box, Focusable, useBounds, useMeasureText, type HostKeyEvent, type Host
 import { LiveTexture, useTheme } from "@tv-ui/component";
 import { t, type MessageKey } from "../i18n/index.ts";
 import { cell, type Cell } from "../lib/cell.ts";
-import { dragLocks } from "../model/props.ts";
+import { dragLocks, whyLocked } from "../model/props.ts";
 import { hitTest, type Item } from "../model/scene.ts";
 import { FIT, pan, placeOf, zoomView, type View } from "../model/view.ts";
 import type { Screen } from "../player/screen.ts";
 import type { Studio } from "../studio.ts";
-import { createDrag, Label, useWheel } from "./parts.tsx";
+import { createDrag, Label, WheelArea, type WheelMove } from "./parts.tsx";
 
 export interface PreviewProps {
   studio: Studio;
@@ -62,7 +62,7 @@ export function Preview(props: PreviewProps): Element {
   /** Why it moves along neither axis; a layer free along one moves along that one. */
   const why = (item: Item) => {
     const { x, y } = locksOf(item);
-    return x && y ? t("cannotMove", { why: t(`locked_${x}` as MessageKey) }) : null;
+    return x && y ? t("cannotMove", { why: t(`locked_${whyLocked(x, !!s.error())}` as MessageKey) }) : null;
   };
   /** The place an item is dragged to, without the axes the code decides. */
   const free = (item: Item, at: { x: number; y: number }) => {
@@ -121,12 +121,12 @@ export function Preview(props: PreviewProps): Element {
     return true;
   };
 
-  const wheel = useWheel(({ dx, dy, zoom, event }) => {
+  const onWheel = ({ dx, dy, zoom, event }: WheelMove) => {
     if (zoom) {
       const at = origin();
       props.view.update((v) => zoomView(v, Math.exp(-dy * 0.01), (event?.x ?? 0) - at.x, (event?.y ?? 0) - at.y, picture(), pane()));
     } else props.view.update((v) => pan(v, -dx, -dy, picture(), pane()));
-  });
+  };
   let pane0: HostNode | undefined;
   const bounds = useBounds();
   const origin = () => (pane0 ? bounds(pane0) : null) ?? { x: 0, y: 0 };
@@ -137,7 +137,6 @@ export function Preview(props: PreviewProps): Element {
     <Focusable
       ref={(n: HostNode) => {
         pane0 = n;
-        wheel(n);
         props.ref?.(n);
       }}
       width={props.width}
@@ -149,6 +148,7 @@ export function Preview(props: PreviewProps): Element {
       {...drag}
       style={{ color: c.background, $hover: {} }}
     >
+      <WheelArea width={props.width} height={props.height} onWheel={onWheel} />
       <Box x={place().x} y={place().y} width={place().width} height={place().height} color="#000000ff" border={{ width: 1, color: c.border, offset: 0 }} />
       <LiveTexture source={props.screen.source} x={place().x} y={place().y} width={place().width} height={place().height} fit="fill" />
       <Show when={box()}>

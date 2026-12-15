@@ -120,6 +120,7 @@ export const vi: Record<MessageKey, string> = {
   locked_layout: "Do bố cục của lớp cha đặt",
   locked_shared: "Dùng chung",
   locked_noSource: "Do hàm phụ hoặc thư viện tạo: hãy sửa trong mã",
+  locked_broken: "Hãy sửa lỗi trong mã trước",
   locked_series: "Theo vị trí trong chuỗi",
   fromData: "Từ {{file}}",
   animatedNote: "Có chuyển động: mã đổi giá trị này khi video chạy",

@@ -81,6 +81,27 @@ describe.skipIf(!ready)("the studio app", () => {
     expect((await fetch(new URL("/preview", studio.url))).status).toBe(200);
   });
 
+  it("the wheel zooms the preview and the timeline, and scrolls the code", async () => {
+    const wheel = async (label: string, deltaY: number, modifiers = 0) => {
+      const r = await page.evaluate<{ x: number; y: number; width: number; height: number }>(`__studioPlace(${JSON.stringify(label)})`);
+      const at = { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      await mouse("mouseMoved", at.x, at.y);
+      await wait(300);
+      const before = Buffer.from(await page.screenshot(1440, 900));
+      await page.call("Input.dispatchMouseEvent", { type: "mouseWheel", ...at, deltaX: 0, deltaY, modifiers });
+      await wait(300);
+      expect(before.equals(Buffer.from(await page.screenshot(1440, 900))), `the wheel over "${label}" changes nothing`).toBe(false);
+    };
+    await wheel("Preview: click", -60, CONTROL);
+    await wheel("Preview: click", 600, CONTROL);
+    await wheel("Timeline", -60, CONTROL);
+    await wheel("Code of scene.ts", 200);
+    expect(errors).toEqual([]);
+    // Back to the fitted picture, which the next test measures on.
+    await page.navigate(studio.url);
+    await inPage("the scene again", "globalThis.__studio?.index()");
+  });
+
   it("a layer dragged on the preview is written to the source once, and undo takes it back", async () => {
     const before = source();
     await page.evaluate("__studio.seek(90)");

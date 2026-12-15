@@ -1,7 +1,7 @@
 // The dialogs: export with its progress, the problems, the keyboard shortcuts, and the questions
 // only the user can answer (a file that changed under an edit, unsaved code).
-import { createMemo, createSignal, For, Show, untrack, type Element } from "solid-js";
-import { Box, Focusable, HostList } from "@tv-ui/base";
+import { createEffect, createMemo, createSignal, For, Show, untrack, type Element } from "solid-js";
+import { Box, Focusable, HostList, useActiveNode, useFocus, type HostNode } from "@tv-ui/base";
 import { Button, Dialog, Input, NumberInput, Progress, Select, Tabs, useTheme } from "@tv-ui/component";
 import type { ExportKind, RenderJob, RenderRequest } from "../api/types.ts";
 import { t, type MessageKey } from "../i18n/index.ts";
@@ -30,6 +30,13 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
   const [content, setContent] = createSignal<"default" | "detail">("default");
   const half = (INNER - 12) / 2;
   const running = createMemo(() => s.jobs().some((j) => j.status === "running"));
+  // Stop goes away when the export ends. If it had the focus, Close takes it, so the keys stay in the dialog.
+  const active = useActiveNode();
+  const focus = useFocus();
+  let closeButton: HostNode | undefined;
+  createEffect(running, (on, was) => {
+    if (was && !on) queueMicrotask(() => closeButton && !untrack(active) && focus(closeButton));
+  });
   const pick = (next: ExportKind) => {
     // A name of one's own stays, with the ending of the new kind.
     setOutput((was) => (was === outputName(name, untrack(kind)) ? outputName(name, next) : was.replace(/\.[^.]*$/, outputName("", next).slice(outputName("", next).lastIndexOf(".")))));
@@ -49,7 +56,7 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
       padding={PAD}
       footer={
         <>
-          <Button size="sm" variant="secondary" onPress={props.onClose}>
+          <Button ref={(n: HostNode) => void (closeButton = n)} size="sm" variant="secondary" onPress={props.onClose}>
             {t("close")}
           </Button>
           <Button size="sm" disabled={running() || !output().trim()} onPress={start}>

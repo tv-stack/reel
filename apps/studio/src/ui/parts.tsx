@@ -1,7 +1,7 @@
 // Small pieces every panel uses: text in the theme's type, an icon button with its tooltip, a
 // panel's header, the wheel over a box, and a drag that reports how far it went.
-import { createEffect, createSignal, Show, type Element } from "solid-js";
-import { Box, Focusable, Text, useFocusVisible, useHost, type HostNode, type HostPointerEvent, type HostWheelEvent } from "@tv-ui/base";
+import { createEffect, createSignal, Show, untrack, type Element } from "solid-js";
+import { Box, Focusable, HostList, Text, useFocusVisible, useHost, type HostNode, type HostPointerEvent, type HostWheelEvent } from "@tv-ui/base";
 import { Icon, Tooltip, useTheme, type IconData } from "@tv-ui/component";
 import type { Color } from "@tv-ui/base";
 import { MONO } from "../theme.ts";
@@ -114,8 +114,20 @@ export function Note(props: { text: string; width: number; y?: number }): Elemen
 
 export const Divider = (props: { width: number; y?: number; x?: number; height?: number }): Element => <Box x={props.x ?? 0} y={props.y ?? 0} width={props.width} height={props.height ?? 1} color={useTheme().colors.border} />;
 
-/** Hands the wheel and the trackpad over a box to `onWheel`, pinches and Ctrl with it as `zoom`. */
-export function useWheel(onWheel: (move: { dx: number; dy: number; zoom: boolean; event?: HostWheelEvent }) => void): (node: HostNode) => void {
+/** How far the wheel went, in stage pixels. `zoom`: a pinch, or Ctrl held. */
+export interface WheelMove {
+  dx: number;
+  dy: number;
+  zoom: boolean;
+  event?: HostWheelEvent;
+}
+
+/**
+ * Hands the wheel and the trackpad over its box to `onWheel`, pinches and Ctrl with it as `zoom`. The
+ * host gives the wheel to lists only, so this is an empty one: put it first in the pane it covers.
+ */
+export function WheelArea(props: { width: number; height: number; onWheel: (move: WheelMove) => void }): Element {
+  const onWheel = (move: WheelMove) => untrack(() => props.onWheel(move));
   const host = useHost();
   const [node, setNode] = createSignal<{ node: HostNode } | null>(null, { ownedWrite: true });
   createEffect(node, (on) => {
@@ -139,7 +151,7 @@ export function useWheel(onWheel: (move: { dx: number; dy: number; zoom: boolean
       for (const stop of stops) stop();
     };
   });
-  return (n) => void setNode({ node: n });
+  return <HostList x={0} y={0} width={props.width} height={props.height} orientation="vertical" scroll="none" ref={(n: HostNode) => void setNode({ node: n })} />;
 }
 
 /** A press that may become a drag: `onMove` gets how far the pointer went from where it went down. */

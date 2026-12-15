@@ -11,7 +11,7 @@ import { clipLocks } from "../model/props.ts";
 import { buildTracks, snapPoints, type Clip, type Track } from "../model/scene.ts";
 import { clampScroll, fitZoom, follow, moveSpan, tickLabel, ticks, trimEnd, trimStart, zoomAt, type Edit, type Span } from "../model/time.ts";
 import type { Studio } from "../studio.ts";
-import { createDrag, Label, useWheel } from "./parts.tsx";
+import { createDrag, Label, WheelArea, type WheelMove } from "./parts.tsx";
 
 export const RULER = 24;
 export const TRACK = 26;
@@ -204,7 +204,7 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
     },
   );
 
-  const wheel = useWheel(({ dx, dy, zoom: pinch, event }) => {
+  const onWheel = ({ dx, dy, zoom: pinch, event }: WheelMove) => {
     if (pinch) {
       const next = zoomAt({ zoom: zoom(), scroll: scroll() }, Math.exp(-dy * 0.01), Math.max(0, (event?.x ?? 0) - left() - labels()), laneWidth(), duration());
       view.zoom.set(next.zoom <= fitZoom(laneWidth(), duration()) ? null : next.zoom);
@@ -212,7 +212,7 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
     } else if (dx) view.scroll.set(clampScroll(scroll() + dx, zoom(), laneWidth(), duration()));
     else if (maxY() > 0) setScrollY(Math.max(0, Math.min(maxY(), top() + dy)));
     else view.scroll.set(clampScroll(scroll() + dy, zoom(), laneWidth(), duration()));
-  });
+  };
   // The timeline starts at the window's left edge.
   const left = () => 0;
 
@@ -229,7 +229,6 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
   return (
     <Focusable
       ref={(n: HostNode) => {
-        wheel(n);
         props.ref?.(n);
       }}
       width={props.width}
@@ -242,6 +241,7 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
       {...drag}
       style={{ color: c.background, $hover: {} }}
     >
+      <WheelArea width={props.width} height={props.height} onWheel={onWheel} />
       <Box y={RULER} width={props.width} height={bodyHeight()} clip>
         <For each={tracks()} keyed={(track) => track.key}>
           {(track, i) => {

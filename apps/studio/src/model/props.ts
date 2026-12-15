@@ -96,7 +96,7 @@ export function groupsFor(kind: NodeKind): readonly GroupSpec[] {
 }
 
 /** Why a prop cannot be edited here (a key of the `locked.*` strings). */
-export type LockReason = "expression" | "frame" | "layout" | "shared" | "noSource" | "series";
+export type LockReason = "expression" | "frame" | "layout" | "shared" | "noSource" | "broken" | "series";
 
 export interface FieldState {
   spec: FieldSpec;
@@ -140,6 +140,9 @@ export function shownValue(node: SceneNode, spec: FieldSpec): unknown {
   if (value === 0 && spec.type === "number" && spec.initial === undefined) return undefined;
   return value === null ? undefined : value;
 }
+
+/** While the code cannot be read, no layer has a place in it: that is the reason to give, not a helper. */
+export const whyLocked = (locked: LockReason | null, broken: boolean): LockReason | null => (broken && locked === "noSource" ? "broken" : locked);
 
 /** The state of one field. `inLayout`: its parent places its children in a line. */
 export function fieldState(node: SceneNode, spec: FieldSpec, inLayout: boolean): FieldState {

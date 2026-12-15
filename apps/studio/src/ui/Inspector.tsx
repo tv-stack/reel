@@ -6,7 +6,7 @@ import { Button, useTheme } from "@tv-ui/component";
 import { scrollBar } from "@tv-ui/component/scroll-bar";
 import { propName, t, type MessageKey } from "../i18n/index.ts";
 import { cell } from "../lib/cell.ts";
-import { fieldState, groupsFor, type FieldSpec, type FieldState, type GroupSpec } from "../model/props.ts";
+import { fieldState, groupsFor, whyLocked, type FieldSpec, type FieldState, type GroupSpec } from "../model/props.ts";
 import type { PropBinding } from "../api/types.ts";
 import type { Item } from "../model/scene.ts";
 import type { Studio } from "../studio.ts";
@@ -85,7 +85,8 @@ export function Inspector(props: { studio: Studio; width: number; height: number
   const layerField =
     (of: Item) =>
     (spec: FieldSpec): Omit<FieldProps, "width" | "files"> => {
-      const state = fieldState(of.node, spec, inLayout(of));
+      const found = fieldState(of.node, spec, inLayout(of));
+      const state = { ...found, locked: whyLocked(found.locked, !!s.error()) };
       const live = s.live().get(of.key);
       const prop = spec.prop;
       const label = () => t("edit_prop", { prop: propName(prop), name: of.node.label });
@@ -205,7 +206,7 @@ export function Inspector(props: { studio: Studio; width: number; height: number
                       (v) => s.setAudio(at, { [spec.prop]: v }, t("edit_prop", { prop: propName(spec.prop), name: t("audio") })),
                       () => source && void s.openFile(source.file),
                     );
-                    return source ? base : { ...base, state: { ...base.state, locked: "noSource" } };
+                    return source ? base : { ...base, state: { ...base.state, locked: whyLocked("noSource", !!s.error()) } };
                   }}
                 />
               );

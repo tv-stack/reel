@@ -1,7 +1,7 @@
 // The inspector's fields: one control per kind of value, with its name above it. A value that
 // cannot be edited here shows as it is, with the reason under it, and a press on it goes to its code.
 import { createSignal, Show, untrack, type Element } from "solid-js";
-import { Box, Focusable, useFocusVisible, type Color } from "@tv-ui/base";
+import { Box, Focusable, useFocusVisible, type Color, type HostNode } from "@tv-ui/base";
 import { ColorPicker, Input, NumberInput, Popover, Select, Switch, Tooltip, useTheme } from "@tv-ui/component";
 import { numberScrub } from "@tv-ui/component/number-input/scrub";
 import { propName, t, type MessageKey } from "../i18n/index.ts";
@@ -160,6 +160,8 @@ function ColorField(props: FieldProps): Element {
   const c = theme.colors;
   const visible = useFocusVisible();
   const [focused, setFocused] = createSignal(false);
+  // A mouse press opens the picker before it focuses the swatch, so the swatch is named as the anchor.
+  const [swatch, setSwatch] = createSignal<{ node: HostNode } | null>(null, { ownedWrite: true });
   const name = () => propName(props.state.spec.prop);
   const color = () => (parseColor(props.state.value) ?? "#000000ff") as Color;
   // What is typed stays as it is until it is a color; the value follows it from there.
@@ -175,9 +177,11 @@ function ColorField(props: FieldProps): Element {
         offset={8}
         margin={8}
         title={undefined}
+        anchor={swatch()?.node}
         onOpenChange={(open) => !open && props.onDone()}
         trigger={(control) => (
           <Focusable
+            ref={(n: HostNode) => void setSwatch({ node: n })}
             width={24}
             height={24}
             label={`${t("pickColor")}: ${name()}`}

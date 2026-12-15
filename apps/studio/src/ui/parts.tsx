@@ -1,10 +1,10 @@
 // Small pieces every panel uses: text in the theme's type, an icon button with its tooltip, a
 // panel's header, the wheel over a box, and a drag that reports how far it went.
 import { createEffect, createSignal, Show, untrack, type Element } from "solid-js";
-import { Box, Focusable, HostList, Text, useFocusVisible, useHost, type HostNode, type HostPointerEvent, type HostWheelEvent } from "@tv-ui/base";
-import { Icon, Tooltip, useTheme, type IconData } from "@tv-ui/component";
+import { Box, Focusable, HostList, SplitPane, Text, useFocusVisible, useHost, type HostNode, type HostPointerEvent, type HostWheelEvent, type OmitProps, type SplitPaneProps } from "@tv-ui/base";
+import { Icon, noRing, Tooltip, useTheme, type IconData } from "@tv-ui/component";
 import type { Color } from "@tv-ui/base";
-import { MONO } from "../theme.ts";
+import { MONO, useLook } from "../theme.ts";
 
 export const ROW = 24;
 export const HEADER = 32;
@@ -63,7 +63,8 @@ export function IconButton(props: IconButtonProps): Element {
   const visible = useFocusVisible();
   const [focused, setFocused] = createSignal(false);
   const size = () => props.size ?? 26;
-  const ink = () => (focused() && visible() ? c.focusForeground! : props.primary ? c.primaryForeground : props.active ? c.primary : c.foreground);
+  const look = useLook();
+  const ink = () => (focused() && visible() ? c.focusForeground! : props.primary ? c.primaryForeground : props.active ? look.accent : c.foreground);
   return (
     <Tooltip content={props.label} shortcut={props.shortcut} side={props.side ?? "bottom"} hover offset={6} margin={6} disabled={props.disabled}>
       <Focusable
@@ -97,11 +98,14 @@ export function IconButton(props: IconButtonProps): Element {
 export function Header(props: { title: string; width: number; children?: Element; /** In place of the title: the tabs of a pane that has several. */ lead?: Element }): Element {
   const theme = useTheme();
   return (
-    <Box width={props.width} height={HEADER} direction="row" align="center" justify="space-between" padding={[0, 6, 0, 12]} color={theme.colors.surface}>
-      {props.lead ?? <Label color={theme.colors.mutedForeground}>{props.title}</Label>}
-      <Box direction="row" align="center" gap={2}>
-        {props.children}
+    <Box width={props.width} height={HEADER} color={theme.colors.surface}>
+      <Box width={props.width} height={HEADER - 1} direction="row" align="center" justify="space-between" padding={[0, 6, 0, 12]}>
+        {props.lead ?? <Label color={theme.colors.mutedForeground}>{props.title}</Label>}
+        <Box direction="row" align="center" gap={2}>
+          {props.children}
+        </Box>
       </Box>
+      <Box y={HEADER - 1} width={props.width} height={1} color={useLook().hairline} />
     </Box>
   );
 }
@@ -112,7 +116,32 @@ export function Note(props: { text: string; width: number; y?: number }): Elemen
   return <Label x={16} y={props.y ?? 16} width={Math.max(40, props.width - 32)} maxLines={6} color={theme.colors.mutedForeground}>{props.text}</Label>;
 }
 
-export const Divider = (props: { width: number; y?: number; x?: number; height?: number }): Element => <Box x={props.x ?? 0} y={props.y ?? 0} width={props.width} height={props.height ?? 1} color={useTheme().colors.border} />;
+export const Divider = (props: { width: number; y?: number; x?: number; height?: number }): Element => <Box x={props.x ?? 0} y={props.y ?? 0} width={props.width} height={props.height ?? 1} color={useLook().frame} />;
+
+/**
+ * Two panes and the divider between them: a 1px frame line in a wider strip the pointer grabs, the
+ * strip muted under the pointer, the line in the accent while dragged, the strip in the focus fill
+ * while it holds the focus.
+ */
+export function Split(props: OmitProps<SplitPaneProps, "handleStyle" | "handle">): Element {
+  const theme = useTheme();
+  const c = theme.colors;
+  const look = useLook();
+  const vertical = untrack(() => props.orientation === "vertical");
+  return (
+    <SplitPane
+      {...props}
+      handleStyle={{ color: c.surface, scale: 1, border: noRing(theme), $hover: { color: c.muted }, $focus: { color: c.focus, scale: 1 }, $pressed: { color: c.muted }, $disabled: { alpha: 0.4 } }}
+      handle={(state) => (
+        <Box
+          width={vertical ? props.width : 1}
+          height={vertical ? 1 : props.height}
+          color={state.focused ? c.focusForeground! : state.dragging ? look.accent : look.frame}
+        />
+      )}
+    />
+  );
+}
 
 /** How far the wheel went, in stage pixels. `zoom`: a pinch, or Ctrl held. */
 export interface WheelMove {

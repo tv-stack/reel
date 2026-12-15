@@ -11,6 +11,7 @@ import { clipLocks } from "../model/props.ts";
 import { buildTracks, snapPoints, type Clip, type Track } from "../model/scene.ts";
 import { clampScroll, fitZoom, follow, moveSpan, tickLabel, ticks, trimEnd, trimStart, zoomAt, type Edit, type Span } from "../model/time.ts";
 import type { Studio } from "../studio.ts";
+import { useLook } from "../theme.ts";
 import { createDrag, Label, WheelArea, type WheelMove } from "./parts.tsx";
 
 export const RULER = 24;
@@ -55,6 +56,7 @@ type Press = { on: "ruler" } | { on: "nothing" } | { on: "clip"; clip: Clip; par
 
 export function Timeline(props: { studio: Studio; view: TimelineView; width: number; height: number; ref?: (node: HostNode) => void }): Element {
   const theme = useTheme();
+  const look = useLook();
   const c = theme.colors;
   const { studio: s, view } = props;
   const labels = () => Math.min(180, Math.round(props.width * 0.25));
@@ -239,7 +241,7 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
       onHover={onHover}
       onKeyDown={onKeyDown}
       {...drag}
-      style={{ color: c.background, $hover: {} }}
+      style={{ color: c.surface, $hover: {} }}
     >
       <WheelArea width={props.width} height={props.height} onWheel={onWheel} />
       <Box y={RULER} width={props.width} height={bodyHeight()} clip>
@@ -257,6 +259,7 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
                       .join(", ")}
                   </Label>
                 </Box>
+                <Box y={TRACK - 1} width={props.width} height={1} color={look.hairline} />
                 <Box x={labels()} width={props.width - labels()} height={TRACK - 1} clip>
                   <For each={track().clips} keyed={(clip) => clip.key}>
                     {(clip) => {
@@ -267,8 +270,8 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
                       // The name stays in view when the clip starts left of it.
                       const inset = () => Math.max(0, -x()) + 10;
                       return (
-                        <Box x={x()} y={2} width={w()} height={TRACK - 5} radius={theme.radius.sm} color={on() ? c.secondary : c.muted} border={{ width: on() ? 2 : 1, color: on() ? c.primary : c.border }}>
-                          <Box x={0} width={Math.min(3, w())} height={TRACK - 5} radius={1} color={kindColor(clip())} />
+                        <Box x={x()} y={2} width={w()} height={TRACK - 5} radius={theme.radius.sm} color={on() ? look.selection : look.card} border={{ width: 1, color: on() ? look.accent : look.frame, offset: 0 }}>
+                          <Box x={0} width={Math.min(2, w())} height={TRACK - 5} color={kindColor(clip())} />
                           <Show when={w() - inset() > 24}>
                             <Label x={inset()} y={2} width={w() - inset() - 6}>{clip().label}</Label>
                           </Show>
@@ -287,9 +290,9 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
           <For each={marks()} keyed={false}>
             {(mark) => (
               <Box x={Math.round(mark().frame * zoom() - scroll())}>
-                <Box y={mark().major ? 12 : 18} width={1} height={mark().major ? 12 : 6} color={c.border} />
+                <Box y={mark().major ? 12 : 18} width={1} height={mark().major ? 12 : 6} color={look.frame} />
                 <Show when={mark().major}>
-                  <Label x={4} y={3} color={c.mutedForeground}>{tickLabel(mark().frame, fps())}</Label>
+                  <Label x={4} y={3} mono color={look.faint}>{tickLabel(mark().frame, fps())}</Label>
                 </Show>
               </Box>
             )}
@@ -299,15 +302,15 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
           </For>
         </Box>
       </Box>
-      <Box y={RULER - 1} width={props.width} height={1} color={c.border} />
-      <Box x={labels()} width={1} height={props.height} color={c.border} />
+      <Box y={RULER - 1} width={props.width} height={1} color={look.frame} />
+      <Box x={labels()} width={1} height={props.height} color={look.frame} />
       <Box x={labels() + 1} width={Math.max(0, props.width - labels() - 1)} height={props.height} clip>
         <Show when={moving()?.edit.snapped != null}>
-          <Box x={moving()!.edit.snapped! * zoom() - scroll() - 1} width={1} height={props.height} color={c.ring} />
+          <Box x={moving()!.edit.snapped! * zoom() - scroll() - 1} width={1} height={props.height} color={look.accent} />
         </Show>
         <Box x={Math.round(duration() * zoom() - scroll()) - 1} width={1} y={RULER} height={bodyHeight()} color={c.border} />
-        <Box x={Math.round(playX()) - 1} width={1} height={props.height} color={c.primary}>
-          <Box x={-4} width={9} height={10} radius={2} color={c.primary} />
+        <Box x={Math.round(playX()) - 1} width={1} height={props.height} color={look.accent}>
+          <Box x={-4} width={9} height={10} radius={1} color={look.accent} />
         </Box>
       </Box>
     </Focusable>

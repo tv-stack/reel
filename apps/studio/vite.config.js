@@ -18,7 +18,7 @@ const studio = process.env.REEL_STUDIO_URL ?? "http://127.0.0.1:3777";
 const proxy = { target: studio, changeOrigin: true, headers: { origin: studio } };
 
 export default defineConfig({
-  plugins: [tvApp({ adapter: "tvstack", baseEnv: "REEL_STUDIO_BASE", background: "#0d1017", workspace: tvui(".") })],
+  plugins: [tvApp({ adapter: "tvstack", baseEnv: "REEL_STUDIO_BASE", background: "#101010", workspace: tvui(".") })],
   resolve: {
     alias: [
       { find: /^@tv-ui\/adapter-test$/, replacement: tvui("packages/adapter-test/src/index.ts") },

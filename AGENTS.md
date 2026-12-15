@@ -132,7 +132,10 @@ pnpm bench:reel                                                        # reel's 
   `studio/` in the package), and the preview page when it is not built. Its preview is a hidden
   player frame on the composition's own port: each frame comes over `postMessage` as a transferred
   `ImageBitmap` and is drawn as a live texture, so dialogs show above it. An edit is shown with
-  `override`, then written once with its etags (`etag`, `dataEtag`); a 409 asks the user. Rules of
+  `override`, then written once with its etags (`etag`, `dataEtag`); a 409 asks the user. Its look: monochrome, square panels split by 1px `frame` lines,
+  one blue accent for the selection, a dotted backdrop behind the preview (one live texture), and
+  `MONO` for timecodes, numbers and code; tv-ui's tokens are in `themes`, the studio's own (`canvas`,
+  `frame`, `hairline`, `accent`, `selection`, ...) in `looks`, read with `useLook()` (`src/theme.ts`). Rules of
   the app: tv-ui components only (no DOM layer), no scale on focus, colors from the theme, every
   string through `t()` in both languages, and no signal written while a component is set up.
   Its browser test is `packages/reel/test/studio-app.test.ts`; `pnpm test` skips it when the app is

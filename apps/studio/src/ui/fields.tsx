@@ -2,10 +2,11 @@
 // cannot be edited here shows as it is, with the reason under it, and a press on it goes to its code.
 import { createSignal, Show, untrack, type Element } from "solid-js";
 import { Box, Focusable, useFocusVisible, type Color, type HostNode } from "@tv-ui/base";
-import { ColorPicker, Input, NumberInput, Popover, Select, Switch, Tooltip, useTheme } from "@tv-ui/component";
+import { ColorPicker, Input, NumberInput, Popover, Select, Switch, ThemeProvider, Tooltip, useTheme } from "@tv-ui/component";
 import { numberScrub } from "@tv-ui/component/number-input/scrub";
 import { propName, t, type MessageKey } from "../i18n/index.ts";
 import { parseColor, shortColor, type FieldSpec, type FieldState } from "../model/props.ts";
+import { MONO } from "../theme.ts";
 import { Label } from "./parts.tsx";
 
 export interface FieldProps {
@@ -45,29 +46,33 @@ export function Field(props: FieldProps): Element {
   const [inside, setInside] = createSignal(false);
   const text = () => (props.state.value === undefined || props.state.value === null ? "" : String(props.state.value));
 
+  // Numbers are set in the fixed-width face, so digits line up as they change.
+  const mono = { ...theme, typography: { ...theme.typography, fontFamily: MONO } };
   const control = () => {
     switch (spec.type) {
       case "number":
         return (
-          <NumberInput
-            label={name()}
-            size="sm"
-            width={props.width}
-            steppers={false}
-            value={number()}
-            placeholder={t("auto")}
-            min={spec.min}
-            max={spec.max}
-            step={spec.step ?? 1}
-            decimals={inside() ? spec.decimals : undefined}
-            arrowKeys="editing"
-            scrub={numberScrub()}
-            onValueChange={(v) => v !== null && props.onChange(v)}
-            onFocusChange={(on) => {
-              setInside(on);
-              if (!on) props.onDone();
-            }}
-          />
+          <ThemeProvider theme={mono}>
+            <NumberInput
+              label={name()}
+              size="sm"
+              width={props.width}
+              steppers={false}
+              value={number()}
+              placeholder={t("auto")}
+              min={spec.min}
+              max={spec.max}
+              step={spec.step ?? 1}
+              decimals={inside() ? spec.decimals : undefined}
+              arrowKeys="editing"
+              scrub={numberScrub()}
+              onValueChange={(v) => v !== null && props.onChange(v)}
+              onFocusChange={(on) => {
+                setInside(on);
+                if (!on) props.onDone();
+              }}
+            />
+          </ThemeProvider>
         );
       case "color":
         return <ColorField {...props} />;
@@ -146,7 +151,7 @@ function Locked(props: FieldProps): Element {
           onPress={() => props.onCode()}
           style={{ color: c.muted, radius: theme.radius.md, $hover: { color: c.secondary }, $focus: { border: { width: 2, color: c.ring, offset: 1 } } }}
         >
-          <Label width={props.width - 2 * theme.spacing.sm} color={c.mutedForeground}>{show(props.state.value)}</Label>
+          <Label width={props.width - 2 * theme.spacing.sm} mono color={c.mutedForeground}>{show(props.state.value)}</Label>
         </Focusable>
       </Tooltip>
       <Label width={props.width} maxLines={2} color={c.mutedForeground}>{why()}</Label>
@@ -189,7 +194,7 @@ function ColorField(props: FieldProps): Element {
             onFocusChange={setFocused}
             style={{ radius: theme.radius.sm, color: c.muted, border: { width: 1, color: c.border } }}
           >
-            <Box x={3} y={3} width={18} height={18} radius={3} color={color()} border={focused() && visible() ? { width: 2, color: c.ring, offset: 4 } : undefined} />
+            <Box x={3} y={3} width={18} height={18} radius={1} color={color()} border={focused() && visible() ? { width: 2, color: c.ring, offset: 4 } : undefined} />
           </Focusable>
         )}
       >

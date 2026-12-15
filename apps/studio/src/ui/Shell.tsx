@@ -2,19 +2,20 @@
 // dialogs and the notices, and the keys that work wherever the focus is.
 import { createEffect, createMemo, createSignal, Show, untrack, type Element } from "solid-js";
 import { Box, FocusScope, useActiveNode, useFocus, useHost, useIsEditingText, useViewport, type HostKeyEvent, type HostNode } from "@tv-ui/base";
-import { createToaster, SplitPane, Tabs, Toaster, useTheme } from "@tv-ui/component";
+import { createToaster, Tabs, Toaster, useTheme } from "@tv-ui/component";
 import { t, type MessageKey } from "../i18n/index.ts";
 import { cell, isNumber, stored } from "../lib/cell.ts";
 import { FIT, type View } from "../model/view.ts";
 import type { Screen } from "../player/screen.ts";
 import type { Studio } from "../studio.ts";
+import { useLook } from "../theme.ts";
 import { Assets } from "./Assets.tsx";
 import { TOP, TopBar, TRANSPORT, TransportBar, type DialogName } from "./Bars.tsx";
 import { CodePane } from "./CodePane.tsx";
 import { ExportDialog, ProblemsDialog, QuestionDialog, ShortcutsDialog } from "./Dialogs.tsx";
 import { Inspector } from "./Inspector.tsx";
 import { Layers, removeSelected } from "./Layers.tsx";
-import { Note } from "./parts.tsx";
+import { Note, Split } from "./parts.tsx";
 import { Preview } from "./Preview.tsx";
 import { createTimelineView, Timeline, zoomTimeline } from "./Timeline.tsx";
 
@@ -25,6 +26,7 @@ type Pane = (typeof PANES)[number];
 export function Shell(props: { studio: Studio; screen: Screen }): Element {
   const theme = useTheme();
   const c = theme.colors;
+  const look = useLook();
   const { studio: s } = props;
   const viewport = useViewport();
   const editing = useIsEditingText();
@@ -170,9 +172,9 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
   return (
     <FocusScope ref={(n: HostNode) => void (root = n)} global ignoreWhileEditing={false} width={W()} height={viewport().height} color={c.background} onKeyDown={onKeyDown}>
       <TopBar studio={s} width={W()} open={setDialog} />
-      <Box y={TOP} width={W()} height={1} color={c.border} />
+      <Box y={TOP} width={W()} height={1} color={look.frame} />
       <Show when={!empty()} fallback={<Note y={TOP + 24} width={W()} text={t("noCompositions")} />}>
-        <SplitPane
+        <Split
           y={TOP + 1}
           width={W()}
           height={H()}
@@ -183,7 +185,7 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
           minSecondSize={280}
           onSizeChange={(v) => sizes.right.set(W() - v - BAR)}
           first={
-            <SplitPane
+            <Split
               orientation="vertical"
               width={leftWidth()}
               height={H()}
@@ -195,7 +197,7 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
               onSizeChange={(v) => sizes.timeline.set(H() - v - BAR)}
               first={
                 <Box width={leftWidth()} height={above() + TRANSPORT}>
-                  <SplitPane
+                  <Split
                     width={leftWidth()}
                     height={above()}
                     handleSize={BAR}
@@ -213,6 +215,7 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
                   />
                   <Box y={above()}>
                     <TransportBar studio={s} width={leftWidth()} view={view} timeline={timeline} pane={() => ({ width: previewWidth(), height: above() })} />
+                    <Box width={leftWidth()} height={1} color={look.frame} />
                   </Box>
                 </Box>
               }
@@ -220,7 +223,7 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
             />
           }
           second={
-            <SplitPane
+            <Split
               orientation="vertical"
               width={right()}
               height={H()}

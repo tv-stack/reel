@@ -1,9 +1,9 @@
 // The preview: the composition's own frames as a live texture, so tv-ui's menus and dialogs draw
 // above them, with the selected layer's box. A click selects, a drag moves the layer (shown live,
 // written once on release), the wheel moves a zoomed picture and a pinch or Ctrl+wheel zooms it.
-import { createMemo, createSignal, Show, type Element } from "solid-js";
+import { createEffect, createMemo, createSignal, Show, untrack, type Element } from "solid-js";
 import { Box, Focusable, useBounds, useMeasureText, type HostKeyEvent, type HostNode } from "@tv-ui/base";
-import { LiveTexture, useTheme } from "@tv-ui/component";
+import { createLiveSource, LiveTexture, useTheme } from "@tv-ui/component";
 import { t, type MessageKey } from "../i18n/index.ts";
 import { cell, type Cell } from "../lib/cell.ts";
 import { dragLocks, whyLocked } from "../model/props.ts";
@@ -11,6 +11,7 @@ import { hitTest, type Item } from "../model/scene.ts";
 import { FIT, pan, placeOf, zoomView, type View } from "../model/view.ts";
 import type { Screen } from "../player/screen.ts";
 import type { Studio } from "../studio.ts";
+import { useLook } from "../theme.ts";
 import { createDrag, Label, WheelArea, type WheelMove } from "./parts.tsx";
 
 export interface PreviewProps {
@@ -29,6 +30,7 @@ const scaleAround = (item: Item) => item.node.worldScale / (item.node.props.scal
 export function Preview(props: PreviewProps): Element {
   const theme = useTheme();
   const c = theme.colors;
+  const look = useLook();
   const { studio: s } = props;
   const picture = () => s.config() ?? { width: 1920, height: 1080 };
   const pane = () => ({ width: props.width, height: props.height });
@@ -146,23 +148,24 @@ export function Preview(props: PreviewProps): Element {
       cursor={dragging() ? "grabbing" : "default"}
       onKeyDown={onKeyDown}
       {...drag}
-      style={{ color: c.background, $hover: {} }}
+      style={{ color: look.canvas, $hover: {} }}
     >
       <WheelArea width={props.width} height={props.height} onWheel={onWheel} />
-      <Box x={place().x} y={place().y} width={place().width} height={place().height} color="#000000ff" border={{ width: 1, color: c.border, offset: 0 }} />
+      <Dots width={props.width} height={props.height} color={look.dot} />
+      <Box x={place().x - 1} y={place().y - 1} width={place().width + 2} height={place().height + 2} color="#000000ff" border={{ width: 1, color: look.frame, offset: 0 }} />
       <LiveTexture source={props.screen.source} x={place().x} y={place().y} width={place().width} height={place().height} fit="fill" />
       <Show when={box()}>
         {(b) => (
-          <Box x={b().x} y={b().y} width={b().width} height={b().height} border={{ width: 2, color: c.primary, offset: 0 }}>
-            <Box x={-2} y={b().y > 22 ? -20 : 2} height={18} direction="row" align="center" padding={[0, 6]} radius={theme.radius.sm} color={c.primary} hidden={dragging()}>
-              <Label color={c.primaryForeground} width={nameWidth(b().name)}>{b().name}</Label>
+          <Box x={b().x} y={b().y} width={b().width} height={b().height} border={{ width: 1, color: look.accent, offset: 0 }}>
+            <Box x={-1} y={b().y > 22 ? -19 : 1} height={18} direction="row" align="center" padding={[0, 6]} color={look.accentSolid} hidden={dragging()}>
+              <Label color="#ffffffff" width={nameWidth(b().name)}>{b().name}</Label>
             </Box>
           </Box>
         )}
       </Show>
       <Show when={s.error()}>
         {(e) => (
-          <Box x={16} y={16} width={Math.min(560, props.width - 32)} direction="column" gap={4} padding={12} radius={theme.radius.md} color={c.surface} border={{ width: 1, color: c.destructive }}>
+          <Box x={16} y={16} width={Math.min(560, props.width - 32)} direction="column" gap={4} padding={12} color={look.card} border={{ width: 1, color: c.destructive, offset: 0 }}>
             <Label size="md" width={Math.min(536, props.width - 56)}>{t("errorTitle")}</Label>
             <Label width={Math.min(536, props.width - 56)} maxLines={8}>{e().message}</Label>
             <Show when={e().hint}>{(hint) => <Label width={Math.min(536, props.width - 56)} maxLines={4} color={c.mutedForeground}>{hint()}</Label>}</Show>
@@ -171,7 +174,7 @@ export function Preview(props: PreviewProps): Element {
       </Show>
       <Show when={blocked() && selected() ? blocked() : null}>
         {(text) => (
-          <Box x={16} y={props.height - 44} direction="row" align="center" height={28} padding={[0, 10]} radius={theme.radius.md} color={c.surface} border={{ width: 1, color: c.border }}>
+          <Box x={16} y={props.height - 44} direction="row" align="center" height={28} padding={[0, 10]} color={look.card} border={{ width: 1, color: look.frame, offset: 0 }}>
             <Label>{text()}</Label>
           </Box>
         )}
@@ -180,6 +183,45 @@ export function Preview(props: PreviewProps): Element {
         <Label x={16} y={16} color={c.mutedForeground}>{t("starting")}</Label>
       </Show>
     </Focusable>
+  );
+}
+
+/** Grid steps of the backdrop's dots, in CSS pixels. */
+const DOT_STEP = 14;
+/** The backdrop's texture grows in these steps, so dragging a divider redraws it now and then only. */
+const DOT_TILE = 256;
+
+/**
+ * The preview's backdrop: a 1px dot every 14 pixels, drawn once into a canvas a little larger than
+ * the pane and shown as one live texture, so a technical grid costs one node and one upload.
+ */
+function Dots(props: { width: number; height: number; color: string }): Element {
+  const source = createLiveSource(null);
+  const [size, setSize] = createSignal({ width: 0, height: 0 }, { ownedWrite: true });
+  const ratio = typeof devicePixelRatio === "number" ? devicePixelRatio : 1;
+  createEffect(
+    () => ({ width: props.width, height: props.height }),
+    (want) => {
+      const have = untrack(size);
+      if (want.width <= have.width && want.height <= have.height) return;
+      if (typeof OffscreenCanvas === "undefined") return;
+      const width = Math.max(have.width, Math.ceil(want.width / DOT_TILE) * DOT_TILE);
+      const height = Math.max(have.height, Math.ceil(want.height / DOT_TILE) * DOT_TILE);
+      const canvas = new OffscreenCanvas(Math.round(width * ratio), Math.round(height * ratio));
+      const g = canvas.getContext("2d");
+      if (!g) return;
+      g.fillStyle = untrack(() => props.color);
+      const dot = Math.max(1, Math.round(ratio));
+      for (let y = DOT_STEP / 2; y < height; y += DOT_STEP)
+        for (let x = DOT_STEP / 2; x < width; x += DOT_STEP) g.fillRect(Math.round(x * ratio), Math.round(y * ratio), dot, dot);
+      source.update(canvas);
+      setSize({ width, height });
+    },
+  );
+  return (
+    <Show when={size().width > 0}>
+      <LiveTexture source={source} width={size().width} height={size().height} fit="fill" />
+    </Show>
   );
 }
 

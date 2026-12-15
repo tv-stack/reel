@@ -72,7 +72,7 @@ export function Assets(props: { studio: Studio; width: number; height: number; h
                       <Icon icon={ICONS[a().kind] ?? list} size={14} color={c.mutedForeground} />
                     </Box>
                     <Label x={34} y={3} width={Math.max(30, props.width - 104)}>{a().name}</Label>
-                    <Label x={34} y={19} width={Math.max(30, props.width - 104)} color={c.mutedForeground}>
+                    <Label x={34} y={19} width={Math.max(30, props.width - 104)} mono color={c.mutedForeground}>
                       {[a().width ? `${a().width} × ${a().height}` : null, sizeOf(a().size)].filter(Boolean).join(" · ")}
                     </Label>
                   </Box>

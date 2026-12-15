@@ -10,6 +10,7 @@ import { fieldState, groupsFor, whyLocked, type FieldSpec, type FieldState, type
 import type { PropBinding } from "../api/types.ts";
 import type { Item } from "../model/scene.ts";
 import type { Studio } from "../studio.ts";
+import { useLook } from "../theme.ts";
 import { Field, rowsOf, type FieldProps } from "./fields.tsx";
 import { HEADER, Header, Label } from "./parts.tsx";
 import { inLayout } from "./Preview.tsx";
@@ -71,7 +72,7 @@ export function Inspector(props: { studio: Studio; width: number; height: number
           </HostList>
         )}
       </For>
-      <Box width={inner()} height={1} color={c.border} />
+      <Box width={inner()} height={1} color={useLook().hairline} />
     </Box>
   );
   const files = (spec: FieldSpec) =>

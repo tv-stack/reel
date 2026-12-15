@@ -33,6 +33,10 @@ is no project file. For a plain player without the editor, use [`reel preview`](
 Drag the lines between panes to resize them. The studio keeps the sizes, the theme (dark or light)
 and the language (English or Vietnamese).
 
+Both themes are monochrome: square panels split by 1px lines, a dotted backdrop behind the picture,
+one blue for what is selected (the layer's frame, its clip, the playhead), and a fixed-width face
+for timecodes, frame numbers, numbers in fields and the code.
+
 ## What can be edited
 
 | In the code | In the studio |

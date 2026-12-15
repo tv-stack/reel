@@ -8,7 +8,7 @@ import { t } from "../i18n/index.ts";
 import { indentAfter, linesOf, reveal as revealIn } from "../model/editor.ts";
 import { createHighlighter, type TokenKind } from "../model/tokens.ts";
 import type { CodeFile, Studio } from "../studio.ts";
-import { codeColors, MONO, themeName } from "../theme.ts";
+import { codeColors, MONO, themeName, useLook } from "../theme.ts";
 import { createDrag, HEADER, Label, Note, WheelArea, type WheelMove } from "./parts.tsx";
 
 const SIZE = 12;
@@ -25,6 +25,7 @@ export interface CodePaneProps {
 export function CodePane(props: CodePaneProps): Element {
   const theme = useTheme();
   const c = theme.colors;
+  const look = useLook();
   const { studio: s } = props;
   const dirty = () => !!s.code() && s.code()!.text !== s.code()!.disk;
   // The composition's own file, the files its layers are written in, and its data.
@@ -59,6 +60,7 @@ export function CodePane(props: CodePaneProps): Element {
           </Button>
         </Box>
       </Box>
+      <Box y={HEADER - 1} width={props.width} height={1} color={look.hairline} />
       <Show when={outside()}>
         <Box y={HEADER} width={props.width} height={STRIP} direction="row" align="center" justify="space-between" padding={[0, 6, 0, 12]} color={c.muted}>
           <Label width={Math.max(60, props.width - 190)} color={c.warning}>{t("fileChanged")}</Label>
@@ -77,6 +79,7 @@ export function CodePane(props: CodePaneProps): Element {
 function Editor(props: CodePaneProps & { path: string; top: number }): Element {
   const theme = useTheme();
   const c = theme.colors;
+  const look = useLook();
   const { studio: s } = props;
   const { path } = props;
   const visible = useFocusVisible();
@@ -112,6 +115,7 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
 
   // ---- Problems in this file ----
 
+  const same = (other: string) => other === path || other.endsWith(`/${path}`);
   const marks = createMemo(() => {
     const map = new Map<number, { tone: "error" | "warning" | "info"; message: string }>();
     for (const p of s.report()?.problems ?? []) if (p.file && same(p.file) && p.line && !map.has(p.line)) map.set(p.line, { tone: p.severity, message: p.message });
@@ -119,7 +123,6 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
     if (e?.line && e.file && same(e.file)) map.set(e.line, { tone: "error", message: e.message });
     return map;
   });
-  const same = (other: string) => other === path || other.endsWith(`/${path}`);
   const toneColor = (tone: "error" | "warning" | "info"): Color => (tone === "error" ? c.destructive : tone === "warning" ? c.warning! : c.info!);
   const strip = createMemo(() => {
     const all = marks();
@@ -274,7 +277,7 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
           setFocused(on);
           field.onFocusChange(on);
         }}
-        style={{ color: c.background, $hover: {} }}
+        style={{ color: c.surface, $hover: {} }}
       >
         <WheelArea width={props.width} height={height()} onWheel={onWheel} />
         <For each={shown()} keyed={false}>
@@ -283,14 +286,14 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
             const mark = () => marks().get(line() + 1);
             return (
               <Show when={marked() === line() + 1 || mark()}>
-                <Box y={y()} width={props.width} height={LINE} color={marked() === line() + 1 ? c.muted : c.surface} />
+                <Box y={y()} width={props.width} height={LINE} color={marked() === line() + 1 ? look.hairline : c.surface} />
               </Show>
             );
           }}
         </For>
         <Box x={left()} width={room() + 12} height={height()} clip>
           <For each={rects()} keyed={false}>
-            {(r) => <Box x={r().x - scroll().x} y={r().y - top()} width={r().width} height={LINE} color={tint(c.focus ?? c.ring)} />}
+            {(r) => <Box x={r().x - scroll().x} y={r().y - top()} width={r().width} height={LINE} color={look.selection} />}
           </For>
           <For each={shown()} keyed={false}>
             {(line) => <Line line={lines()[line()] ?? ""} tokens={tokens()[line()] ?? []} x={-scroll().x} y={line() * LINE - top()} measure={measure} />}
@@ -317,7 +320,7 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
       </Focusable>
       <Show when={thumb()}>
         {(th) => (
-          <Focusable disabled={false} x={props.width - 9} y={th().y} width={7} height={th().size} label={t("scrollCode")} cursor="default" {...drag} style={{ radius: 4, color: c.secondary, $hover: { color: c.mutedForeground }, $focus: { color: c.mutedForeground } }} />
+          <Focusable disabled={false} x={props.width - 9} y={th().y} width={7} height={th().size} label={t("scrollCode")} cursor="default" {...drag} style={{ radius: 2, color: c.secondary, $hover: { color: c.mutedForeground }, $focus: { color: c.mutedForeground } }} />
         )}
       </Show>
       <Show when={strip()}>
@@ -342,8 +345,6 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
     </Box>
   );
 }
-
-const tint = (color: Color): Color => `${color.slice(0, 7)}55` as Color;
 
 /** One line's colored runs. Spaces at its start are not drawn: only its words take a texture. */
 function Line(props: { line: string; tokens: readonly { kind: TokenKind; start: number; end: number }[]; x: number; y: number; measure: (text: string) => number }): Element {

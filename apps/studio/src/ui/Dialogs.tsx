@@ -220,7 +220,7 @@ export function ShortcutsDialog(props: { onClose: () => void }): Element {
         <For each={SHORTCUTS}>
           {([key, what]) => (
             <Box direction="row" width={INNER}>
-              <Label width={140} color={c.primary}>{keys(key)}</Label>
+              <Label width={140} mono>{keys(key)}</Label>
               <Label width={INNER - 140} color={c.foreground} maxLines={2}>{t(what)}</Label>
             </Box>
           )}

@@ -55,6 +55,8 @@ export interface Server {
   expectUpload(token: string): Promise<Buffer>;
   /** Serves `code` as the bundle from now on. */
   setCode(code: string): void;
+  /** Updates the public directory served at `/` (e.g. after first asset upload). */
+  setPublicDir(dir: string | null): void;
   close(): Promise<void>;
 }
 
@@ -65,6 +67,7 @@ export interface Server {
  */
 export async function serve(code: string, publicDir: string | null, cacheDir?: string): Promise<Server> {
   let bundle = code;
+  let pub = publicDir;
   const uploads = new Map<string, { resolve(b: Buffer): void; reject(e: Error): void }>();
   // Blurs by source and radius, with the source file's modification time (an edited image makes
   // them again). A key being made has waiters: pages that asked while the first page blurred it.
@@ -72,9 +75,9 @@ export async function serve(code: string, publicDir: string | null, cacheDir?: s
   const making = new Map<string, Array<(b: Buffer | null) => void>>();
   let blurBytes = 0;
   const statOf = (src: string): { mtime: number; size: number } | null => {
-    if (!publicDir) return null;
-    const file = normalize(join(publicDir, src));
-    if (!file.startsWith(publicDir + sep) || !existsSync(file)) return null;
+    if (!pub) return null;
+    const file = normalize(join(pub, src));
+    if (!file.startsWith(pub + sep) || !existsSync(file)) return null;
     const st = statSync(file);
     return { mtime: st.mtimeMs, size: st.size };
   };
@@ -166,9 +169,9 @@ export async function serve(code: string, publicDir: string | null, cacheDir?: s
       res.writeHead(200, { "content-type": "text/javascript", "cache-control": "no-store" }).end(bundle);
       return;
     }
-    if (publicDir) {
-      const file = normalize(join(publicDir, path));
-      if (file.startsWith(publicDir + sep) && existsSync(file) && statSync(file).isFile()) {
+    if (pub) {
+      const file = normalize(join(pub, path));
+      if (file.startsWith(pub + sep) && existsSync(file) && statSync(file).isFile()) {
         res.writeHead(200, {
           "content-type": types[extname(file).toLowerCase()] ?? "application/octet-stream",
           "access-control-allow-origin": "*",
@@ -188,6 +191,9 @@ export async function serve(code: string, publicDir: string | null, cacheDir?: s
     },
     setCode(next) {
       bundle = next;
+    },
+    setPublicDir(dir) {
+      pub = dir;
     },
     close: () =>
       new Promise<void>((r) => {

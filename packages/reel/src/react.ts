@@ -90,7 +90,18 @@ export function Sequence(props: SequenceProps): ReactElement {
   const value: Timeline = { ...parent, frame: t.local(parent.frame), length };
   return createElement(
     "view",
-    { w: parent.config.width, h: parent.config.height, hidden: !t.contains(parent.frame), name: `sequence ${t.from}-${t.end - 1}` },
+    {
+      w: parent.config.width,
+      h: parent.config.height,
+      hidden: !t.contains(parent.frame),
+      name: `sequence ${t.from}-${t.end - 1}`,
+      "data-loc": (props as unknown as Record<string, unknown>)["data-loc"],
+      ref: (n: Node | null) => {
+        if (!n) return;
+        parent.stage.adopt(n);
+        parent.stage.annotate(n, { kind: "sequence", run: { from: t.from, end: t.end } });
+      },
+    },
     createElement(TimelineContext.Provider, { value }, props.children),
   );
 }
@@ -149,7 +160,16 @@ export function Series(props: { from?: number; children?: ReactNode }): ReactEle
     }
     const from = at + (child.props.offset ?? 0);
     at = from + child.props.durationInFrames;
-    return createElement(Sequence, { key: child.key, from, durationInFrames: child.props.durationInFrames }, child.props.children);
+    return createElement(
+      Sequence,
+      {
+        key: child.key,
+        from,
+        durationInFrames: child.props.durationInFrames,
+        "data-loc": (child.props as unknown as Record<string, unknown>)["data-loc"],
+      } as SequenceProps,
+      child.props.children,
+    );
   });
   return createElement(TimelineContext.Provider, { value: useTimeline() }, parts);
 }

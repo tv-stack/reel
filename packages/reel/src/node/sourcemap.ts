@@ -69,6 +69,12 @@ export class SourceMap {
 
   /** Every frame of a stack trace that maps to a file `keep` accepts, innermost first. */
   trace(stack: string | undefined, keep: (file: string) => boolean = isUserFile): SourcePlace[] {
+    if (stack?.startsWith("loc:")) {
+      const m = /^loc:(.+):(\d+):(\d+)$/.exec(stack);
+      if (!m) return [];
+      const place: SourcePlace = { file: m[1]!, line: Number(m[2]), column: Number(m[3]) };
+      return keep(place.file) ? [place] : [];
+    }
     const out: SourcePlace[] = [];
     for (const m of (stack ?? "").matchAll(/app\.js:(\d+):(\d+)/g)) {
       const place = this.find(Number(m[1]), Number(m[2]));

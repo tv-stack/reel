@@ -6,7 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { ReelError } from "./errors.js";
-import type { SourceMapJson } from "./sourcemap.ts";
+import { isUserFile, type SourceMapJson } from "./sourcemap.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pkgRoot = resolve(here, "../..");
@@ -122,6 +122,73 @@ export interface Bundle {
 }
 
 /**
+ * In studio mode, tags JSX opening elements in user `.tsx`/`.jsx` files with `data-loc="loc:file:line:col"`
+ * so the studio inspector can map every rendered `<view>`, `<text>`, and `<Sequence>` back to its
+ * exact source location without affecting non-studio builds or shifting any line numbers.
+ */
+function studioJsxLoc() {
+  return {
+    name: "reel-studio-jsx-loc",
+    transform: {
+      filter: { id: /\.[jt]sx$/ },
+      async handler(code: string, id: string) {
+        if (!isUserFile(id)) return null;
+        const { parseSync } = await import("rolldown/utils");
+        const lang = id.endsWith(".tsx") ? "tsx" : "jsx";
+        const parsed = parseSync(id, code, { lang });
+        if (parsed.errors.length) return null;
+        // Precompute 1-based line start offsets to turn character offsets into line:column quickly.
+        const starts: number[] = [0];
+        for (let i = 0; i < code.length; i++) if (code.charCodeAt(i) === 10) starts.push(i + 1);
+        const lineCol = (offset: number): [number, number] => {
+          let lo = 0;
+          let hi = starts.length - 1;
+          while (lo < hi) {
+            const mid = (lo + hi + 1) >> 1;
+            if (starts[mid]! <= offset) lo = mid;
+            else hi = mid - 1;
+          }
+          return [lo + 1, offset - starts[lo]! + 1];
+        };
+        const insertions: { at: number; text: string }[] = [];
+        const walk = (node: unknown) => {
+          if (!node || typeof node !== "object") return;
+          if (Array.isArray(node)) {
+            for (const item of node) walk(item);
+            return;
+          }
+          const n = node as Record<string, unknown>;
+          if (n.type === "JSXOpeningElement") {
+            const attrs = (n.attributes as Record<string, unknown>[] | undefined) ?? [];
+            const hasLoc = attrs.some(
+              (a) => a.type === "JSXAttribute" && (a.name as { name?: string } | undefined)?.name === "data-loc",
+            );
+            const name = n.name as { end?: number } | undefined;
+            const typeArgs = n.typeArguments as { end?: number } | null | undefined;
+            const insertAt = typeArgs?.end ?? name?.end;
+            if (!hasLoc && typeof insertAt === "number" && typeof n.start === "number") {
+              const [line, col] = lineCol(n.start);
+              insertions.push({ at: insertAt, text: ` data-loc=${JSON.stringify(`loc:${id}:${line}:${col}`)}` });
+            }
+          }
+          for (const k of Object.keys(n)) {
+            if (k === "type" || k === "start" || k === "end") continue;
+            const v = n[k];
+            if (v && typeof v === "object") walk(v);
+          }
+        };
+        walk(parsed.program);
+        if (!insertions.length) return null;
+        insertions.sort((a, b) => b.at - a.at);
+        let out = code;
+        for (const ins of insertions) out = out.slice(0, ins.at) + ins.text + out.slice(ins.at);
+        return { code: out, map: null };
+      },
+    },
+  };
+}
+
+/**
  * Bundles one module for the page, as one ESM file: reel, the renderer and Solid resolve to their
  * source, and `.tsx`/`.jsx` files compile with Solid. `entryDir` is where the composition's own
  * packages are looked up first.
@@ -131,6 +198,7 @@ export async function bundleModule(
   entryDir: string,
   /** The composition's own file, whose JSX the files that do not say follow. */
   entry: string = input,
+  options?: { studio?: boolean },
 ): Promise<{ code: string; map: SourceMapJson | null; moduleIds: string[] }> {
   const { rolldown } = await import("rolldown");
   const renderer = rendererEntry();
@@ -173,11 +241,11 @@ export async function bundleModule(
         jsx: { runtime: "automatic", importSource: "@js-stack/reel/react" },
         define: { "process.env.NODE_ENV": JSON.stringify("production") },
       },
-      plugins: [solidJsx(entryDir, entryFlavor)],
+      plugins: [...(options?.studio ? [studioJsxLoc()] : []), solidJsx(entryDir, entryFlavor)],
       // A project's tsconfig may say `"jsx": "preserve"` (for Solid): the JSX settings above win,
       // which the bundler would warn about on every build.
       onLog(level, log, handler) {
-        if (log.code !== "CONFIGURATION_FIELD_CONFLICT") handler(level, log);
+        if (log.code !== "CONFIGURATION_FIELD_CONFLICT" && log.code !== "SOURCEMAP_BROKEN") handler(level, log);
       },
     });
     // One file: the page loads only `app.js`, so dynamic imports are inlined. The source map
@@ -253,7 +321,7 @@ export async function bundle(entry: string, cacheDir: string, kind: "cli" | "stu
         `import { play } from ${JSON.stringify(studioFrame)};\nplay(() => import(${JSON.stringify(abs)}));\n`,
   );
   // Loaded only when the cache misses: a cached render never pays for the bundler.
-  const chunk = await bundleModule(main, dirname(abs), abs);
+  const chunk = await bundleModule(main, dirname(abs), abs, { studio: kind === "studio" });
   // The bundler itself is part of the key: a change to how bundles are made remakes them.
   const files: Record<string, number> = { [fileURLToPath(import.meta.url)]: statSync(fileURLToPath(import.meta.url)).mtimeMs };
   for (const id of chunk.moduleIds) {

@@ -2,7 +2,7 @@
 // stream back and are muxed here in order) or a still (one frame to an image file).
 import { randomUUID } from "node:crypto";
 import { availableParallelism, totalmem } from "node:os";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, extname, resolve } from "node:path";
 import type { Acceleration, VideoEncodeOptions } from "../browser/encode.ts";
 import type { VideoContent } from "../core/composition.ts";
@@ -45,6 +45,16 @@ export interface VideoOptions {
   queue?: number;
   /** What the encoder is tuned for; default the composition's `content` (see `CompositionConfig.content`). */
   content?: VideoContent;
+  /** Optional progress callback (called as video chunks arrive and before muxing). */
+  onProgress?: (p: VideoProgress) => void;
+  /** Optional abort signal to cancel an in-flight render. */
+  signal?: AbortSignal;
+}
+
+export interface VideoProgress {
+  phase: "preparing" | "encoding" | "muxing";
+  encodedFrames: number;
+  totalFrames: number;
 }
 
 export interface VideoReport {
@@ -106,6 +116,14 @@ export function autoConcurrency(acceleration: Acceleration, frames: number, fps:
 
 export async function renderVideo(project: Project, o: VideoOptions, timings: Timings = {}): Promise<RenderResult> {
   const lap = stopwatch(timings);
+  const checkAborted = () => {
+    if (o.signal?.aborted) {
+      const err = new Error("render cancelled");
+      err.name = "AbortError";
+      throw err;
+    }
+  };
+  checkAborted();
   if (o.deterministic && o.acceleration === "hardware") {
     throw new ReelError("usage", "--deterministic is software only: hardware encoders do not give the same bytes twice", {
       hint: "Drop --hw (software is the default) or drop --deterministic.",
@@ -127,10 +145,13 @@ export async function renderVideo(project: Project, o: VideoOptions, timings: Ti
   const config = await configTab.then((t) => t.config);
   const from = Math.max(0, o.from ?? 0);
   const to = Math.min(o.to ?? config.durationInFrames, config.durationInFrames);
+  const totalFrames = to - from;
   if (!(to > from)) {
     for (const t of early) void t.then((x) => project.closeTab(x), () => {});
     throw new ReelError("usage", `no frames to render (${from} to ${to}; the video has ${config.durationInFrames})`);
   }
+  checkAborted();
+  o.onProgress?.({ phase: "preparing", encodedFrames: 0, totalFrames });
   const keyFrameInterval = Math.round(config.fps * 2);
 
   // The runs, and the pages that encode them:
@@ -203,12 +224,27 @@ export async function renderVideo(project: Project, o: VideoOptions, timings: Ti
       }
     }
   };
+  let encodedFrames = 0;
+  let lastProgressAt = 0;
   const sink = async (chunks: WireChunk[]) => {
+    if (o.signal?.aborted) return;
     const now: WireChunk[] = [];
+    let videoCount = 0;
     for (const c of chunks) {
       if (c.segment < 0) audioChunks.push(c);
-      else if (c.segment === next) now.push(c);
-      else held[c.segment]!.push(c);
+      else {
+        videoCount++;
+        if (c.segment === next) now.push(c);
+        else held[c.segment]!.push(c);
+      }
+    }
+    if (videoCount && o.onProgress) {
+      encodedFrames = Math.min(totalFrames, encodedFrames + videoCount);
+      const t = performance.now();
+      if (t - lastProgressAt >= 80 || encodedFrames >= totalFrames) {
+        lastProgressAt = t;
+        o.onProgress({ phase: "encoding", encodedFrames, totalFrames });
+      }
     }
     if (now.length) await write(now);
   };
@@ -244,6 +280,11 @@ export async function renderVideo(project: Project, o: VideoOptions, timings: Ti
 
   const reports: PageVideoReport[] = [];
   let pagesUsed = 0;
+  const onAbort = () => {
+    for (const t of opened) void project.closeTab(t);
+    for (const t of early.splice(0)) void t.then((x) => project.closeTab(x), () => {});
+  };
+  o.signal?.addEventListener("abort", onAbort, { once: true });
   try {
     if (fixed) {
       // Each slot takes the next run, encodes it in a fresh page and closes the page.
@@ -252,6 +293,7 @@ export async function renderVideo(project: Project, o: VideoOptions, timings: Ti
       await Promise.all(
         Array.from({ length: slots }, async () => {
           for (let j = taken++; j < jobs.length; j = taken++) {
+            checkAborted();
             const reuse = firstTake;
             firstTake = false;
             const head = early.shift();
@@ -272,15 +314,25 @@ export async function renderVideo(project: Project, o: VideoOptions, timings: Ti
         ...(await Promise.all(
           pooled.map(async (ready, p) => {
             const tab = await ready;
+            checkAborted();
             opened.push(tab);
             return encode(tab, jobs[p]!);
           }),
         )),
       );
     }
+    checkAborted();
     await audioJob;
     await queue;
+    checkAborted();
+  } catch (err) {
+    if (o.signal?.aborted) {
+      rmSync(o.output, { force: true });
+      checkAborted();
+    }
+    throw err;
   } finally {
+    o.signal?.removeEventListener("abort", onAbort);
     for (const t of opened) t.sink = null;
     if (config.audio) void audioTab.then((t) => (t.sink = null), () => {});
     if (fixed) {
@@ -295,6 +347,7 @@ export async function renderVideo(project: Project, o: VideoOptions, timings: Ti
     });
   }
   if (!muxer) throw new Error("reel: no frame was encoded");
+  o.onProgress?.({ phase: "muxing", encodedFrames: totalFrames, totalFrames });
   await (await (muxer as Promise<Muxer>)).finish();
   lap("draw+encode");
   const audio = (await audioJob).report;

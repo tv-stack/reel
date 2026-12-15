@@ -255,7 +255,9 @@ function run(scope: Scope, frame: number, after: { fn: () => void; late: boolean
 export async function mountStage(
   composition: Composition<Stage>,
   canvas: HTMLCanvasElement | OffscreenCanvas,
+  options?: { studio?: boolean },
 ): Promise<MountedStage> {
+  const studio = options?.studio === true;
   const { width, height, background } = composition;
   const renderer = createRenderer({
     canvas: canvas as HTMLCanvasElement,
@@ -283,6 +285,7 @@ export async function mountStage(
   const failures: StageFailure[] = [];
   const nodes: Node[] = [];
   const metas = new WeakMap<Node, NodeMeta>();
+  const pendingMetas = new WeakMap<Node, Partial<NodeMeta>>();
   const wraps = { get: (n: Node) => metas.get(n)?.wrap };
   const seen = new WeakMap<Node, TextLayout | undefined>();
   const covers: Node[] = [];
@@ -422,16 +425,23 @@ export async function mountStage(
       annotate(node, extra) {
         const known = metas.get(node);
         if (known) Object.assign(known, extra);
+        else pendingMetas.set(node, { ...pendingMetas.get(node), ...extra });
       },
       adopt(top) {
         const visit = (n: Node) => {
           if (!metas.has(n)) {
-            const extra = n as unknown as { wrap?: unknown; name?: unknown; allowOverlap?: unknown };
+            const extra = n as unknown as { wrap?: unknown; name?: unknown; allowOverlap?: unknown; "data-loc"?: unknown };
+            const queued = pendingMetas.get(n);
+            if (queued) pendingMetas.delete(n);
+            const loc = typeof extra["data-loc"] === "string" ? extra["data-loc"] : undefined;
+            const at = queued?.at ?? loc ?? (studio ? new Error().stack : undefined);
             metas.set(n, {
               kind: "node",
               wrap: extra.wrap === true,
               name: typeof extra.name === "string" ? extra.name : undefined,
               ...(extra.allowOverlap === true ? { allowOverlap: true } : {}),
+              ...queued,
+              ...(at ? { at } : {}),
             });
             nodes.push(n);
           }

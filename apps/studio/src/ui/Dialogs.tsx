@@ -1,19 +1,416 @@
-// The dialogs: export with its progress, the problems, the keyboard shortcuts, and the questions
-// only the user can answer (a file that changed under an edit, unsaved code).
+// The dialogs: new project (from template or pasted/imported code), export with its progress, the
+// problems, the keyboard shortcuts, and the questions only the user can answer.
 import { createEffect, createMemo, createSignal, For, Show, untrack, type Element } from "solid-js";
-import { Box, Focusable, HostList, useActiveNode, useFocus, type HostNode } from "@tv-ui/base";
-import { Button, Dialog, Input, NumberInput, Progress, Select, Tabs, useTheme } from "@tv-ui/component";
-import type { ExportKind, RenderJob, RenderRequest } from "../api/types.ts";
+import { Box, Focusable, HostList, useActiveNode, useFocus, type Color, type HostNode } from "@tv-ui/base";
+import { Button, ColorPicker, Dialog, Input, NumberInput, Popover, Progress, Select, Tabs, ThemeProvider, useTheme } from "@tv-ui/component";
+import { ApiError } from "../api/client.ts";
+import type { ExportKind, ProjectTemplate, RenderJob, RenderRequest } from "../api/types.ts";
 import { t, type MessageKey } from "../i18n/index.ts";
 import { baseName, exportRequest, outputName } from "../model/export.ts";
+import {
+  buildCreateRequest,
+  FPS_OPTIONS,
+  isValidHex,
+  presetOf,
+  RESOLUTION_PRESETS,
+  stemFromFileName,
+  validateDimensions,
+  validateProjectName,
+  type ResolutionPreset,
+} from "../model/project.ts";
+import { parseColor, shortColor } from "../model/props.ts";
 import type { Question, Studio } from "../studio.ts";
 import { keys } from "./Bars.tsx";
 import { Label } from "./parts.tsx";
-import { fieldStyle, metrics } from "../theme.ts";
+import { fieldStyle, LINE, metrics, MONO } from "../theme.ts";
 
 const WIDTH = metrics.dialog;
 const PAD = metrics.dialogPad;
 const INNER = WIDTH - 2 * PAD;
+const NEW_WIDTH = 540;
+const NEW_INNER = NEW_WIDTH - 2 * PAD;
+
+/** Opens the system's file dialog for a single `.ts` / `.tsx` / `.js` / `.jsx` composition file. */
+function pickCodeFile(done: (file: { name: string; text: string }) => void): void {
+  if (typeof document === "undefined") return;
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = ".ts,.tsx,.js,.jsx,.mts,.mjs";
+  input.addEventListener("change", () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    void file.text().then((text) => done({ name: file.name, text }));
+  });
+  input.click();
+}
+
+export function NewProjectDialog(props: { studio: Studio; onClose: () => void }): Element {
+  const theme = useTheme();
+  const c = theme.colors;
+  const mono = { ...theme, typography: { ...theme.typography, fontFamily: MONO } };
+  const half = (NEW_INNER - 12) / 2;
+  const third = (NEW_INNER - 24) / 3;
+
+  const [mode, setMode] = createSignal<"template" | "code">("template");
+  const [name, setName] = createSignal("");
+  const [touchedName, setTouchedName] = createSignal(false);
+  const [template, setTemplate] = createSignal<Exclude<ProjectTemplate, "code">>("title");
+  const [width, setWidth] = createSignal(1920);
+  const [height, setHeight] = createSignal(1080);
+  const [fps, setFps] = createSignal(30);
+  const [durationSec, setDurationSec] = createSignal(5);
+  const [frames, setFrames] = createSignal(150);
+  const [background, setBackground] = createSignal("#101014");
+  const [swatch, setSwatch] = createSignal<{ node: HostNode } | null>(null, { ownedWrite: true });
+  const [code, setCode] = createSignal("");
+  const [touchedCode, setTouchedCode] = createSignal(false);
+  const [fileName, setFileName] = createSignal<string | undefined>(undefined);
+  const [submitting, setSubmitting] = createSignal(false);
+  const [serverError, setServerError] = createSignal<{ message: string; line?: number; column?: number; hint?: string } | null>(null);
+
+  const preset = createMemo<ResolutionPreset>(() => presetOf(width(), height()));
+  const nameProblem = createMemo(() => validateProjectName(name()));
+  const nameError = createMemo(() => {
+    const p = nameProblem();
+    if (!p) return undefined;
+    if (p === "empty" && !touchedName()) return undefined;
+    return t(`projectName_${p}` as MessageKey);
+  });
+  const dimProblem = createMemo(() => (mode() === "template" ? validateDimensions(width(), height()) : null));
+  const dimError = createMemo(() => {
+    const p = dimProblem();
+    return p ? t(`projectDim_${p}` as MessageKey) : undefined;
+  });
+  const colorError = createMemo(() => (mode() === "template" && !isValidHex(background()) ? t("projectColorInvalid") : undefined));
+  const codeError = createMemo(() => (mode() === "code" && touchedCode() && !code().trim() ? t("projectCodeEmpty") : undefined));
+  const canSubmit = createMemo(() => {
+    if (submitting() || nameProblem() !== null) return false;
+    if (mode() === "code") return code().trim().length > 0;
+    return dimProblem() === null && isValidHex(background()) && frames() >= 1 && frames() <= 36000;
+  });
+
+  const pickPreset = (next: ResolutionPreset) => {
+    if (next === "custom") return;
+    const dims = RESOLUTION_PRESETS[next];
+    setWidth(dims.width);
+    setHeight(dims.height);
+    setServerError(null);
+  };
+  const changeFps = (next: number) => {
+    setFps(next);
+    setFrames(Math.max(1, Math.min(36000, Math.round(durationSec() * next))));
+    setServerError(null);
+  };
+  const changeSeconds = (next: number) => {
+    setDurationSec(next);
+    setFrames(Math.max(1, Math.min(36000, Math.round(next * fps()))));
+    setServerError(null);
+  };
+  const changeFrames = (next: number) => {
+    const clamped = Math.max(1, Math.min(36000, Math.round(next)));
+    setFrames(clamped);
+    setDurationSec(Number((clamped / fps()).toFixed(2)));
+    setServerError(null);
+  };
+  const loadFile = () => {
+    pickCodeFile((file) => {
+      setCode(file.text);
+      setFileName(file.name);
+      setTouchedCode(true);
+      setServerError(null);
+      if (!name().trim()) setName(stemFromFileName(file.name));
+    });
+  };
+
+  const swatchColor = () => (parseColor(background()) ?? "#101014ff") as Color;
+
+  const submit = async () => {
+    setTouchedName(true);
+    if (mode() === "code") setTouchedCode(true);
+    if (!canSubmit()) return;
+    setSubmitting(true);
+    setServerError(null);
+    try {
+      const request = buildCreateRequest({
+        mode: mode(),
+        name: name(),
+        template: template(),
+        width: width(),
+        height: height(),
+        fps: fps(),
+        durationInFrames: frames(),
+        background: background(),
+        code: code(),
+        fileName: fileName(),
+      });
+      const created = await props.studio.createComposition(request);
+      if (created) props.onClose();
+    } catch (e) {
+      if (e instanceof ApiError) {
+        const line = typeof e.details.line === "number" ? e.details.line : undefined;
+        const column = typeof e.details.column === "number" ? e.details.column : undefined;
+        const hint = typeof e.details.hint === "string" ? e.details.hint : undefined;
+        setServerError({ message: e.message, ...(line ? { line } : {}), ...(column ? { column } : {}), ...(hint ? { hint } : {}) });
+      } else {
+        setServerError({ message: e instanceof Error ? e.message : String(e) });
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => !open && !submitting() && props.onClose()}
+      title={t("newProjectTitle")}
+      closeLabel={t("close")}
+      width={NEW_WIDTH}
+      padding={PAD}
+      footer={
+        <>
+          <Button size="sm" variant="secondary" disabled={submitting()} onPress={props.onClose}>
+            {t("cancel")}
+          </Button>
+          <Button size="sm" disabled={!canSubmit()} onPress={() => void submit()}>
+            {submitting() ? t("creatingProject") : t(mode() === "code" ? "importProject" : "createProject")}
+          </Button>
+        </>
+      }
+    >
+      <Box direction="column" gap={12} width={NEW_INNER}>
+        <Tabs
+          size="sm"
+          variant="pill"
+          items={[
+            { value: "template", label: t("newProjectTabTemplate") },
+            { value: "code", label: t("newProjectTabCode") },
+          ]}
+          value={mode()}
+          onValueChange={(v) => {
+            setMode(v as "template" | "code");
+            setServerError(null);
+          }}
+        />
+        <Input
+          size="sm"
+          label={t("projectName")}
+          placeholder={t("projectNamePlaceholder")}
+          description={t("projectNameHint")}
+          error={nameError()}
+          width={NEW_INNER}
+          value={name()}
+          onValueChange={(v) => {
+            setName(v);
+            setTouchedName(true);
+            setServerError(null);
+          }}
+          onSubmit={() => mode() === "template" && void submit()}
+        />
+        <Show when={mode() === "template"}>
+          <HostList orientation="horizontal" scroll="none" gap={12}>
+            <Select
+              size="sm"
+              width={half}
+              label={t("projectTemplate")}
+              items={[
+                { value: "title", label: t("templateTitle") },
+                { value: "motion", label: t("templateMotion") },
+                { value: "blank", label: t("templateBlank") },
+              ]}
+              value={template()}
+              onValueChange={(v) => v && setTemplate(v as Exclude<ProjectTemplate, "code">)}
+            />
+            <Select
+              size="sm"
+              width={half}
+              label={t("resolutionPreset")}
+              items={[
+                { value: "16:9", label: t("preset16x9") },
+                { value: "9:16", label: t("preset9x16") },
+                { value: "1:1", label: t("preset1x1") },
+                { value: "custom", label: t("presetCustom") },
+              ]}
+              value={preset()}
+              onValueChange={(v) => v && pickPreset(v as ResolutionPreset)}
+            />
+          </HostList>
+          <ThemeProvider theme={mono}>
+            <HostList orientation="horizontal" scroll="none" gap={12}>
+              <NumberInput
+                size="sm"
+                width={half}
+                label={t("prop_width")}
+                min={64}
+                max={7680}
+                step={2}
+                decimals={0}
+                value={width()}
+                onValueChange={(v) => {
+                  if (v !== null) {
+                    setWidth(v);
+                    setServerError(null);
+                  }
+                }}
+              />
+              <NumberInput
+                size="sm"
+                width={half}
+                label={t("prop_height")}
+                min={64}
+                max={4320}
+                step={2}
+                decimals={0}
+                value={height()}
+                onValueChange={(v) => {
+                  if (v !== null) {
+                    setHeight(v);
+                    setServerError(null);
+                  }
+                }}
+              />
+            </HostList>
+          </ThemeProvider>
+          <Show when={dimError()}>{(msg) => <Label width={NEW_INNER} color={c.destructive}>{msg()}</Label>}</Show>
+          <HostList orientation="horizontal" scroll="none" gap={12}>
+            <Select
+              size="sm"
+              width={third}
+              label={t("prop_fps")}
+              items={FPS_OPTIONS.map((f) => ({ value: String(f), label: t("playbackRate", { fps: f }) }))}
+              value={String(fps())}
+              onValueChange={(v) => v && changeFps(Number(v))}
+            />
+            <ThemeProvider theme={mono}>
+              <NumberInput
+                size="sm"
+                width={third}
+                label={t("durationSeconds")}
+                min={0.1}
+                max={600}
+                step={0.5}
+                decimals={1}
+                value={durationSec()}
+                onValueChange={(v) => v !== null && changeSeconds(v)}
+              />
+              <NumberInput
+                size="sm"
+                width={third}
+                label={t("durationFrames")}
+                min={1}
+                max={36000}
+                step={1}
+                decimals={0}
+                value={frames()}
+                onValueChange={(v) => v !== null && changeFrames(v)}
+              />
+            </ThemeProvider>
+          </HostList>
+          <Box direction="row" align="end" gap={theme.spacing.xs} width={NEW_INNER}>
+            <Popover
+              width={264}
+              padding={0}
+              side="top"
+              align="start"
+              offset={8}
+              margin={8}
+              title={undefined}
+              anchor={swatch()?.node}
+              trigger={(control) => (
+                <Focusable
+                  ref={(n: HostNode) => void setSwatch({ node: n })}
+                  width={24}
+                  height={24}
+                  label={`${t("pickColor")}: ${t("backgroundColor")}`}
+                  onPress={() => control.open()}
+                  style={fieldStyle(theme)}
+                >
+                  <Box x={3} y={3} width={18} height={18} color={swatchColor()} />
+                </Focusable>
+              )}
+            >
+              <ColorPicker
+                size="sm"
+                showInput={false}
+                width={262}
+                value={swatchColor()}
+                border={{ width: 0, color: c.border }}
+                swatches={["#101014ff", "#000000ff", "#1e293bff", "#ffffffff", "#f8fafcff", "#18181bff"]}
+                onValueChange={(v) => {
+                  setBackground(shortColor(String(v)));
+                  setServerError(null);
+                }}
+              />
+            </Popover>
+            <ThemeProvider theme={mono}>
+              <Input
+                size="sm"
+                label={t("backgroundColor")}
+                error={colorError()}
+                width={NEW_INNER - 24 - theme.spacing.xs}
+                value={background()}
+                onValueChange={(v) => {
+                  setBackground(v);
+                  setServerError(null);
+                }}
+              />
+            </ThemeProvider>
+          </Box>
+        </Show>
+        <Show when={mode() === "code"}>
+          <Label width={NEW_INNER} maxLines={3} color={c.mutedForeground}>{t("importCodeNote")}</Label>
+          <Box direction="row" align="center" gap={8} width={NEW_INNER}>
+            <Button size="sm" variant="secondary" onPress={loadFile}>
+              {t("loadCodeFile")}
+            </Button>
+            <Show when={fileName()}>
+              {(f) => <Label width={NEW_INNER - 160} mono color={c.mutedForeground}>{t("loadedFile", { file: f() })}</Label>}
+            </Show>
+          </Box>
+          <ThemeProvider theme={mono}>
+            <Input
+              size="sm"
+              label={t("importCodeLabel")}
+              placeholder={t("importCodePlaceholder")}
+              multiline
+              rows={9}
+              error={codeError()}
+              width={NEW_INNER}
+              value={code()}
+              onValueChange={(v) => {
+                setCode(v);
+                setTouchedCode(true);
+                setServerError(null);
+              }}
+            />
+          </ThemeProvider>
+        </Show>
+        <Show when={serverError()}>
+          {(err) => (
+            <Box
+              width={NEW_INNER}
+              direction="column"
+              gap={4}
+              padding={[8, 10]}
+              color={c.muted}
+              border={{ width: LINE, color: c.destructive }}
+            >
+              <Label width={NEW_INNER - 20} maxLines={4} color={c.destructive}>{err().message}</Label>
+              <Show when={err().line}>
+                <Label width={NEW_INNER - 20} mono color={c.mutedForeground}>
+                  {t("projectErrorLocation", { line: err().line!, column: err().column ?? 1 })}
+                </Label>
+              </Show>
+              <Show when={err().hint}>
+                {(hint) => <Label width={NEW_INNER - 20} maxLines={3} color={c.mutedForeground}>{hint()}</Label>}
+              </Show>
+            </Box>
+          )}
+        </Show>
+      </Box>
+    </Dialog>
+  );
+}
 
 export function ExportDialog(props: { studio: Studio; onClose: () => void }): Element {
   const theme = useTheme();

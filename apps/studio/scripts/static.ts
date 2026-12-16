@@ -14,6 +14,7 @@ import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { dirname, extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { minifySync } from "vite";
 import { findChrome, launchChrome } from "../../../packages/reel/src/node/cdp.ts";
 import type { Asset, CheckReport, CompositionInfo, FileText, NodeSource, Scene, SceneNode, SceneSnapshot } from "../src/api/types.ts";
 import { stackKey, type StaticComposition, type StaticManifest } from "../src/api/manifest.ts";
@@ -136,9 +137,13 @@ try {
     mkdirSync(dir, { recursive: true });
     errors.length = 0;
 
-    // The player: the bundle the server serves, with no source map (it holds this machine's paths).
-    const bundle = await (await fetch(`${c.url}app.js`)).text();
-    writeFileSync(join(dir, "app.js"), scrub(bundle.replace(/\n\/\/# sourceMappingURL=\S+\s*$/, "\n")));
+    // The player: the bundle the server serves, minified and with no source map (it holds this machine's paths).
+    const rawBundle = scrub((await (await fetch(`${c.url}app.js`)).text()).replace(/\n\/\/# sourceMappingURL=\S+\s*$/, "\n"));
+    const minified = minifySync("app.js", rawBundle, { compress: true, mangle: true });
+    if (minified.errors.length) {
+      throw new Error(`${c.name}: minify app.js failed: ${minified.errors.map((e) => e.message).join("; ")}`);
+    }
+    writeFileSync(join(dir, "app.js"), minified.code);
     writeFileSync(join(dir, "index.html"), playerPage);
 
     const assets = (await get<{ assets: Asset[] }>(`/api/assets?id=${c.id}`)).assets;

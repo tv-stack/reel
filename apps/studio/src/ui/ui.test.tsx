@@ -3,14 +3,16 @@ import { flush, type Element } from "solid-js";
 import { expect, test } from "vitest";
 import { createTestHost, mount, type TestNode } from "@tv-ui/adapter-test";
 import { ThemeProvider } from "@tv-ui/component";
+import { ApiError } from "../api/client.ts";
 import { cell } from "../lib/cell.ts";
 import { indexScene } from "../model/scene.ts";
 import { FIT, type View } from "../model/view.ts";
 import { createScreen } from "../player/screen.ts";
 import { DATA, fakeProject, FILE } from "../testing.ts";
 import { looks, themeName, themes, type ThemeName } from "../theme.ts";
+import { TopBar, type DialogName } from "./Bars.tsx";
 import { CodePane } from "./CodePane.tsx";
-import { QuestionDialog } from "./Dialogs.tsx";
+import { NewProjectDialog, QuestionDialog } from "./Dialogs.tsx";
 import { Files } from "./Files.tsx";
 import { Inspector } from "./Inspector.tsx";
 import { Layers } from "./Layers.tsx";
@@ -234,4 +236,59 @@ test("a conflict shows its choices, and Escape overwrites nothing", async () => 
   host.keyDown("Escape");
   flush();
   expect(done).toEqual(["cancel"]);
+});
+
+test("top bar includes New project button and opens the new-project dialog", async () => {
+  const p = await opened();
+  const dialogs: DialogName[] = [];
+  const { root } = await show(() => <TopBar studio={p.studio} width={1200} open={(d) => dialogs.push(d)} />);
+  labeled(root, "New project").click();
+  flush();
+  expect(dialogs).toEqual(["new-project"]);
+});
+
+test("new project dialog validates, creates from template, and displays compile errors on invalid imported code", async () => {
+  const p = await opened();
+  const closed: boolean[] = [];
+  const { roots, host } = await show(() => <NewProjectDialog studio={p.studio} onClose={() => closed.push(true)} />);
+  const allNodes = () => [...roots, ...((host as unknown as { overlays?: TestNode[] }).overlays ?? [])];
+  const findLabeled = (start: string) => allNodes().map((n) => n.find((x) => String(x.get("label") ?? "").startsWith(start))).find(Boolean)!;
+  const allTexts = () => allNodes().flatMap(texts);
+
+  // Type a valid project name and submit in template mode.
+  const nameField = findLabeled("Project name");
+  nameField.focus();
+  nameField.press();
+  for (const ch of "demo-card") host.keyDown(ch);
+  flush();
+  findLabeled("Create project").click();
+  await settle(p);
+  expect(p.createdRequests[0]).toMatchObject({ name: "demo-card", template: "title", width: 1920, height: 1080, fps: 30, durationInFrames: 150 });
+  expect(closed).toEqual([true]);
+
+  // Test Import code tab with a backend compile error: dialog stays open and displays error + line/column.
+  const p2 = await opened();
+  p2.failCreate(new ApiError("syntax-error", "Unexpected token", 400, { line: 3, column: 7 }));
+  const closed2: boolean[] = [];
+  const m2 = await show(() => <NewProjectDialog studio={p2.studio} onClose={() => closed2.push(true)} />);
+  const nodes2 = () => [...m2.roots, ...((m2.host as unknown as { overlays?: TestNode[] }).overlays ?? [])];
+  const find2 = (start: string) => nodes2().map((n) => n.find((x) => String(x.get("label") ?? "").startsWith(start))).find(Boolean)!;
+  const texts2 = () => nodes2().flatMap(texts);
+
+  find2("Paste / Import code").click();
+  flush();
+  const name2 = find2("Project name");
+  name2.focus();
+  name2.press();
+  for (const ch of "ai-bad") m2.host.keyDown(ch);
+  const codeField = find2("Composition code");
+  codeField.focus();
+  codeField.press();
+  for (const ch of "bad") m2.host.keyDown(ch);
+  flush();
+  find2("Import & open").click();
+  await settle(p2);
+  expect(closed2).toEqual([]);
+  expect(texts2()).toEqual(expect.arrayContaining(["Unexpected token", "Line 3, column 7"]));
+  void allTexts;
 });

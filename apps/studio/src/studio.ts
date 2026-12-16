@@ -2,7 +2,7 @@
 // selection, edits (shown live in the player, then written to the source once), undo and redo, the
 // code pane's text, exports. The panels read the cells and call the methods; nothing here draws.
 import { ApiError, isConflict, type Etags, type StudioApi } from "./api/client.ts";
-import type { Asset, CheckReport, CompositionInfo, PatchOp, PatchResult, PropBinding, ReelProblem, RenderJob, RenderRequest, SceneNode, SourceTarget, StudioConfig, StudioEvent } from "./api/types.ts";
+import type { Asset, CheckReport, CompositionInfo, CreateCompositionRequest, PatchOp, PatchResult, PropBinding, ReelProblem, RenderJob, RenderRequest, SceneNode, SourceTarget, StudioConfig, StudioEvent } from "./api/types.ts";
 import { cell, isBoolean, stored, type Cell } from "./lib/cell.ts";
 import { emptyHistory, forget, record, redone, redoPlan, undone, undoPlan, type FileChange, type History } from "./model/history.ts";
 import { groupWrites } from "./model/props.ts";
@@ -25,7 +25,7 @@ export interface Notice {
   key: NoticeKey;
   detail?: string;
 }
-export type NoticeKey = "saved" | "editFailed" | "undoFailed" | "exportDone" | "exportFailed" | "exportCancelled" | "uploaded" | "uploadFailed" | "offline" | "nothingToUndo" | "nothingToRedo" | "fixErrorFirst" | "copied" | "demo";
+export type NoticeKey = "saved" | "created" | "editFailed" | "undoFailed" | "exportDone" | "exportFailed" | "exportCancelled" | "uploaded" | "uploadFailed" | "offline" | "nothingToUndo" | "nothingToRedo" | "fixErrorFirst" | "copied" | "demo";
 
 /** A question only the user can answer, shown as a dialog until it is. */
 export type Question =
@@ -915,6 +915,9 @@ export function createStudio(o: StudioOptions) {
   function onEvent(e: StudioEvent): void {
     const mine = e.id === currentId.now();
     switch (e.type) {
+      case "compositions":
+        compositions.update((list) => (list.some((c) => c.id === e.composition.id) ? list.map((c) => (c.id === e.composition.id ? e.composition : c)) : [...list, e.composition]));
+        return;
       case "reload": {
         compositions.update((list) => list.map((c) => (c.id === e.id ? { ...c, version: e.version, url: e.url, error: null } : c)));
         const info = current();
@@ -991,6 +994,20 @@ export function createStudio(o: StudioOptions) {
     ]);
   }
 
+  /** Creates a new composition on the server, refreshes the list, opens it, and shows a toast. */
+  async function createComposition(request: CreateCompositionRequest): Promise<CompositionInfo | null> {
+    if (!local) {
+      say("demo", "info", translate("demoOnly", { what: translate("demoCreate") }));
+      return null;
+    }
+    const created = await api.createComposition(request);
+    const list = await api.compositions();
+    compositions.set(list);
+    await open(created.id);
+    say("created", "success", created.name);
+    return created;
+  }
+
   let stopEvents: (() => void) | null = null;
   /** Reads the compositions, opens one (by name or the first) and follows the server. */
   async function start(name?: string): Promise<void> {
@@ -1051,6 +1068,7 @@ export function createStudio(o: StudioOptions) {
     start,
     stop,
     open,
+    createComposition,
     play,
     pause,
     toggle: () => (playing.now() ? pause() : play()),

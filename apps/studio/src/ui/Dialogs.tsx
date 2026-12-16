@@ -167,7 +167,7 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void })
       onBeforeClose={() => !submitting()}
       title={t("newProjectTitle")}
       titleAlign="center"
-      drag={dragToClose({ label: t("close") })}
+      drag={dragToClose({ pointer: true, label: t("close") })}
       closeLabel={t("close")}
       width={NEW_WIDTH}
       padding={PAD}
@@ -454,7 +454,7 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
       onOpenChange={(open) => !open && props.onClose()}
       title={t("exportTitle")}
       titleAlign="center"
-      drag={dragToClose({ label: t("close") })}
+      drag={dragToClose({ pointer: true, label: t("close") })}
       closeLabel={t("close")}
       width={WIDTH}
       padding={PAD}
@@ -577,7 +577,7 @@ export function ProblemsDialog(props: { studio: Studio; onClose: () => void }): 
       onOpenChange={(open) => !open && props.onClose()}
       title={t("problemsTitle")}
       titleAlign="center"
-      drag={dragToClose({ label: t("close") })}
+      drag={dragToClose({ pointer: true, label: t("close") })}
       closeLabel={t("close")}
       width={W}
       padding={PAD}
@@ -635,7 +635,7 @@ export function ShortcutsDialog(props: { onClose: () => void }): Element {
       onOpenChange={(open) => !open && props.onClose()}
       title={t("shortcuts")}
       titleAlign="center"
-      drag={dragToClose({ label: t("close") })}
+      drag={dragToClose({ pointer: true, label: t("close") })}
       closeLabel={t("close")}
       width={WIDTH}
       padding={PAD}
@@ -675,7 +675,7 @@ export function QuestionDialog(props: { question: Question }): Element {
       onOpenChange={(open) => !open && parts.escape()}
       title={t(parts.title)}
       titleAlign="center"
-      drag={dragToClose({ label: t("close") })}
+      drag={dragToClose({ pointer: true, label: t("close") })}
       closeButton={false}
       closeOnPressOutside={false}
       width={560}

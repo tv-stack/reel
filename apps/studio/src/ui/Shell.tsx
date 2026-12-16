@@ -5,6 +5,7 @@ import { Box, FocusScope, useActiveNode, useFocus, useHost, useIsEditingText, us
 import { Button, createToaster, Tabs, Toaster, useTheme } from "@tv-ui/component";
 import { t, type MessageKey } from "../i18n/index.ts";
 import { cell, isNumber, stored } from "../lib/cell.ts";
+import { lazyComponent } from "../lib/lazy.tsx";
 import { FIT, type View } from "../model/view.ts";
 import type { Screen } from "../player/screen.ts";
 import type { Studio } from "../studio.ts";
@@ -12,7 +13,6 @@ import { metrics, useLook } from "../theme.ts";
 import { Assets } from "./Assets.tsx";
 import { TOP, TopBar, TRANSPORT, TransportBar, type DialogName } from "./Bars.tsx";
 import { CodePane } from "./CodePane.tsx";
-import { ExportDialog, NewProjectDialog, ProblemsDialog, QuestionDialog, ShortcutsDialog } from "./Dialogs.tsx";
 import { Files } from "./Files.tsx";
 import { Inspector } from "./Inspector.tsx";
 import { Layers, removeSelected } from "./Layers.tsx";
@@ -23,6 +23,13 @@ import { createTimelineView, Timeline, zoomTimeline } from "./Timeline.tsx";
 const BAR = metrics.splitter;
 const PANES = ["layers", "preview", "timeline", "inspector", "code"] as const;
 type Pane = (typeof PANES)[number];
+
+const loadDialogs = () => import("./Dialogs.tsx");
+const NewProjectDialog = lazyComponent(async () => ({ default: (await loadDialogs()).NewProjectDialog }));
+const ExportDialog = lazyComponent(async () => ({ default: (await loadDialogs()).ExportDialog }));
+const ProblemsDialog = lazyComponent(async () => ({ default: (await loadDialogs()).ProblemsDialog }));
+const ShortcutsDialog = lazyComponent(async () => ({ default: (await loadDialogs()).ShortcutsDialog }));
+const QuestionDialog = lazyComponent(async () => ({ default: (await loadDialogs()).QuestionDialog }));
 
 export function Shell(props: { studio: Studio; screen: Screen }): Element {
   const theme = useTheme();

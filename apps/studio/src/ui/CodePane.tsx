@@ -3,10 +3,11 @@
 // own, so a long file draws only the lines in view.
 import { createEffect, createMemo, createSignal, For, Show, untrack, type Element } from "solid-js";
 import { Box, createTextField, Focusable, HostList, Text, useFocusVisible, useMeasureText, type Color, type HostKeyEvent, type HostNode } from "@tv-ui/base";
-import { Button, Icon, useTheme } from "@tv-ui/component";
-import { x as closeIcon } from "@tv-ui/component/icons";
+import { Button, createMenuTrigger, Icon, Menu, Tooltip, useTheme, type MenuEntry } from "@tv-ui/component";
+import { list as listIcon, x as closeIcon } from "@tv-ui/component/icons";
 import { t } from "../i18n/index.ts";
 import { indentAfter, linesOf, reveal as revealIn } from "../model/editor.ts";
+import { projectFiles } from "../model/files.ts";
 import { createHighlighter, type TokenKind } from "../model/tokens.ts";
 import type { CodeFile, Studio } from "../studio.ts";
 import { codeColors, cursors, LINE as STROKE, metrics, MONO, themeName, useLook } from "../theme.ts";
@@ -22,6 +23,8 @@ const CLOSE_SIZE = 18;
 const CLOSE_GAP = 4;
 const DIRTY_DOT = 6;
 const DIRTY_GAP = 6;
+const PICKER_SIZE = 24;
+const ACTIONS_GAP = 4;
 
 export interface CodePaneProps {
   studio: Studio;
@@ -40,7 +43,37 @@ export function CodePane(props: CodePaneProps): Element {
   const dirty = () => !!s.code() && s.code()!.text !== s.code()!.disk;
   const activePath = () => s.code()?.path ?? null;
   const files = () => s.openTabs();
-  const actionsWidth = createMemo(() => Math.max(60, Math.ceil(measureTab(t("saveFile"))) + 32));
+  const allFiles = createMemo(
+    () => {
+      s.currentId();
+      return projectFiles(s.current(), s.index(), s.openTabs(), s.code()?.path ?? null);
+    },
+    { equals: (a, b) => a.join("\n") === b.join("\n") },
+  );
+  const fileMenuItems = createMemo<MenuEntry[]>(() => {
+    const paths = allFiles();
+    if (!paths.length) return [{ type: "label", label: t("noFiles") }];
+    const active = activePath();
+    const dirtySet = s.dirtyFiles();
+    return paths.map((path) => ({
+      type: "radio",
+      label: path,
+      checked: path === active,
+      hint: dirtySet.has(path) ? t("unsaved") : undefined,
+      onSelect: () => void s.openFile(path),
+    }));
+  });
+  const fileMenuWidth = createMemo(() => {
+    const dirtySet = s.dirtyFiles();
+    const hintW = measureTab(t("unsaved"));
+    const widest = allFiles().reduce((max, path) => Math.max(max, Math.ceil(measureTab(path)) + (dirtySet.has(path) ? hintW + 20 : 0)), 120);
+    return Math.max(200, Math.min(340, widest + 64));
+  });
+  const fileMenu = createMenuTrigger();
+  const visible = useFocusVisible();
+  const [pickerFocused, setPickerFocused] = createSignal(false);
+  const pickerInk = () => (pickerFocused() && visible() ? c.focusForeground! : c.foreground);
+  const actionsWidth = createMemo(() => Math.max(60, Math.ceil(measureTab(t("saveFile"))) + 32) + PICKER_SIZE + ACTIONS_GAP);
   const stripWidth = () => Math.max(0, props.width - actionsWidth());
   const tabLayouts = createMemo(() => {
     const maxTab = Math.max(88, Math.min(TAB_MAX, stripWidth() || TAB_MAX));
@@ -114,7 +147,41 @@ export function CodePane(props: CodePaneProps): Element {
           <Show when={maxTabScroll() > 0}>
             <Box x={0} y={0} width={STROKE} height={HEADER - STROKE} color={look.hairline} />
           </Show>
-          <Box width={actionsWidth()} height={HEADER - STROKE} direction="row" align="center" justify="end" padding={[0, 6, 0, 8]}>
+          <Box width={actionsWidth()} height={HEADER - STROKE} direction="row" align="center" justify="end" gap={ACTIONS_GAP} padding={[0, 6, 0, 8]}>
+            <Tooltip content={t("openFile")} side="bottom" hover offset={6} margin={6} disabled={!allFiles().length}>
+              <Focusable
+                {...fileMenu.button}
+                width={PICKER_SIZE}
+                height={PICKER_SIZE}
+                direction="row"
+                justify="center"
+                align="center"
+                label={t("openFile")}
+                disabled={!allFiles().length}
+                cursor={allFiles().length ? cursors.action : cursors.idle}
+                onPress={() => fileMenu.show()}
+                onFocusChange={setPickerFocused}
+                style={{
+                  radius: theme.radius.sm,
+                  color: c.muted,
+                  alpha: 1,
+                  border: { width: STROKE, color: c.border },
+                  $hover: { color: c.secondary, border: { width: STROKE, color: c.mutedForeground } },
+                  $focus: { color: c.focus, border: { width: STROKE, color: c.ring } },
+                  $disabled: { alpha: 0.4 },
+                }}
+              >
+                <Icon icon={listIcon} size={14} color={pickerInk()} />
+              </Focusable>
+            </Tooltip>
+            <Menu
+              {...fileMenu.menu}
+              items={fileMenuItems()}
+              placement="bottom-end"
+              width={fileMenuWidth()}
+              maxHeight={320}
+              label={t("openFile")}
+            />
             <Button size="sm" variant={dirty() ? "primary" : "secondary"} disabled={!dirty()} onPress={() => void s.save()}>
               {t("saveFile")}
             </Button>

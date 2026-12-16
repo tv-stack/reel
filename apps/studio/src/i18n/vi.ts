@@ -52,6 +52,7 @@ export const vi: Record<MessageKey, string> = {
   noAssets: "Chưa có tệp nào trong public/. Tải ảnh, âm thanh và phông chữ lên đây.",
   noFiles: "Chưa có tệp nào trong composition này.",
   noOpenFile: "Chưa mở tệp nào — chọn một tệp trong mục Tệp.",
+  openFile: "Mở tệp",
   closeTab: "Đóng {{file}}",
   addLayer: "Thêm lớp",
   addText: "Chữ",

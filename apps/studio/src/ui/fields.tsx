@@ -2,9 +2,10 @@
 // cannot be edited here shows as it is, with the reason under it, and a press on it goes to its code.
 import { createSignal, Show, untrack, type Element } from "solid-js";
 import { Box, Focusable, type Color, type HostNode } from "@tv-ui/base";
-import { ColorPicker, Input, NumberInput, Popover, Select, Switch, ThemeProvider, Tooltip, useTheme } from "@tv-ui/component";
+import { Input, NumberInput, Popover, Select, Switch, ThemeProvider, Tooltip, useTheme } from "@tv-ui/component";
 import { numberScrub } from "@tv-ui/component/number-input/scrub";
 import { propName, t, type MessageKey } from "../i18n/index.ts";
+import { lazyComponent } from "../lib/lazy.tsx";
 import { parseColor, shortColor, type FieldSpec, type FieldState } from "../model/props.ts";
 import { fieldStyle, metrics, MONO } from "../theme.ts";
 import { Label } from "./parts.tsx";
@@ -159,6 +160,7 @@ function Locked(props: FieldProps): Element {
   );
 }
 const ROWS = metrics.row;
+const LazyColorPicker = lazyComponent(async () => ({ default: (await import("@tv-ui/component/color-picker")).ColorPicker }));
 
 function ColorField(props: FieldProps): Element {
   const theme = useTheme();
@@ -195,7 +197,7 @@ function ColorField(props: FieldProps): Element {
           </Focusable>
         )}
       >
-        <ColorPicker
+        <LazyColorPicker
           size="sm"
           showInput={false}
           width={262}

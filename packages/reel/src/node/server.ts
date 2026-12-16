@@ -5,6 +5,7 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeF
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, extname, join, normalize, sep } from "node:path";
+import { gzipSync } from "node:zlib";
 
 /** MIME types for files served from `public/` (shared with Studio's asset browser). */
 export const MEDIA_TYPES: Record<string, string> = {
@@ -87,6 +88,7 @@ export interface Server {
  */
 export async function serve(code: string, publicDir: string | null, cacheDir?: string): Promise<Server> {
   let bundle = code;
+  let bundleGzip: Buffer | null = null;
   let pub = publicDir;
   const uploads = new Map<string, { resolve(b: Buffer): void; reject(e: Error): void }>();
   // Blurs by source and radius, with the source file's modification time (an edited image makes
@@ -198,7 +200,19 @@ export async function serve(code: string, publicDir: string | null, cacheDir?: s
       return;
     }
     if (path === "/app.js") {
-      res.writeHead(200, { "content-type": "text/javascript", "cache-control": "no-store" }).end(bundle);
+      if (/\bgzip\b/.test(req.headers["accept-encoding"] ?? "")) {
+        bundleGzip ??= gzipSync(bundle);
+        res
+          .writeHead(200, {
+            "content-type": "text/javascript",
+            "content-encoding": "gzip",
+            vary: "Accept-Encoding",
+            "cache-control": "no-store",
+          })
+          .end(bundleGzip);
+      } else {
+        res.writeHead(200, { "content-type": "text/javascript", "cache-control": "no-store" }).end(bundle);
+      }
       return;
     }
     if (pub) {
@@ -225,6 +239,7 @@ export async function serve(code: string, publicDir: string | null, cacheDir?: s
     },
     setCode(next) {
       bundle = next;
+      bundleGzip = null;
     },
     setPublicDir(dir) {
       pub = dir;

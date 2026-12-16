@@ -327,3 +327,35 @@ test("every studio dialog centers its title and closes when its drag pill is pul
     expect(closed, `${c.name} should close when dragged down`).toBe(1);
   }
 });
+
+test("code pane file picker lists project files, marks active/dirty state, and reopens a closed file", async () => {
+  const p = await opened();
+  const { root, roots, host } = await show(() => <CodePane studio={p.studio} width={440} height={240} />);
+  const allNodes = () => [...roots, ...((host as unknown as { overlays?: TestNode[] }).overlays ?? [])];
+  const findInOverlays = (pred: (x: TestNode) => boolean) => allNodes().map((n) => n.find(pred)).find(Boolean);
+
+  // Make an unsaved edit in data.json, then close its tab so only scene.ts remains open.
+  await p.studio.openFile(DATA);
+  flush();
+  p.studio.typed(p.studio.code.now()!.text + "\n");
+  flush();
+  p.studio.closeFile(DATA);
+  await settle(p);
+  expect(p.studio.openTabs.now()).toEqual([FILE]);
+  expect(p.studio.code.now()?.path).toBe(FILE);
+
+  // Open the CodePane file-list menu right from the header bar.
+  labeled(root, "Open file").click();
+  flush();
+
+  const overlayTexts = allNodes().flatMap(texts);
+  expect(overlayTexts).toEqual(expect.arrayContaining([FILE, DATA, "Unsaved"]));
+
+  // Choose the closed file (data.json) from the menu -> tab reopens and activates.
+  const dataEntry = findInOverlays((x) => String(x.get("label") ?? "").startsWith(DATA));
+  expect(dataEntry, "closed file should appear in the CodePane file menu").toBeTruthy();
+  dataEntry!.click();
+  await settle(p);
+  expect(p.studio.openTabs.now()).toEqual([FILE, DATA]);
+  expect(p.studio.code.now()?.path).toBe(DATA);
+});

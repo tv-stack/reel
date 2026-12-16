@@ -51,6 +51,9 @@ export function TopBar(props: { studio: Studio; width: number; open: (dialog: Di
         <Label width={90} color={c.mutedForeground}>{s.busy() ? t("saving") : ""}</Label>
       </HostList>
       <HostList orientation="horizontal" scroll="none" gap={6} align="center">
+        <Show when={!s.local}>
+          <Label color={c.mutedForeground}>{t("demoBadge")}</Label>
+        </Show>
         <Show when={!s.online()}>
           <Label color={c.warning}>{t("offline")}</Label>
         </Show>
@@ -62,7 +65,7 @@ export function TopBar(props: { studio: Studio; width: number; open: (dialog: Di
         </Button>
         <IconButton icon={themeName() === "dark" ? sun : moon} label={t(themeName() === "dark" ? "themeLight" : "themeDark")} onPress={() => setTheme(themeName.now() === "dark" ? "light" : "dark")} />
         <IconButton icon={circleHelp} label={t("shortcuts")} shortcut="?" onPress={() => props.open("shortcuts")} />
-        <Button size="sm" disabled={!s.config()} onPress={() => props.open("export")}>
+        <Button size="sm" disabled={!s.config()} onPress={() => (s.local ? props.open("export") : void s.startExport({ kind: "video" }))}>
           {t("export")}
         </Button>
       </HostList>

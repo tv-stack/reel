@@ -8,6 +8,7 @@ import { emptyHistory, forget, record, redone, redoPlan, undone, undoPlan, type 
 import { groupWrites } from "./model/props.ts";
 import { indexScene, matchItems, mergeSnapshot, type Clip, type Item, type SceneIndex } from "./model/scene.ts";
 import { audioProps, clamp, stepFrame, type Span } from "./model/time.ts";
+import { t as translate } from "./i18n/index.ts";
 import type { openPlayer as OpenPlayer, Player } from "./player/bridge.ts";
 
 /** One write of an edit, with the versions of the files it was made from. */
@@ -24,7 +25,7 @@ export interface Notice {
   key: NoticeKey;
   detail?: string;
 }
-export type NoticeKey = "saved" | "editFailed" | "undoFailed" | "exportDone" | "exportFailed" | "exportCancelled" | "uploaded" | "uploadFailed" | "offline" | "nothingToUndo" | "nothingToRedo" | "fixErrorFirst" | "copied";
+export type NoticeKey = "saved" | "editFailed" | "undoFailed" | "exportDone" | "exportFailed" | "exportCancelled" | "uploaded" | "uploadFailed" | "offline" | "nothingToUndo" | "nothingToRedo" | "fixErrorFirst" | "copied" | "demo";
 
 /** A question only the user can answer, shown as a dialog until it is. */
 export type Question =
@@ -53,6 +54,8 @@ export interface StudioOptions {
   /** Milliseconds, and a callback before the next frame: the page's clock, or a test's. */
   now?: () => number;
   nextFrame?: (callback: () => void) => void;
+  /** False in the static demo: nothing is saved, uploaded or exported, and each says so. Default true. */
+  local?: boolean;
 }
 
 /** How long an edit made by steps (arrow keys, typing in a field) waits for the next one before it is written. */
@@ -64,6 +67,7 @@ export type Studio = ReturnType<typeof createStudio>;
 
 export function createStudio(o: StudioOptions) {
   const { api } = o;
+  const local = o.local ?? true;
   const now = o.now ?? (() => performance.now());
   const nextFrame = o.nextFrame ?? ((f: () => void) => void requestAnimationFrame(f));
 
@@ -755,6 +759,10 @@ export function createStudio(o: StudioOptions) {
     const id = currentId.now();
     const open = code.now();
     if (!id || !open || open.text === open.disk) return Promise.resolve(true);
+    if (!local) {
+      say("demo", "info", translate("demoOnly", { what: translate("demoSave") }));
+      return Promise.resolve(false);
+    }
     const put = (etag: string, before: { text: string; etag: string }) =>
       enqueue(async () => {
         const result = await api.writeFile(id, open.path, open.text, etag);
@@ -815,6 +823,7 @@ export function createStudio(o: StudioOptions) {
   async function upload(files: readonly { name: string; data: Blob }[]): Promise<void> {
     const id = currentId.now();
     if (!id) return;
+    if (!local) return say("demo", "info", translate("demoOnly", { what: translate("demoUpload") }));
     for (const f of files) {
       try {
         const asset = await api.upload(id, f.name, f.data);
@@ -834,6 +843,10 @@ export function createStudio(o: StudioOptions) {
   async function startExport(request: RenderRequest): Promise<RenderJob | null> {
     const id = currentId.now();
     if (!id) return null;
+    if (!local) {
+      say("demo", "info", translate("demoOnly", { what: translate("demoExport") }));
+      return null;
+    }
     try {
       const job = await api.render(id, request);
       jobs.update((list) => [...list.filter((j) => j.jobId !== job.jobId).slice(-9), { ...job, kind: job.kind ?? request.kind, percent: job.percent ?? 0 }]);
@@ -957,6 +970,8 @@ export function createStudio(o: StudioOptions) {
   }
 
   return {
+    /** Whether a server is behind the studio: false in the static demo. */
+    local,
     compositions: compositions as Cell<readonly CompositionInfo[]>,
     currentId,
     current,

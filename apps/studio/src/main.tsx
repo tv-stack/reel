@@ -25,7 +25,11 @@ import { uploadFiles } from "./ui/Assets.tsx";
 import { Shell } from "./ui/Shell.tsx";
 
 const screen = createScreen();
-const studio = createStudio({ api: createApi(), openPlayer, show: screen.show });
+// The static demo (`pnpm build:studio:static`) has no server: its API answers from the build's
+// manifest in memory, and its players are pages next to the app.
+const local = import.meta.env.VITE_REEL_STATIC !== "1";
+const demo = local ? null : (await import("./api/static.ts")).createStaticApi(`${import.meta.env.BASE_URL}compositions.json`);
+const studio = createStudio({ api: demo?.api ?? createApi(), openPlayer: demo ? demo.openPlayer(openPlayer) : openPlayer, show: screen.show, local });
 
 const { render, renderer } = await startTvStack({
   theme: themes[themeName.now()],

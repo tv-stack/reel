@@ -82,6 +82,7 @@ pnpm reel render scene.ts --content detail                             # encoder
 pnpm reel preview bench/reel/scenes                                    # a player at http://localhost:3700 (hot reload on save)
 pnpm build:studio && pnpm reel studio bench/reel/scenes                # the editor (layers, timeline, inspector, code, export)
 pnpm studio:dev                                                        # the editor from source on 5180, with the API of `reel studio --port 3777` (or REEL_STUDIO_URL)
+pnpm build:studio:static                                               # the editor as a static site under /reel-studio/ (apps/studio/dist-static): no server, edits in memory
 pnpm reel render scene.ts --frames 60:120                              # a range
 pnpm reel still scene.ts --frame 120 --watch                           # again on every save (sheet and check too)
 pnpm reel add-skills                                                   # the agent skill into .claude/skills and .agents/skills
@@ -140,6 +141,16 @@ pnpm bench:reel                                                        # reel's 
   string through `t()` in both languages, and no signal written while a component is set up.
   Its browser test is `packages/reel/test/studio-app.test.ts`; `pnpm test` skips it when the app is
   not built.
+  **Static demo.** `pnpm build:studio:static` (`apps/studio/scripts/static.ts`; `--base`, `--out`,
+  paths, default the examples and the bench scenes) builds the app with `VITE_REEL_STATIC=1` and
+  `REEL_STUDIO_BASE=/reel-studio/`, runs a `reel studio` and a headless Chrome once, and writes each
+  composition's player (`players/<id>/`: its bundle without the source map, its public files, and a
+  page that reads root paths from its own folder) and `compositions.json` (files, assets, check
+  report, and each node's place in the source by its creation stack). Paths of the build machine
+  are taken out. A composition with missing assets or a failing player is left out. The app then
+  answers its API in memory (`src/api/static.ts`): a prop edit is a player override and is written
+  into the text the code pane shows, so undo and redo work; saving code, uploads, exports and
+  adding or removing layers say they need `reel studio` (`studio.local` is false).
 - **Preview.** `reel preview [paths]` serves a player for every composition
   it finds: timeline, keys (space, arrows, shift for 1 s, `l` loop), problems from `reel check`
   on the timeline, an editor for imported JSON files, and the studio backend APIs (`/api/inspect`,

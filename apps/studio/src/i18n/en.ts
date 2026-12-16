@@ -197,6 +197,14 @@ export const en = {
   notice_nothingToRedo: "Nothing to redo",
   notice_fixErrorFirst: "Fix the error in the code first",
   notice_copied: "Copied",
+  notice_demo: "This is the online demo",
+
+  demoBadge: "Demo: edits stay in this tab",
+  demoOnly: "{{what}} needs reel studio running on your computer (npx reel studio)",
+  demoSave: "Saving code",
+  demoChange: "This change",
+  demoUpload: "Uploading files",
+  demoExport: "Exporting",
 
   edit_prop: "{{prop}} of {{name}}",
   edit_move: "Move {{name}}",

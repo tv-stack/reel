@@ -199,6 +199,14 @@ export const vi: Record<MessageKey, string> = {
   notice_nothingToRedo: "Không có gì để làm lại",
   notice_fixErrorFirst: "Hãy sửa lỗi trong mã trước",
   notice_copied: "Đã chép",
+  notice_demo: "Đây là bản demo trực tuyến",
+
+  demoBadge: "Demo: sửa đổi chỉ ở trong tab này",
+  demoOnly: "{{what}} cần chạy reel studio trên máy của bạn (npx reel studio)",
+  demoSave: "Lưu mã",
+  demoChange: "Thay đổi này",
+  demoUpload: "Tải tệp lên",
+  demoExport: "Xuất",
 
   edit_prop: "{{prop}} của {{name}}",
   edit_move: "Dời {{name}}",

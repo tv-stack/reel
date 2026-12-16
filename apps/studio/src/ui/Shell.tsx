@@ -82,7 +82,9 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
         return true;
       }
       if (key === "e") {
-        if (s.config.now()) setDialog("export");
+        // The demo has no exports: it says so instead of opening the dialog.
+        if (s.config.now() && s.local) setDialog("export");
+        else if (s.config.now()) void s.startExport({ kind: "video" });
         return true;
       }
       if (key === "z" && !editing()) {

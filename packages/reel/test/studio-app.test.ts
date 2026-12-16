@@ -92,6 +92,8 @@ describe.skipIf(!ready)("the studio app", { timeout: 90_000 }, () => {
     const html = await (await fetch(new URL("/", studio.url))).text();
     expect(html).toContain("<title>Reel Studio</title>");
     expect(html).toContain('id="splash"');
+    expect(html).toContain("Đang tải…");
+    expect(html).not.toContain("\\0110ang");
     await inPage("splash dismissed", "!document.getElementById('splash')");
     expect((await fetch(new URL("/preview", studio.url))).status).toBe(200);
   });
@@ -249,13 +251,59 @@ describe.skipIf(!ready)("the studio app", { timeout: 90_000 }, () => {
     await inPage("dirty indicator cleared", "!__studioPlace('data.json (Unsaved)') && !!__studioPlace('data.json')");
     expect(readFileSync(chartsData, "utf8")).not.toBe(beforeData);
 
-    // Close data.json tab -> switches to adjacent scene.ts tab, then reopen data.json via CodePane's Open file menu.
+    // Close data.json tab -> switches to adjacent scene.ts tab, then reopen data.json via CodePane's docked right-side file list.
     await click("Close data.json");
     await inPage("scene.ts active after closing data.json", "__studio.code()?.path === 'scene.ts' && !__studioPlace('Close data.json')");
-    await click("Open file");
-    await inPage("data.json listed in Open file menu", "!!__studioPlace('data.json')");
+    const headerBefore = await page.evaluate<{
+      save: { x: number; y: number; width: number; height: number };
+      toggle: { x: number; y: number; width: number; height: number };
+      code: { x: number; y: number; width: number; height: number };
+    }>(`({
+      save: __studioPlace("Save"),
+      toggle: __studioPlace("Show file list"),
+      code: __studioPlace("Code of scene.ts"),
+    })`);
+    // Save stays inside (left), toggle button stays outside (far right).
+    expect(headerBefore.save.x + headerBefore.save.width).toBeLessThanOrEqual(headerBefore.toggle.x);
+    expect(headerBefore.toggle.x + headerBefore.toggle.width).toBeLessThanOrEqual(headerBefore.code.x + headerBefore.code.width);
+
+    await click("Show file list");
+    await inPage("docked file list open with splitter and data.json", "!!__studioPlace('Hide file list') && !!__studioPlace('Resize file list') && !!__studioPlace('data.json')");
+    const openLayout = await page.evaluate<{
+      code: { x: number; y: number; width: number; height: number };
+      splitter: { x: number; y: number; width: number; height: number };
+      dataRow: { x: number; y: number; width: number; height: number };
+      overflow: boolean;
+    }>(`({
+      code: __studioPlace("Code of scene.ts"),
+      splitter: __studioPlace("Resize file list"),
+      dataRow: __studioPlace("data.json"),
+      overflow: document.documentElement.scrollWidth > window.innerWidth,
+    })`);
+    expect(openLayout.overflow).toBe(false);
+    expect(openLayout.code.width).toBeLessThan(headerBefore.code.width);
+    expect(openLayout.splitter.x).toBeGreaterThanOrEqual(openLayout.code.x + openLayout.code.width - 1);
+    expect(openLayout.dataRow.x).toBeGreaterThanOrEqual(openLayout.splitter.x + openLayout.splitter.width - 1);
+
+    // Drag the SplitPane divider left to narrow the code editor and widen the docked file list.
+    const [sx, sy] = [openLayout.splitter.x + openLayout.splitter.width / 2, openLayout.splitter.y + openLayout.splitter.height / 2];
+    await mouse("mouseMoved", sx, sy);
+    await mouse("mousePressed", sx, sy, 1);
+    for (let i = 1; i <= 5; i++) await mouse("mouseMoved", sx - i * 8, sy, 1);
+    await mouse("mouseReleased", sx - 40, sy);
+    await wait(150);
+    const draggedCode = await page.evaluate<{ width: number }>(`__studioPlace("Code of scene.ts")`);
+    expect(draggedCode.width).toBeLessThan(openLayout.code.width);
+
+    // Click closed data.json in the docked file list -> reopens tab and activates it.
     await click("data.json");
-    await inPage("data.json reopened from CodePane Open file menu", "__studio.code()?.path === 'data.json' && !!__studioPlace('Close data.json')");
+    await inPage("data.json reopened from docked file list", "__studio.code()?.path === 'data.json' && !!__studioPlace('Close data.json')");
+
+    // Toggle the docked file list closed -> code editor restores full width.
+    await click("Hide file list");
+    await inPage("docked file list closed", "!!__studioPlace('Show file list') && !__studioPlace('Resize file list')");
+    const restoredCode = await page.evaluate<{ width: number }>(`__studioPlace("Code of data.json")`);
+    expect(restoredCode.width).toBe(headerBefore.code.width);
 
     // Close both tabs -> shows empty state, then reopen data.json from the left Files tree panel.
     await click("Close data.json");

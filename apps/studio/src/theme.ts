@@ -56,6 +56,7 @@ export const studioDarkTheme: ThemeTokens = {
   },
   // A 1px caret in the text's own color, on the boundary between two characters.
   caret: { ...desktopDarkTheme.caret, width: LINE, color: "#fafafaff" },
+  scrollBar: { thickness: 6, hoverThickness: 6, minThumb: 32, track: "#00000000", thumb: "#ffffff33", thumbActive: "#ffffff66" },
 };
 
 /** The light theme: white panels on a light gray window, near-black text, a saturated blue accent. */
@@ -88,6 +89,7 @@ export const studioLightTheme: ThemeTokens = {
     infoForeground: "#ffffffff",
   },
   caret: { ...desktopLightTheme.caret, width: LINE, color: "#0a0a0aff" },
+  scrollBar: { thickness: 6, hoverThickness: 6, minThumb: 32, track: "#00000000", thumb: "#0000002e", thumbActive: "#00000059" },
 };
 
 export const themes: Record<ThemeName, ThemeTokens> = { dark: studioDarkTheme, light: studioLightTheme };

@@ -52,6 +52,8 @@ export interface IconButtonProps {
   size?: number;
   /** The accent fill of a main action. */
   primary?: boolean;
+  hoverColor?: Color;
+  onHover?: (hovered: boolean) => void;
   side?: "top" | "bottom";
   ref?: (node: HostNode) => void;
 }
@@ -78,12 +80,13 @@ export function IconButton(props: IconButtonProps): Element {
         disabled={props.disabled}
         onPress={() => props.onPress()}
         onFocusChange={setFocused}
+        onHover={props.onHover ? (e) => props.onHover!(!!e) : undefined}
         cursor={props.disabled ? cursors.idle : cursors.action}
         style={{
           radius: theme.radius.sm,
           color: props.primary ? c.primary : CLEAR,
           alpha: 1,
-          $hover: { color: props.primary ? c.primary : c.muted },
+          $hover: { color: props.primary ? c.primary : (props.hoverColor ?? c.muted) },
           $focus: { color: c.focus },
           $disabled: { alpha: 0.4 },
         }}

@@ -38,14 +38,40 @@ const settle = async (p: Awaited<ReturnType<typeof opened>>) => {
   flush();
 };
 
-test("layers list the front-most first, and a press selects one everywhere", async () => {
+test("layers list the front-most first, highlight the full row width on hover and selection, and a press selects one everywhere", async () => {
   const p = await opened();
   const { root } = await show(() => <Layers studio={p.studio} width={240} height={300} />);
   const names = texts(root);
   expect(names.indexOf("act")).toBeLessThan(names.indexOf("title"));
-  labeled(root, "title").click();
+  const titleFocusable = labeled(root, "title");
+  // The row's background container spans the full panel width (240px), including under the trailing eye button.
+  const rowsList = root.children[1]!.children[0]!;
+  const titleRowBox = rowsList.children[1]!;
+  expect(titleRowBox.get("width")).toBe(240);
+  expect(titleRowBox.get("color")).toBe("#00000000");
+  // Hovering the main row OR the trailing Hide eye button highlights the entire 240px row.
+  (titleFocusable.get("onHover") as (e: unknown) => void)({ x: 20, y: 10 });
+  flush();
+  expect(titleRowBox.get("color")).toBe(themes.dark.colors.muted);
+  (titleFocusable.get("onHover") as (e: unknown) => void)(null);
+  flush();
+  expect(titleRowBox.get("color")).toBe("#00000000");
+  const hideBtn = labeled(titleRowBox, "Hide");
+  (hideBtn.get("onHover") as (e: unknown) => void)({ x: 10, y: 10 });
+  flush();
+  expect(titleRowBox.get("color")).toBe(themes.dark.colors.muted);
+  (hideBtn.get("onHover") as (e: unknown) => void)(null);
+  flush();
+  // Selecting via studio fills the entire 240px row with look.selection; clicking focuses it with c.focus.
+  p.studio.select("0");
+  flush();
+  expect(titleRowBox.get("color")).toBe(looks.dark.selection);
+  p.studio.select(null);
+  flush();
+  titleFocusable.click();
   flush();
   expect(p.studio.selected.now()).toBe("0");
+  expect(titleRowBox.get("color")).toBe(themes.dark.colors.focus);
 });
 
 test("the inspector edits a literal, and says why an expression is read-only", async () => {
@@ -328,34 +354,146 @@ test("every studio dialog centers its title and closes when its drag pill is pul
   }
 });
 
-test("code pane file picker lists project files, marks active/dirty state, and reopens a closed file", async () => {
+test("code pane docked right-side file list toggles, resizes via SplitPane, highlights active background, and reopens closed files", async () => {
+  for (const mode of ["dark", "light"] as const) {
+    const p = await opened();
+    const width = 440;
+    const { root, host } = await show(() => <CodePane studio={p.studio} width={width} height={240} />, mode);
+
+    // Header actions order: Save is inside (left) and file-list toggle button is outside (far right).
+    const actionsRow = root.children[0]!.children[2]!.children.at(-1)!;
+    const actionLabels = actionsRow.children.map((ch) => ch.get("label") ?? ch.find((x) => typeof x.get("label") === "string")?.get("label"));
+    expect(actionLabels).toEqual(["Save", "Show file list"]);
+
+    // Make an unsaved edit in data.json, then close its tab so only scene.ts remains open.
+    await p.studio.openFile(DATA);
+    flush();
+    p.studio.typed(p.studio.code.now()!.text + "\n");
+    flush();
+    p.studio.closeFile(DATA);
+    await settle(p);
+    expect(p.studio.openTabs.now()).toEqual([FILE]);
+    expect(p.studio.code.now()?.path).toBe(FILE);
+
+    const editorBefore = labeled(root, `Code of ${FILE}`).get("width") as number;
+    expect(editorBefore).toBe(width);
+
+    // Open the docked right-side file list panel via the header toggle button (no floating overlay menu).
+    const toggle = labeled(root, "Show file list");
+    expect(toggle.get("cursor")).toBe("pointer");
+    expect((toggle.get("style") as { radius?: number }).radius).toBe(0);
+    toggle.click();
+    flush();
+
+    expect((host as unknown as { overlays?: TestNode[] }).overlays ?? []).toHaveLength(0);
+    const hideToggle = labeled(root, "Hide file list");
+    expect(hideToggle).toBeTruthy();
+
+    // Code editor narrows cleanly to make room for the horizontal SplitPane + right-side file list.
+    const editorOpen = labeled(root, `Code of ${FILE}`).get("width") as number;
+    expect(editorOpen).toBeLessThan(editorBefore);
+
+    const splitter = labeled(root, "Resize file list");
+    expect(splitter.get("cursor")).toBe("col-resize");
+
+    // Inspect the right-side file list rows inside SplitPane's second pane.
+    const splitNode = root.children[1]!;
+    const fileListPane = splitNode.children[2]!;
+    const sceneRow = labeled(fileListPane, FILE);
+    const dataRow = labeled(fileListPane, `${DATA} (Unsaved)`);
+    expect(sceneRow.get("cursor")).toBe("pointer");
+    expect(dataRow.get("cursor")).toBe("pointer");
+    const sceneStyle = sceneRow.get("style") as { color?: string; radius?: number; $hover?: { color?: string } };
+    const dataStyle = dataRow.get("style") as { color?: string; radius?: number; $hover?: { color?: string } };
+    expect(sceneStyle.radius).toBe(0);
+    expect(sceneStyle.color).toBe(looks[mode].selection);
+    expect(dataStyle.color).toBe("#00000000");
+    expect(dataStyle.$hover?.color).toBe(themes[mode].colors.muted);
+
+    // Drag the horizontal SplitPane divider left to widen the file list and narrow the code editor.
+    const listBeforeDrag = fileListPane.get("width") as number;
+    splitter.pointerDown(2, 50);
+    splitter.pointerMove(-38, 50);
+    splitter.pointerUp(-38, 50);
+    flush();
+    const editorAfterDrag = labeled(root, `Code of ${FILE}`).get("width") as number;
+    const listAfterDrag = fileListPane.get("width") as number;
+    expect(editorAfterDrag).toBeLessThan(editorOpen);
+    expect(listAfterDrag).toBeGreaterThan(listBeforeDrag);
+
+    // Click the closed dirty file (data.json) in the docked file list -> reopens tab and moves active background highlight.
+    dataRow.click();
+    await settle(p);
+    expect(p.studio.openTabs.now()).toEqual([FILE, DATA]);
+    expect(p.studio.code.now()?.path).toBe(DATA);
+    expect((labeled(fileListPane, `${DATA} (Unsaved)`).get("style") as { color?: string }).color).toBe(looks[mode].selection);
+    expect((labeled(fileListPane, FILE).get("style") as { color?: string }).color).toBe("#00000000");
+
+    // Close the docked file list panel -> editor expands back to full CodePane width.
+    hideToggle.click();
+    flush();
+    expect(labeled(root, "Show file list")).toBeTruthy();
+    expect(labeled(root, `Code of ${DATA}`).get("width")).toBe(width);
+  }
+  themeName.set("dark");
+});
+
+test("code pane soft-wraps long lines with blank continuation gutters, accurate click/caret/Up-Down navigation, and thin 6px scrollbars", async () => {
+  for (const mode of ["dark", "light"] as const) {
+    expect(themes[mode].scrollBar).toMatchObject({ thickness: 6, hoverThickness: 6, track: "#00000000" });
+    expect(themes[mode].scrollBar!.thumbActive).not.toBe(themes[mode].scrollBar!.thumb);
+  }
+
   const p = await opened();
-  const { root, roots, host } = await show(() => <CodePane studio={p.studio} width={440} height={240} />);
-  const allNodes = () => [...roots, ...((host as unknown as { overlays?: TestNode[] }).overlays ?? [])];
-  const findInOverlays = (pred: (x: TestNode) => boolean) => allNodes().map((n) => n.find(pred)).find(Boolean);
-
-  // Make an unsaved edit in data.json, then close its tab so only scene.ts remains open.
-  await p.studio.openFile(DATA);
-  flush();
-  p.studio.typed(p.studio.code.now()!.text + "\n");
-  flush();
-  p.studio.closeFile(DATA);
-  await settle(p);
-  expect(p.studio.openTabs.now()).toEqual([FILE]);
-  expect(p.studio.code.now()?.path).toBe(FILE);
-
-  // Open the CodePane file-list menu right from the header bar.
-  labeled(root, "Open file").click();
+  const longLine = "const title = 'hello world from reel studio soft wrapping test line';";
+  const secondLine = "const end = 42;";
+  const manyLines = `${longLine}\n${secondLine}\n${Array.from({ length: 24 }, (_, i) => `const n${i} = ${i};`).join("\n")}`;
+  p.studio.typed(manyLines);
   flush();
 
-  const overlayTexts = allNodes().flatMap(texts);
-  expect(overlayTexts).toEqual(expect.arrayContaining([FILE, DATA, "Unsaved"]));
+  const { root, host } = await show(() => <CodePane studio={p.studio} width={260} height={220} />);
+  const editor = labeled(root, `Code of ${FILE}`);
+  const textArea = editor.children.find((ch) => ch.get("clip") === true)!;
+  const lineNodes = textArea.children.filter((ch) => ch.children.length > 0);
+  // First logical line wraps across multiple visual rows before line 2 ("const end = 42;").
+  const secondLineNode = lineNodes.find((n) => texts(n).includes("end"))!;
+  expect(secondLineNode.get("y") as number).toBeGreaterThan(18);
+  // Logical line numbers 1 and 2 appear in the gutter; continuation rows leave the gutter blank.
+  const gutterLineNums = editor.children
+    .filter((ch) => ch.get("width") === textArea.get("x") && ch.get("height") === 18)
+    .map((g) => ({ y: g.get("y") as number, text: texts(g).join("") }));
+  expect(gutterLineNums[0]).toEqual({ y: 0, text: "1" });
+  expect(gutterLineNums[1]).toEqual({ y: 18, text: "" });
+  expect(gutterLineNums.find((g) => g.text === "2")?.y).toBe(secondLineNode.get("y"));
 
-  // Choose the closed file (data.json) from the menu -> tab reopens and activates.
-  const dataEntry = findInOverlays((x) => String(x.get("label") ?? "").startsWith(DATA));
-  expect(dataEntry, "closed file should appear in the CodePane file menu").toBeTruthy();
-  dataEntry!.click();
-  await settle(p);
-  expect(p.studio.openTabs.now()).toEqual([FILE, DATA]);
-  expect(p.studio.code.now()?.path).toBe(DATA);
+  // Click on the wrapped continuation row (y = 18..36, x past gutter) -> caret lands on row 1 (y = 18) and typing inserts into line 1.
+  const gutterW = textArea.get("x") as number;
+  editor.focus();
+  editor.pointerDown(gutterW + 2, 24);
+  editor.pointerUp(gutterW + 2, 24);
+  flush();
+  const caretBox = textArea.children.at(-1)!;
+  expect(caretBox.get("y")).toBe(19); // row 1 * 18 + 1
+
+  // ArrowUp moves to visual row 0 (y = 0 + 1); ArrowDown returns to visual row 1 (y = 18 + 1).
+  host.keyDown("ArrowUp");
+  flush();
+  expect(caretBox.get("y")).toBe(1);
+  host.keyDown("ArrowDown");
+  flush();
+  expect(caretBox.get("y")).toBe(19);
+  host.keyDown("!");
+  flush();
+  const updatedFirstLine = p.studio.code.now()!.text.split("\n")[0]!;
+  expect(updatedFirstLine).toContain("!");
+  expect(updatedFirstLine.startsWith("!")).toBe(false);
+
+  // CodePane scrollbar is 6px thin with rounded pill thumb and color-only hover.
+  const scrollbar = labeled(root, "Scroll the code");
+  expect(scrollbar.get("width")).toBe(6);
+  expect(scrollbar.get("style")).toMatchObject({
+    radius: 3,
+    color: themes.dark.scrollBar!.thumb,
+    $hover: { color: themes.dark.scrollBar!.thumbActive },
+  });
 });

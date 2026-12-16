@@ -109,6 +109,9 @@ Sizes come from tv-ui's desktop scale: `sm` 12/16 (rows, labels), `md` 14/20 (bo
 
 - **Radius:** `radius.sm`, `md`, `lg` and `full` are all 0. Write `theme.radius.sm` where a style
   needs a radius; a `Box` with none is already square.
+- **Scrollbars:** 6px thin rounded pill thumbs (`thickness: 6`, `hoverThickness: 6`, `minThumb: 32`)
+  on a transparent track (`#00000000`). Hover changes the thumb color only (`#ffffff33` → `#ffffff66`
+  dark, `#0000002e` → `#00000059` light) and never widens the bar.
 - **Lines:** `borderWidth` and `LINE` are 1. A divider is a 1px `Box`; a border is
   `{ width: LINE, color }`.
 - **Inset borders:** a border without `offset` is drawn inside the box, so a bordered control is

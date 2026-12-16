@@ -1,17 +1,22 @@
 // The layers of the composition, the front-most first, and its sounds. Selecting here selects on
 // the preview, the timeline and in the inspector.
-import { createEffect, createMemo, Show, type Element } from "solid-js";
-import { Box, type HostNode } from "@tv-ui/base";
-import { Icon, MenuButton, TreeView, useTheme, type TreeViewItem } from "@tv-ui/component";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack, type Element } from "solid-js";
+import { Box, Focusable, HostList, useFocus, useFocusVisible, type HostKeyEvent, type HostNode } from "@tv-ui/base";
+import { Icon, MenuButton, useTheme, type TreeViewItem } from "@tv-ui/component";
 import { eye, eyeOff, trash2 } from "@tv-ui/component/icons";
 import { scrollBar } from "@tv-ui/component/scroll-bar";
+import { edgeIndex, edgeKey, flattenTree, treeNodeLabel, type TreeRow } from "@tv-ui/core";
 import { t } from "../i18n/index.ts";
 import { cell } from "../lib/cell.ts";
 import { fieldState } from "../model/props.ts";
 import type { Clip, Item } from "../model/scene.ts";
 import type { Studio } from "../studio.ts";
-import { HEADER, Header, IconButton, Label, Note, ROW } from "./parts.tsx";
+import { cursors, LINE, useLook } from "../theme.ts";
+import { CLEAR, HEADER, Header, IconButton, Label, Note, ROW } from "./parts.tsx";
 import { iconOf } from "./Timeline.tsx";
+
+const TRAILING_W = 28;
+const EYE_SIZE = 24;
 
 /** A row's `icon` carries its kind, so a row is drawn from its item alone. */
 const rowOf = (item: Item): TreeViewItem => ({ value: item.key, label: item.node.label, icon: item.kind, ...(item.children.length ? { items: item.children.toReversed().map(rowOf) } : {}) });
@@ -19,6 +24,7 @@ const rowOf = (item: Item): TreeViewItem => ({ value: item.key, label: item.node
 export function Layers(props: { studio: Studio; width: number; height: number; header?: Element; ref?: (node: HostNode) => void }): Element {
   const theme = useTheme();
   const c = theme.colors;
+  const focus = useFocus();
   const { studio: s } = props;
   // The same rows object while nothing in the tree changed (a scrub brings new places, not new rows).
   const rows = createMemo<TreeViewItem[]>(
@@ -30,6 +36,9 @@ export function Layers(props: { studio: Studio; width: number; height: number; h
     { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) },
   );
   const open = cell<readonly string[]>([]);
+  const flat = createMemo<TreeRow<TreeViewItem>[]>(() => flattenTree(rows(), open()));
+  const [listNode, setListNode] = createSignal<HostNode | undefined>(undefined, { ownedWrite: true });
+  const rowNodes = new Map<string, HostNode>();
   // A selection made elsewhere opens the rows around it.
   createEffect(
     () => s.selected(),
@@ -41,6 +50,47 @@ export function Layers(props: { studio: Studio; width: number; height: number; h
       if (missing.length) open.set([...open.now(), ...missing]);
     },
   );
+  const toggleExpand = (val: string, expand: boolean) => {
+    const cur = open.now();
+    if (expand === cur.includes(val)) return;
+    open.set(expand ? [...cur, val] : cur.filter((x) => x !== val));
+  };
+  const focusKey = (val: string | undefined) => {
+    const n = val === undefined ? undefined : rowNodes.get(val);
+    if (n) queueMicrotask(() => focus(n));
+  };
+  const onRowKeyDown = (row: TreeRow<TreeViewItem>) => (e: HostKeyEvent): boolean => {
+    const edge = edgeKey(e.key);
+    if (edge) {
+      const list = flat();
+      const i = edgeIndex(list.length, edge, (idx) => !list[idx]?.item.disabled);
+      if (i !== null) focusKey(list[i]!.item.value);
+      return true;
+    }
+    if (e.key === "ArrowRight") {
+      if (row.hasChildren && !row.expanded) {
+        toggleExpand(row.item.value, true);
+        return true;
+      }
+      return false;
+    }
+    if (e.key === "ArrowLeft") {
+      if (row.hasChildren && row.expanded) {
+        toggleExpand(row.item.value, false);
+        return true;
+      }
+      if (row.parent !== undefined) {
+        focusKey(row.parent);
+        return true;
+      }
+      return false;
+    }
+    if (e.key === " " && row.hasChildren) {
+      toggleExpand(row.item.value, !row.expanded);
+      return true;
+    }
+    return false;
+  };
   const hiddenField = { prop: "hidden", type: "boolean", initial: false } as const;
   const hiddenOf = (key: string) => {
     const item = s.index()?.byKey.get(key);
@@ -77,53 +127,139 @@ export function Layers(props: { studio: Studio; width: number; height: number; h
           +
         </MenuButton>
       </Header>
-      <Box y={HEADER} width={props.width} height={props.height - HEADER}>
-        <Show when={rows().length} fallback={<Note text={s.loading() ? t("loading") : t("noLayers")} width={props.width} />}>
-          <TreeView
-            ref={(n: HostNode) => props.ref?.(n)}
-            items={rows()}
+      <Box y={HEADER} width={props.width} height={props.height - HEADER} clip>
+        <Show when={flat().length} fallback={<Note text={s.loading() ? t("loading") : t("noLayers")} width={props.width} />}>
+          <HostList
+            ref={(n: HostNode) => {
+              setListNode(() => n);
+              props.ref?.(n);
+            }}
+            orientation="vertical"
+            scroll="edge"
             width={props.width}
             height={props.height - HEADER}
-            rowHeight={ROW}
-            size="sm"
-            radius={theme.radius.sm}
-            color={c.surface}
-            value={s.selected() ?? ""}
-            onValueChange={(key) => s.select(key)}
-            expanded={open()}
-            onExpandedChange={(next) => open.set(next)}
-            scrollBar={scrollBar()}
-            renderItem={(item, state) => {
-              const ink = () => (state().focused ? c.focusForeground! : state().selected ? c.foreground : c.mutedForeground);
-              const left = () => 8 + state().depth * 12;
-              return (
-                <Box width={props.width} height={ROW}>
-                  <Show when={state().hasChildren}>
-                    <Label x={left()} y={4} color={ink()}>{state().expanded ? "–" : "+"}</Label>
-                  </Show>
-                  <Box x={left() + 14} y={6}>
-                    <Icon icon={iconOf(item.icon as Clip["kind"])} size={12} color={state().focused ? c.focusForeground : c.mutedForeground} />
-                  </Box>
-                  <Label x={left() + 32} y={4} width={Math.max(20, props.width - left() - 32 - 34)} color={ink()}>{item.label}</Label>
-                </Box>
-              );
-            }}
-            trailingWidth={30}
-            trailing={(item) => (
-              <Show when={hiddenOf(item.value)} fallback={<Box width={1} height={1} />}>
-                {(h) => (
-                  <IconButton
-                    size={22}
-                    icon={h().hidden ? eyeOff : eye}
-                    label={t(h().hidden ? "showLayer" : "hideLayer")}
-                    onPress={() => s.setProps(item.value, { hidden: !h().hidden }, t("edit_prop", { prop: t("prop_hidden"), name: item.label }))}
+          >
+            <For each={flat()} keyed={(r) => r.item.value}>
+              {(row) => {
+                const key = untrack(row).item.value;
+                const h = () => hiddenOf(key);
+                let node: HostNode | undefined;
+                onCleanup(() => {
+                  if (node && rowNodes.get(key) === node) rowNodes.delete(key);
+                });
+                return (
+                  <LayerRow
+                    row={row()}
+                    width={props.width}
+                    selected={s.selected() === key}
+                    hidden={h()}
+                    onSelect={() => s.select(key)}
+                    onToggleExpand={() => toggleExpand(key, !row().expanded)}
+                    onToggleHidden={() => {
+                      const cur = h();
+                      if (cur) s.setProps(key, { hidden: !cur.hidden }, t("edit_prop", { prop: t("prop_hidden"), name: row().item.label }));
+                    }}
+                    onKeyDown={(e) => onRowKeyDown(row())(e)}
+                    ref={(n) => {
+                      node = n;
+                      rowNodes.set(key, n);
+                    }}
                   />
-                )}
-              </Show>
-            )}
-          />
+                );
+              }}
+            </For>
+          </HostList>
+          {scrollBar()({ target: listNode, orientation: "vertical", x: 0, y: 0, width: props.width, height: props.height - HEADER })}
         </Show>
       </Box>
+    </Box>
+  );
+}
+
+function LayerRow(props: {
+  row: TreeRow<TreeViewItem>;
+  width: number;
+  selected: boolean;
+  hidden: { hidden: boolean } | null;
+  onSelect: () => void;
+  onToggleExpand: () => void;
+  onToggleHidden: () => void;
+  onKeyDown: (e: HostKeyEvent) => boolean;
+  ref?: (node: HostNode) => void;
+}): Element {
+  const theme = useTheme();
+  const c = theme.colors;
+  const look = useLook();
+  const visible = useFocusVisible();
+  const [focused, setFocused] = createSignal(false);
+  const [hoveredMain, setHoveredMain] = createSignal(false);
+  const [hoveredEye, setHoveredEye] = createSignal(false);
+  const hovered = () => hoveredMain() || hoveredEye();
+  const fill = () => (focused() && visible() ? c.focus : props.selected ? look.selection : hovered() ? c.muted : CLEAR);
+  const ink = () => (focused() && visible() ? c.focusForeground! : props.selected || hovered() ? c.foreground : c.mutedForeground);
+  const iconInk = () => (focused() && visible() ? c.focusForeground! : props.selected ? c.foreground : c.mutedForeground);
+  const left = () => 8 + props.row.depth * 12;
+  const mainWidth = () => Math.max(0, props.width - (props.hidden ? TRAILING_W : 0));
+  return (
+    <Box width={props.width} height={ROW} color={fill()}>
+      <HostList orientation="horizontal" width={props.width} height={ROW} align="center" scroll="none">
+        <Focusable
+          ref={(n: HostNode) => props.ref?.(n)}
+          width={mainWidth()}
+          height={ROW}
+          cursor={cursors.action}
+          label={treeNodeLabel(props.row.item.label, {
+            selected: props.selected,
+            hasChildren: props.row.hasChildren,
+            expanded: props.row.expanded,
+            depth: props.row.depth,
+          })}
+          onPointerDown={(e) => {
+            if (props.row.hasChildren && e.x >= left() - 4 && e.x <= left() + 18) {
+              props.onToggleExpand();
+              return true;
+            }
+            return false;
+          }}
+          onPress={() => props.onSelect()}
+          onKeyDown={(e) => props.onKeyDown(e)}
+          onFocusChange={setFocused}
+          onHover={(e) => setHoveredMain(!!e)}
+          style={{
+            radius: theme.radius.sm,
+            color: CLEAR,
+            border: { width: 0, color: c.ring },
+            $hover: {},
+            $focus: { border: { width: LINE, color: c.ring } },
+          }}
+        >
+          <Box width={mainWidth()} height={ROW}>
+            <Show when={props.row.hasChildren}>
+              <Label x={left()} y={4} color={ink()}>{props.row.expanded ? "–" : "+"}</Label>
+            </Show>
+            <Box x={left() + 14} y={6}>
+              <Icon icon={iconOf(props.row.item.icon as Clip["kind"])} size={12} color={iconInk()} />
+            </Box>
+            <Label x={left() + 32} y={4} width={Math.max(20, mainWidth() - left() - 32 - 4)} color={ink()}>
+              {props.row.item.label}
+            </Label>
+          </Box>
+        </Focusable>
+        <Show when={props.hidden}>
+          {(h) => (
+            <Box width={TRAILING_W} height={ROW} direction="row" align="center" justify="end" padding={[0, 2, 0, 0]}>
+              <IconButton
+                size={EYE_SIZE}
+                icon={h().hidden ? eyeOff : eye}
+                hoverColor={c.secondary}
+                onHover={setHoveredEye}
+                label={t(h().hidden ? "showLayer" : "hideLayer")}
+                onPress={() => props.onToggleHidden()}
+              />
+            </Box>
+          )}
+        </Show>
+      </HostList>
     </Box>
   );
 }

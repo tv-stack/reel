@@ -1,15 +1,15 @@
 // The files in the composition's public/ folder: upload them, add a picture as a layer or a sound to
 // the audio, or copy a path for the code. Files dropped on the window land here too (see main.tsx).
 import { createSignal, For, Show, type Element } from "solid-js";
-import { Box, HostList, type HostNode } from "@tv-ui/base";
+import { Box, Focusable, HostList, type HostNode } from "@tv-ui/base";
 import { Icon, useTheme, type IconData } from "@tv-ui/component";
 import { clapperboard, film, image, list, music, plus, tag, upload } from "@tv-ui/component/icons";
 import { scrollBar } from "@tv-ui/component/scroll-bar";
 import type { Asset } from "../api/types.ts";
 import { t } from "../i18n/index.ts";
 import type { Studio } from "../studio.ts";
-import { metrics } from "../theme.ts";
-import { HEADER, Header, IconButton, Label, Note } from "./parts.tsx";
+import { cursors, metrics } from "../theme.ts";
+import { CLEAR, HEADER, Header, IconButton, Label, Note } from "./parts.tsx";
 import { nextName } from "./Layers.tsx";
 
 const ICONS: Record<Asset["kind"], IconData> = { image, video: film, audio: music, font: tag, data: list, other: clapperboard };
@@ -66,28 +66,63 @@ export function Assets(props: { studio: Studio; width: number; height: number; h
             height={props.height - HEADER}
           >
             <For each={s.assets()} keyed={(a) => a.src}>
-              {(a) => (
-                <HostList orientation="horizontal" scroll="none" width={props.width} height={ROW} align="center">
-                  <Box width={props.width - 66} height={ROW}>
-                    <Box x={12} y={12}>
-                      <Icon icon={ICONS[a().kind] ?? list} size={14} color={c.mutedForeground} />
-                    </Box>
-                    <Label x={34} y={3} width={Math.max(30, props.width - 104)}>{a().name}</Label>
-                    <Label x={34} y={19} width={Math.max(30, props.width - 104)} mono color={c.mutedForeground}>
-                      {[a().width ? `${a().width} × ${a().height}` : null, sizeOf(a().size)].filter(Boolean).join(" · ")}
-                    </Label>
-                  </Box>
-                  <Show when={a().kind === "image" || a().kind === "audio"} fallback={<Box width={26} height={26} />}>
-                    <IconButton icon={plus} label={`${t(a().kind === "audio" ? "addSound" : "addImage")}: ${a().name}`} onPress={() => add(a())} />
-                  </Show>
-                  <IconButton icon={COPY} label={`${t("copyPath")}: ${a().src}`} onPress={() => void copy(a().src)} />
-                </HostList>
-              )}
+              {(a) => <AssetRow asset={a()} width={props.width} onAdd={() => add(a())} onCopy={() => void copy(a().src)} />}
             </For>
           </HostList>
           {scrollBar()({ target: node, orientation: "vertical", x: 0, y: 0, width: props.width, height: props.height - HEADER })}
         </Box>
       </Show>
+    </Box>
+  );
+}
+
+function AssetRow(props: { asset: Asset; width: number; onAdd: () => void; onCopy: () => void }): Element {
+  const theme = useTheme();
+  const c = theme.colors;
+  const [hoveredMain, setHoveredMain] = createSignal(false);
+  const [hoveredAdd, setHoveredAdd] = createSignal(false);
+  const [hoveredCopy, setHoveredCopy] = createSignal(false);
+  const hovered = () => hoveredMain() || hoveredAdd() || hoveredCopy();
+  const canAdd = () => props.asset.kind === "image" || props.asset.kind === "audio";
+  return (
+    <Box width={props.width} height={ROW} color={hovered() ? c.muted : CLEAR}>
+      <HostList orientation="horizontal" scroll="none" width={props.width} height={ROW} align="center">
+        <Focusable
+          width={Math.max(0, props.width - 66)}
+          height={ROW}
+          cursor={cursors.idle}
+          label={props.asset.name}
+          onPress={() => {}}
+          onHover={(e) => setHoveredMain(!!e)}
+          style={{ color: CLEAR, $hover: {} }}
+        >
+          <Box width={Math.max(0, props.width - 66)} height={ROW}>
+            <Box x={12} y={12}>
+              <Icon icon={ICONS[props.asset.kind] ?? list} size={14} color={c.mutedForeground} />
+            </Box>
+            <Label x={34} y={3} width={Math.max(30, props.width - 104)}>{props.asset.name}</Label>
+            <Label x={34} y={19} width={Math.max(30, props.width - 104)} mono color={c.mutedForeground}>
+              {[props.asset.width ? `${props.asset.width} × ${props.asset.height}` : null, sizeOf(props.asset.size)].filter(Boolean).join(" · ")}
+            </Label>
+          </Box>
+        </Focusable>
+        <Show when={canAdd()} fallback={<Box width={26} height={26} />}>
+          <IconButton
+            icon={plus}
+            hoverColor={c.secondary}
+            onHover={setHoveredAdd}
+            label={`${t(props.asset.kind === "audio" ? "addSound" : "addImage")}: ${props.asset.name}`}
+            onPress={() => props.onAdd()}
+          />
+        </Show>
+        <IconButton
+          icon={COPY}
+          hoverColor={c.secondary}
+          onHover={setHoveredCopy}
+          label={`${t("copyPath")}: ${props.asset.src}`}
+          onPress={() => props.onCopy()}
+        />
+      </HostList>
     </Box>
   );
 }

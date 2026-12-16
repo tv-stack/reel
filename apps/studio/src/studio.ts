@@ -90,6 +90,8 @@ export function createStudio(o: StudioOptions) {
   const history = cell<History>(emptyHistory);
   const busy = cell(false);
   const code = cell<CodeFile | null>(null);
+  /** Relative paths of files currently open as tabs in the code pane. */
+  const openTabs = cell<readonly string[]>([]);
   /** Relative paths of files in the current composition with unsaved code edits. */
   const dirtyFiles = cell<ReadonlySet<string>>(new Set());
   /** A place to show in the code pane: a new object each time it is asked for. */
@@ -102,6 +104,7 @@ export function createStudio(o: StudioOptions) {
 
   const histories = new Map<string, History>();
   const codes = new Map<string, CodeFile>();
+  const openTabsById = new Map<string, readonly string[]>();
   let player: Player | null = null;
   /** The version the player shows, and the one being opened. */
   let version = -1;
@@ -727,12 +730,17 @@ export function createStudio(o: StudioOptions) {
   async function openFile(path: string, at?: { line: number; column: number }): Promise<void> {
     const id = currentId.now();
     if (!id) return;
+    if (!openTabs.now().includes(path)) {
+      const next = [...openTabs.now(), path];
+      openTabsById.set(id, next);
+      openTabs.set(next);
+    }
     if (code.now()?.path !== path) {
       const known = codes.get(codeKey(id, path));
       if (known) code.set(known);
       try {
         const f = await api.readFile(id, path);
-        if (currentId.now() !== id) return;
+        if (currentId.now() !== id || !openTabs.now().includes(path)) return;
         const latest = codes.get(codeKey(id, path));
         if (!latest || latest.text === latest.disk) setCode({ path, text: f.text, disk: f.text, etag: f.etag, outside: null });
         else setCode(f.etag === latest.etag ? latest : { ...latest, outside: { text: f.text, etag: f.etag } });
@@ -741,6 +749,21 @@ export function createStudio(o: StudioOptions) {
       }
     }
     if (at) reveal.set({ ...at });
+  }
+  /** Closes an open code tab and activates an adjacent tab (or clears the editor if none remain). */
+  function closeFile(path: string): void {
+    const id = currentId.now();
+    if (!id) return;
+    const list = openTabs.now();
+    const idx = list.indexOf(path);
+    if (idx < 0) return;
+    const next = list.filter((p) => p !== path);
+    openTabsById.set(id, next);
+    openTabs.set(next);
+    if (code.now()?.path !== path) return;
+    const adjacent = next[idx] ?? next[idx - 1] ?? null;
+    if (adjacent) void openFile(adjacent);
+    else code.set(null);
   }
   const typed = (text: string) => {
     const open = code.now();
@@ -954,9 +977,18 @@ export function createStudio(o: StudioOptions) {
     report.set(info.problems);
     assets.set([]);
     code.set(null);
+    const savedTabs = openTabsById.get(id);
+    const initialTabs = savedTabs ?? [...new Set([info.entry, ...info.data])];
+    openTabsById.set(id, initialTabs);
+    openTabs.set(initialTabs);
+    const firstFile = initialTabs.includes(info.entry) ? info.entry : (initialTabs[0] ?? null);
     syncDirty(id);
     changed();
-    await Promise.all([info.version > 0 ? load(info) : Promise.resolve(loading.set(false)), openFile(info.entry), readAssets()]);
+    await Promise.all([
+      info.version > 0 ? load(info) : Promise.resolve(loading.set(false)),
+      firstFile ? openFile(firstFile) : Promise.resolve(),
+      readAssets(),
+    ]);
   }
 
   let stopEvents: (() => void) | null = null;
@@ -1008,6 +1040,7 @@ export function createStudio(o: StudioOptions) {
     history,
     busy,
     code,
+    openTabs: openTabs as Cell<readonly string[]>,
     dirtyFiles: dirtyFiles as Cell<ReadonlySet<string>>,
     reveal,
     assets,
@@ -1042,6 +1075,7 @@ export function createStudio(o: StudioOptions) {
     undo: () => travel(true),
     redo: () => travel(false),
     openFile,
+    closeFile,
     typed,
     discard,
     save,

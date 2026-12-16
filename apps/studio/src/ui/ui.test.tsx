@@ -11,6 +11,7 @@ import { DATA, fakeProject, FILE } from "../testing.ts";
 import { looks, themeName, themes, type ThemeName } from "../theme.ts";
 import { CodePane } from "./CodePane.tsx";
 import { QuestionDialog } from "./Dialogs.tsx";
+import { Files } from "./Files.tsx";
 import { Inspector } from "./Inspector.tsx";
 import { Layers } from "./Layers.tsx";
 import { Preview } from "./Preview.tsx";
@@ -153,11 +154,15 @@ test("code file tabs switch between files, keep dirty indicators per file, and s
 
     const sceneTab = labeled(root, FILE);
     const dataTab = labeled(root, DATA);
+    const closeScene = labeled(root, `Close ${FILE}`);
     expect(sceneTab.get("cursor")).toBe("pointer");
     expect(dataTab.get("cursor")).toBe("pointer");
-    expect((sceneTab.get("style") as { radius?: number; color?: string }).radius).toBe(0);
-    expect((sceneTab.get("style") as { color?: string }).color).toBe(themes[mode].colors.surface);
-    expect((dataTab.get("style") as { color?: string }).color).toBe("#00000000");
+    expect(closeScene.get("cursor")).toBe("pointer");
+    expect((sceneTab.get("style") as { radius?: number }).radius).toBe(0);
+    // Active tab box has surface fill; inactive tab box is clear.
+    const tabList = root.children[0]!.children[1]!.children[1]!;
+    expect(tabList.children[0]!.get("color")).toBe(themes[mode].colors.surface);
+    expect(tabList.children[1]!.get("color")).toBe("#00000000");
 
     // Edit scene.ts, then switch to data.json: scene.ts keeps its dirty indicator while data.json becomes active.
     p.studio.typed(`${p.files.get(FILE)!}\n// dirty`);
@@ -169,7 +174,7 @@ test("code file tabs switch between files, keep dirty indicators per file, and s
     expect(labeled(root, `Code of ${DATA}`)).toBeTruthy();
     expect(labeled(root, FILE).get("label")).toBe(`${FILE} (Unsaved)`);
     expect(labeled(root, DATA).get("label")).toBe(DATA);
-    expect((labeled(root, DATA).get("style") as { color?: string }).color).toBe(themes[mode].colors.surface);
+    expect(tabList.children[1]!.get("color")).toBe(themes[mode].colors.surface);
 
     // Header layout: clipped tab strip sits left of the pinned Save area, never exceeding the pane width.
     const header = root.children[0]!;
@@ -186,10 +191,39 @@ test("code file tabs switch between files, keep dirty indicators per file, and s
     // Switching to the last file reveals it by scrolling the tab list horizontally inside the clipped strip.
     await p.studio.openFile("styles/tokens.json");
     await settle(p);
-    const tabList = clipStrip.children[1]!;
     expect(tabList.get("x") as number).toBeLessThan(0);
   }
   themeName.set("dark");
+});
+
+test("closing all code tabs shows empty state, and the Files tree panel reopens closed files", async () => {
+  const extras = { "components/Title.tsx": "export const Title = () => null;" };
+  const p = fakeProject({ layers: [{ name: "title", x: 100, y: 100, w: 200, h: 100, text: "Hello" }] }, { title: "Demo" }, extras);
+  await p.studio.start();
+  await p.settle();
+  const { root: codeRoot } = await show(() => <CodePane studio={p.studio} width={400} height={220} />);
+  const { root: filesRoot } = await show(() => <Files studio={p.studio} width={250} height={300} />);
+
+  // Close every open tab via its vector close button.
+  labeled(codeRoot, `Close ${FILE}`).click();
+  await settle(p);
+  expect(p.studio.code.now()!.path).toBe(DATA);
+  labeled(codeRoot, `Close ${DATA}`).click();
+  await settle(p);
+  expect(p.studio.code.now()!.path).toBe("components/Title.tsx");
+  labeled(codeRoot, "Close components/Title.tsx").click();
+  await settle(p);
+  expect(p.studio.openTabs.now()).toEqual([]);
+  expect(p.studio.code.now()).toBeNull();
+  expect(texts(codeRoot)).toContain("No file open — select a file in Files.");
+
+  // Reopen a nested file from the Files tree panel.
+  expect(texts(filesRoot)).toEqual(expect.arrayContaining(["components", "Title.tsx", DATA, FILE]));
+  labeled(filesRoot, "Title.tsx").click();
+  await settle(p);
+  expect(p.studio.openTabs.now()).toEqual(["components/Title.tsx"]);
+  expect(p.studio.code.now()!.path).toBe("components/Title.tsx");
+  expect(labeled(codeRoot, "Code of components/Title.tsx")).toBeTruthy();
 });
 
 test("a conflict shows its choices, and Escape overwrites nothing", async () => {

@@ -3,7 +3,8 @@
 // own, so a long file draws only the lines in view.
 import { createEffect, createMemo, createSignal, For, Show, untrack, type Element } from "solid-js";
 import { Box, createTextField, Focusable, HostList, Text, useFocusVisible, useMeasureText, type Color, type HostKeyEvent, type HostNode } from "@tv-ui/base";
-import { Button, useTheme } from "@tv-ui/component";
+import { Button, Icon, useTheme } from "@tv-ui/component";
+import { x as closeIcon } from "@tv-ui/component/icons";
 import { t } from "../i18n/index.ts";
 import { indentAfter, linesOf, reveal as revealIn } from "../model/editor.ts";
 import { createHighlighter, type TokenKind } from "../model/tokens.ts";
@@ -14,8 +15,11 @@ import { CLEAR, createDrag, HEADER, Label, Note, WheelArea, type WheelMove } fro
 const SIZE = metrics.codeSize;
 const LINE = metrics.codeLine;
 const STRIP = metrics.codeStrip;
-const TAB_PAD_X = 12;
-const TAB_MAX = 200;
+const TAB_PAD_LEFT = 12;
+const TAB_PAD_RIGHT = 6;
+const TAB_MAX = 220;
+const CLOSE_SIZE = 18;
+const CLOSE_GAP = 4;
 const DIRTY_DOT = 6;
 const DIRTY_GAP = 6;
 
@@ -35,32 +39,23 @@ export function CodePane(props: CodePaneProps): Element {
   const measureTab = (text: string) => measureText(text, { fontFamily: theme.typography.fontFamily, fontSize: theme.typography.sm.fontSize });
   const dirty = () => !!s.code() && s.code()!.text !== s.code()!.disk;
   const activePath = () => s.code()?.path ?? null;
-  // The composition's own file, the files its layers are written in, and its data.
-  const files = createMemo(
-    () => {
-      s.currentId();
-      const info = s.current();
-      if (!info) return [];
-      const others = (s.index()?.all ?? []).map((i) => i.node.source?.file).filter((f): f is string => !!f && !f.startsWith(".."));
-      return [...new Set([info.entry, ...others, ...info.data, ...(s.code() ? [s.code()!.path] : [])])];
-    },
-    { equals: (a, b) => a.join("\n") === b.join("\n") },
-  );
+  const files = () => s.openTabs();
   const actionsWidth = createMemo(() => Math.max(60, Math.ceil(measureTab(t("saveFile"))) + 32));
   const stripWidth = () => Math.max(0, props.width - actionsWidth());
   const tabLayouts = createMemo(() => {
-    const maxTab = Math.max(64, Math.min(TAB_MAX, stripWidth() || TAB_MAX));
+    const maxTab = Math.max(88, Math.min(TAB_MAX, stripWidth() || TAB_MAX));
     const dirtySet = s.dirtyFiles();
-    let x = 0;
+    let offset = 0;
     return files().map((path) => {
       const isDirty = dirtySet.has(path);
       const dotSpace = isDirty ? DIRTY_DOT + DIRTY_GAP : 0;
+      const closeSpace = CLOSE_GAP + CLOSE_SIZE + TAB_PAD_RIGHT;
       const textW = Math.ceil(measureTab(path));
-      const maxTextW = Math.max(24, maxTab - 2 * TAB_PAD_X - dotSpace - STROKE);
+      const maxTextW = Math.max(24, maxTab - TAB_PAD_LEFT - dotSpace - closeSpace - STROKE);
       const shownTextW = Math.min(textW, maxTextW);
-      const width = TAB_PAD_X + shownTextW + dotSpace + TAB_PAD_X + STROKE;
-      const item = { path, x, width, cut: textW > maxTextW ? maxTextW : undefined, dirty: isDirty };
-      x += width;
+      const width = TAB_PAD_LEFT + shownTextW + dotSpace + closeSpace + STROKE;
+      const item = { path, x: offset, width, cut: textW > maxTextW ? maxTextW : undefined, dirty: isDirty };
+      offset += width;
       return item;
     });
   });
@@ -108,6 +103,7 @@ export function CodePane(props: CodePaneProps): Element {
                   active={activePath() === tab().path}
                   dirty={tab().dirty}
                   onSelect={() => void s.openFile(tab().path)}
+                  onClose={() => s.closeFile(tab().path)}
                   onFocus={() => revealTab(tab().path)}
                 />
               )}
@@ -133,7 +129,11 @@ export function CodePane(props: CodePaneProps): Element {
           </Button>
         </Box>
       </Show>
-      <Show when={s.code()?.path} keyed fallback={<Note y={HEADER + 12} text={t("loading")} width={props.width} />}>
+      <Show
+        when={s.code()?.path}
+        keyed
+        fallback={<Note y={HEADER + 12} text={!s.loading() && !files().length ? t("noOpenFile") : t("loading")} width={props.width} />}
+      >
         {(path) => <Editor {...props} path={path} top={HEADER + (outside() ? STRIP : 0)} />}
       </Show>
     </Box>
@@ -147,6 +147,7 @@ interface FileTabProps {
   active: boolean;
   dirty: boolean;
   onSelect: () => void;
+  onClose: () => void;
   onFocus: () => void;
 }
 
@@ -154,40 +155,74 @@ function FileTab(props: FileTabProps): Element {
   const theme = useTheme();
   const c = theme.colors;
   const look = useLook();
-  const [hovered, setHovered] = createSignal(false);
+  const [hoveredTab, setHoveredTab] = createSignal(false);
+  const [hoveredClose, setHoveredClose] = createSignal(false);
   const height = () => (props.active ? HEADER : HEADER - STROKE);
+  const hovered = () => hoveredTab() || hoveredClose();
+  const fill = () => (props.active ? c.surface : hovered() ? c.muted : CLEAR);
   const ink = () => (props.active || hovered() ? c.foreground : c.mutedForeground);
+  const closeInk = () => (hoveredClose() ? c.foreground : c.mutedForeground);
   const label = () => (props.dirty ? `${props.path} (${t("unsaved")})` : props.path);
+  const selectWidth = () => Math.max(24, props.width - CLOSE_SIZE - TAB_PAD_RIGHT - STROKE);
   return (
-    <Focusable
-      width={props.width}
-      height={height()}
-      cursor={cursors.action}
-      label={label()}
-      onPress={() => props.onSelect()}
-      onHover={(e) => setHovered(!!e)}
-      onFocusChange={(on) => {
-        if (on) props.onFocus();
-      }}
-      style={{
-        radius: theme.radius.sm,
-        color: props.active ? c.surface : CLEAR,
-        border: { width: 0, color: c.ring },
-        $hover: { color: props.active ? c.surface : c.muted },
-        $focus: { border: { width: STROKE, color: c.ring } },
-      }}
-    >
+    <Box width={props.width} height={height()} color={fill()}>
       <Show when={props.active}>
         <Box x={0} y={0} width={props.width - STROKE} height={STROKE} color={look.accent} />
       </Show>
-      <Box x={0} y={0} width={props.width - STROKE} height={HEADER - STROKE} direction="row" align="center" padding={[0, TAB_PAD_X]} gap={DIRTY_GAP}>
-        <Label width={props.cut} color={ink()}>{props.path}</Label>
-        <Show when={props.dirty}>
-          <Box width={DIRTY_DOT} height={DIRTY_DOT} color={c.warning} />
-        </Show>
-      </Box>
+      <HostList x={0} y={0} width={props.width - STROKE} height={height()} orientation="horizontal" scroll="none" align="center">
+        <Focusable
+          width={selectWidth()}
+          height={height()}
+          direction="row"
+          align="center"
+          padding={[0, CLOSE_GAP, 0, TAB_PAD_LEFT]}
+          gap={DIRTY_GAP}
+          cursor={cursors.action}
+          label={label()}
+          onPress={() => props.onSelect()}
+          onHover={(e) => setHoveredTab(!!e)}
+          onFocusChange={(on) => {
+            if (on) props.onFocus();
+          }}
+          style={{
+            radius: theme.radius.sm,
+            color: CLEAR,
+            border: { width: 0, color: c.ring },
+            $hover: {},
+            $focus: { border: { width: STROKE, color: c.ring } },
+          }}
+        >
+          <Label width={props.cut} color={ink()}>{props.path}</Label>
+          <Show when={props.dirty}>
+            <Box width={DIRTY_DOT} height={DIRTY_DOT} color={c.warning} />
+          </Show>
+        </Focusable>
+        <Focusable
+          width={CLOSE_SIZE}
+          height={CLOSE_SIZE}
+          direction="row"
+          justify="center"
+          align="center"
+          cursor={cursors.action}
+          label={t("closeTab", { file: props.path })}
+          onPress={() => props.onClose()}
+          onHover={(e) => setHoveredClose(!!e)}
+          onFocusChange={(on) => {
+            if (on) props.onFocus();
+          }}
+          style={{
+            radius: theme.radius.sm,
+            color: CLEAR,
+            border: { width: 0, color: c.ring },
+            $hover: { color: c.secondary },
+            $focus: { border: { width: STROKE, color: c.ring } },
+          }}
+        >
+          <Icon icon={closeIcon} size={10} color={closeInk()} />
+        </Focusable>
+      </HostList>
       <Box x={props.width - STROKE} y={0} width={STROKE} height={height()} color={look.hairline} />
-    </Focusable>
+    </Box>
   );
 }
 

@@ -13,6 +13,7 @@ import { Assets } from "./Assets.tsx";
 import { TOP, TopBar, TRANSPORT, TransportBar, type DialogName } from "./Bars.tsx";
 import { CodePane } from "./CodePane.tsx";
 import { ExportDialog, ProblemsDialog, QuestionDialog, ShortcutsDialog } from "./Dialogs.tsx";
+import { Files } from "./Files.tsx";
 import { Inspector } from "./Inspector.tsx";
 import { Layers, removeSelected } from "./Layers.tsx";
 import { Note, Split } from "./parts.tsx";
@@ -39,7 +40,7 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
   const size = (name: string, initial: number) => stored(`reel-studio.size.${name}`, initial, isNumber);
   const sizes = { side: size("side", 250), right: size("right", roomy ? 520 : 400), timeline: size("timeline", roomy ? 260 : 220), inspector: size("inspector", 0.48) };
   const [dialog, setDialog] = createSignal<DialogName | null>(null, { ownedWrite: true });
-  const [tab, setTab] = createSignal<"layers" | "assets">("layers");
+  const [tab, setTab] = createSignal<"layers" | "assets" | "files">("layers");
 
   const W = () => viewport().width;
   const H = () => viewport().height - TOP - 1;
@@ -48,7 +49,7 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
   const leftWidth = () => W() - right() - BAR;
   const below = () => clampSize(sizes.timeline(), 90, H() - 240);
   const above = () => H() - below() - BAR - TRANSPORT;
-  const side = () => clampSize(sizes.side(), 180, leftWidth() - 320);
+  const side = () => clampSize(sizes.side(), 240, leftWidth() - 320);
   const previewWidth = () => leftWidth() - side() - BAR;
   const inspector = () => clampSize(H() * sizes.inspector(), 140, H() - BAR - 160);
 
@@ -162,12 +163,14 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
     <Tabs
       size="sm"
       variant="pill"
+      gap={4}
       items={[
         { value: "layers", label: t("layers") },
         { value: "assets", label: t("assets") },
+        { value: "files", label: t("files") },
       ]}
       value={tab()}
-      onValueChange={(v) => setTab(v as "layers" | "assets")}
+      onValueChange={(v) => setTab(v as "layers" | "assets" | "files")}
     />
   );
   const empty = createMemo(() => !s.loading() && !s.compositions().length);
@@ -206,11 +209,18 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
                     handleSize={BAR}
                     label={t("resizePane")}
                     size={side()}
-                    minSize={180}
+                    minSize={240}
                     minSecondSize={320}
                     onSizeChange={(v) => sizes.side.set(v)}
                     first={
-                      <Show when={tab() === "layers"} fallback={<Assets studio={s} width={side()} height={above()} header={tabs()} ref={(n: HostNode) => at("layers", n)} />}>
+                      <Show
+                        when={tab() === "layers"}
+                        fallback={
+                          <Show when={tab() === "assets"} fallback={<Files studio={s} width={side()} height={above()} header={tabs()} ref={(n: HostNode) => at("layers", n)} />}>
+                            <Assets studio={s} width={side()} height={above()} header={tabs()} ref={(n: HostNode) => at("layers", n)} />
+                          </Show>
+                        }
+                      >
                         <Layers studio={s} width={side()} height={above()} header={tabs()} ref={(n: HostNode) => at("layers", n)} />
                       </Show>
                     }

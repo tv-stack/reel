@@ -246,7 +246,20 @@ describe.skipIf(!ready)("the studio app", { timeout: 90_000 }, () => {
     await inPage("dirty indicator cleared", "!__studioPlace('data.json (Unsaved)') && !!__studioPlace('data.json')");
     expect(readFileSync(chartsData, "utf8")).not.toBe(beforeData);
 
-    // Restore Dark theme.
+    // Close data.json tab -> switches to adjacent scene.ts tab; close scene.ts tab -> shows empty state.
+    await click("Close data.json");
+    await inPage("scene.ts active after closing data.json", "__studio.code()?.path === 'scene.ts' && !__studioPlace('Close data.json')");
+    await click("Close scene.ts");
+    await inPage("all tabs closed", "__studio.openTabs().length === 0 && __studio.code() === null");
+
+    // Open the Files tree panel in the left sidebar and reopen data.json from it.
+    await click("Files");
+    await inPage("data.json visible in Files tree", "!!__studioPlace('data.json')");
+    await click("data.json");
+    await inPage("data.json reopened from Files tree", "__studio.code()?.path === 'data.json' && !!__studioPlace('Close data.json')");
+
+    // Restore Dark theme and Layers tab.
+    await click("Layers");
     await click("Dark theme");
     await wait(250);
   });

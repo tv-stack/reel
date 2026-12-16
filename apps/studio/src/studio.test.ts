@@ -226,3 +226,28 @@ test("dirtyFiles tracks unsaved edits across file switches until saved or discar
   s.discard();
   expect([...s.dirtyFiles.now()]).toEqual([]);
 });
+
+test("closeFile activates an adjacent tab, clears code when all tabs close, and openFile reopens a closed tab", async () => {
+  const p = await opened();
+  const s = p.studio;
+  expect(s.openTabs.now()).toEqual([FILE, DATA]);
+  expect(s.code.now()!.path).toBe(FILE);
+
+  // Closing the active first tab activates the adjacent tab (DATA).
+  s.closeFile(FILE);
+  await p.settle();
+  expect(s.openTabs.now()).toEqual([DATA]);
+  expect(s.code.now()!.path).toBe(DATA);
+
+  // Closing the last open tab leaves code null and openTabs empty.
+  s.closeFile(DATA);
+  await p.settle();
+  expect(s.openTabs.now()).toEqual([]);
+  expect(s.code.now()).toBeNull();
+
+  // Reopening a closed file restores its tab and loads its text.
+  await s.openFile(FILE);
+  await p.settle();
+  expect(s.openTabs.now()).toEqual([FILE]);
+  expect(s.code.now()!.path).toBe(FILE);
+});

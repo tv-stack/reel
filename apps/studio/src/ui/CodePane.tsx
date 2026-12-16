@@ -2,13 +2,14 @@
 // tv-ui's text field behavior (caret, selection, clipboard, input methods) and keeps a scroll of its
 // own, so a long file draws only the lines in view.
 import { createEffect, createMemo, createSignal, For, Show, untrack, type Element } from "solid-js";
-import { Box, createTextField, Focusable, HostList, Text, useFocusVisible, useMeasureText, type Color, type HostKeyEvent, type HostNode } from "@tv-ui/base";
+import { Box, createTextField, Focusable, HostList, Text, useFocusVisible, useMeasureText, type Color, type HostKeyEvent, type HostNode, type HostPointerEvent } from "@tv-ui/base";
 import { Button, Icon, useTheme, type IconData } from "@tv-ui/component";
 import { x as closeIcon } from "@tv-ui/component/icons";
 import { scrollBar } from "@tv-ui/component/scroll-bar";
+import { caretX, indexAtX, lineOf, selectionRange, wordAt } from "@tv-ui/core";
 import { t } from "../i18n/index.ts";
 import { isNumber, stored } from "../lib/cell.ts";
-import { indentAfter, mapVisualLines, reveal as revealIn, sliceTokens } from "../model/editor.ts";
+import { indentAfter, reveal as revealIn, sliceTokens, wrapCodeLines } from "../model/editor.ts";
 import { fileIconKind, projectFiles } from "../model/files.ts";
 import { createHighlighter, type Token, type TokenKind } from "../model/tokens.ts";
 import type { CodeFile, Studio } from "../studio.ts";
@@ -393,10 +394,17 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
   });
   const sb = theme.scrollBar;
   const sbWidth = sb?.thickness ?? 6;
+  const [laidOutWidth, setLaidOutWidth] = createSignal<number | null>(null, { ownedWrite: true });
+  const paneWidth = () => {
+    const laid = laidOutWidth();
+    return laid !== null && laid > 0 ? Math.min(props.width, laid) : props.width;
+  };
   const text = () => file()?.text ?? "";
   const logicalLines = createMemo(() => text().split("\n"));
   const left = () => Math.ceil(measure("0") * Math.max(3, String(logicalLines().length).length)) + 22;
-  const room = () => Math.max(40, props.width - left() - sbWidth - 8);
+  const clipWidth = () => Math.max(40, paneWidth() - left() - sbWidth - 4);
+  const room = () => Math.max(40, clipWidth() - 12);
+  const visual = createMemo(() => wrapCodeLines(text(), measure, room()));
   const field = createTextField(
     {
       get value() {
@@ -405,14 +413,24 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
       onValueChange: (v) => s.typed(v),
       multiline: true,
     },
-    // Soft-wrap to the available editor width; a large row count keeps the field's own scroll at 0.
-    { measure, width: room, lineHeight: () => LINE, rows: () => Math.max(1, text().length + 1), maskChar: () => "•" },
+    // CodePane handles its own wrapping and scroll so hanging indents and caret/selection stay pixel-aligned.
+    { measure, width: () => 0, lineHeight: () => LINE, rows: () => Math.max(1, text().length + 1), maskChar: () => "•" },
     {
       // Where the text starts, scrolled: an input method's candidates open beside the caret.
-      origin: () => ({ x: left() - at.x, y: -at.y }),
+      origin: () => {
+        const own = caretRect();
+        const raw = field.caret();
+        return { x: left() + own.x - raw.x - at.x, y: own.y - raw.y - at.y };
+      },
     },
   );
-  const visual = createMemo(() => mapVisualLines(field.lines()));
+  const caretRect = createMemo(() => {
+    const rows = visual().rows;
+    const focus = field.selection().focus;
+    const rowIdx = lineOf(rows, focus);
+    const row = rows[rowIdx]!;
+    return { x: row.indentPx + caretX(row, focus, measure), y: rowIdx * LINE, width: 0, height: LINE };
+  });
   const highlight = createHighlighter();
   const tokens = createMemo(() => highlight(logicalLines()));
 
@@ -430,7 +448,7 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
   const strip = createMemo(() => {
     const all = marks();
     if (!all.size) return null;
-    const rowIdx = field.editing() ? Math.floor(field.caret().y / LINE) : -1;
+    const rowIdx = field.editing() ? Math.floor(caretRect().y / LINE) : -1;
     const line = rowIdx >= 0 ? (visual().rows[rowIdx]?.line ?? -1) : -1;
     const here = all.get(line);
     if (here) return { line, ...here };
@@ -453,7 +471,7 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
 
   // The caret stays in view as it moves; scrolling away from it does not bring it back.
   createEffect(
-    () => (field.editing() ? field.caret() : null),
+    () => (field.editing() ? caretRect() : null),
     (caret) => {
       if (caret) untrack(() => goTo({ x: 0, y: revealIn(at.y, caret.y, caret.y + LINE, height(), LINE) }));
     },
@@ -497,11 +515,92 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
     const count = Math.min(visual().rows.length - from, Math.ceil(height() / LINE) + 1);
     return Array.from({ length: Math.max(0, count) }, (_, i) => from + i);
   });
-  const rects = createMemo(() => field.selectionRects().filter((r) => r.y + LINE > top() && r.y < top() + height()));
+  const rects = createMemo(() => {
+    const [start, end] = selectionRange(field.selection());
+    if (start === end) return [];
+    const rows = visual().rows;
+    const minY = top();
+    const maxYView = minY + height();
+    const out: { x: number; y: number; width: number; height: number }[] = [];
+    rows.forEach((row, idx) => {
+      const y = idx * LINE;
+      if (y + LINE <= minY || y >= maxYView) return;
+      const a = Math.max(start, row.start);
+      const pastEnd = end > row.end && idx < rows.length - 1;
+      const b = Math.min(end, row.end);
+      if (a > b || (a === b && !pastEnd)) return;
+      const x = row.indentPx + caretX(row, a, measure);
+      const w = row.indentPx + caretX(row, b, measure) - x + (pastEnd ? measure(" ") : 0);
+      out.push({ x, y, width: w, height: LINE });
+    });
+    return out;
+  });
+
+  const indexAt = (x: number, y: number): number => {
+    const rows = visual().rows;
+    const idx = Math.max(0, Math.min(rows.length - 1, Math.floor(y / LINE)));
+    const row = rows[idx]!;
+    return indexAtX(row, Math.max(0, x - row.indentPx), measure);
+  };
+  let goalX: number | null = null;
+  const moveVisualLine = (step: -1 | 1, extend: boolean): boolean => {
+    const rows = visual().rows;
+    const cur = field.selection();
+    const idx = lineOf(rows, cur.focus);
+    const target = rows[idx + step];
+    if (!target) return false;
+    goalX ??= rows[idx]!.indentPx + caretX(rows[idx]!, cur.focus, measure);
+    const focus = indexAtX(target, Math.max(0, goalX - target.indentPx), measure);
+    field.select(extend ? { anchor: cur.anchor, focus } : { anchor: focus, focus });
+    return true;
+  };
+  let press: { from: [number, number]; clicks: number } | null = null;
+  const selectionFor = (index: number, clicks: number) => {
+    const val = text();
+    if (clicks >= 3) return { anchor: 0, focus: val.length };
+    if (clicks === 2) {
+      const [a, b] = wordAt(val, index);
+      return { anchor: a, focus: b };
+    }
+    return { anchor: index, focus: index };
+  };
+  const onPointerDown = (e: HostPointerEvent): boolean => {
+    const p = inText(e);
+    const index = indexAt(p.x, p.y);
+    goalX = null;
+    const cur = field.selection();
+    const next = e.shift && field.editing() && e.clicks < 2 ? { anchor: cur.anchor, focus: index } : selectionFor(index, e.clicks);
+    const [a, b] = selectionRange(next);
+    press = { from: e.shift && e.clicks < 2 ? [cur.anchor, cur.anchor] : [a, b], clicks: e.clicks };
+    if (field.editing()) field.select(next);
+    else field.startEditing(next);
+    return true;
+  };
+  const onPointerMove = (e: HostPointerEvent): boolean => {
+    if (!press) return false;
+    if (press.clicks >= 3) return true;
+    const p = inText(e);
+    const idx = indexAt(p.x, p.y);
+    const [start, end] = press.from;
+    const val = text();
+    const byWord = press.clicks === 2;
+    const next =
+      idx < start
+        ? { anchor: end, focus: byWord ? wordAt(val, idx)[0] : idx }
+        : idx > end
+          ? { anchor: start, focus: byWord ? wordAt(val, idx - 1)[1] : idx }
+          : { anchor: start, focus: end };
+    field.select(next);
+    return true;
+  };
+  const onPointerUp = (): void => {
+    press = null;
+  };
 
   const onKeyDown = (e: HostKeyEvent): boolean => {
     const command = e.meta || e.ctrl;
     const editing = field.editing();
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") goalX = null;
     if (command && e.key.toLowerCase() === "z") {
       // With nothing unsaved, undo goes on through the studio's own steps, edits on the panels included.
       const open = file();
@@ -521,11 +620,14 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
       field.insert(`\n${indentAfter(text(), Math.min(anchor, focus))}`);
       return true;
     }
+    if (editing && !command && !e.alt && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+      return moveVisualLine(e.key === "ArrowUp" ? -1 : 1, !!e.shift);
+    }
     if (e.key === "PageUp" || e.key === "PageDown") {
       const by = (e.key === "PageUp" ? -1 : 1) * Math.max(LINE, height() - LINE);
       if (editing) {
-        const caret = field.caret();
-        const focus = field.indexAt(caret.x, Math.max(0, Math.min(caret.y + by, (visual().rows.length - 1) * LINE)));
+        const caret = caretRect();
+        const focus = indexAt(caret.x, Math.max(0, Math.min(caret.y + by, (visual().rows.length - 1) * LINE)));
         field.select({ anchor: e.shift ? field.selection().anchor : focus, focus });
       } else goTo({ x: 0, y: at.y + by });
       return true;
@@ -557,12 +659,12 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
   });
 
   return (
-    <Box y={props.top} width={props.width} height={props.height - props.top}>
+    <Box y={props.top} width={props.width} height={props.height - props.top} onLayout={(l) => setLaidOutWidth(l.width)}>
       <Focusable
         ref={(n: HostNode) => {
           props.ref?.(n);
         }}
-        width={props.width}
+        width={paneWidth()}
         height={height()}
         clip
         cursor={cursors.text}
@@ -571,16 +673,20 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
           if (!field.editing()) field.startEditing(field.selection());
         }}
         onKeyDown={onKeyDown}
-        onPointerDown={(e) => field.onPointerDown(inText(e))}
-        onPointerMove={(e) => field.onPointerMove(inText(e))}
-        onPointerUp={(e) => field.onPointerUp(inText(e))}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
         onFocusChange={(on) => {
           setFocused(on);
+          if (!on) {
+            goalX = null;
+            press = null;
+          }
           field.onFocusChange(on);
         }}
         style={{ color: c.surface, $hover: {} }}
       >
-        <WheelArea width={props.width} height={height()} onWheel={onWheel} />
+        <WheelArea width={paneWidth()} height={height()} onWheel={onWheel} />
         <For each={shown()} keyed={false}>
           {(rowIdx) => {
             const y = () => rowIdx() * LINE - top();
@@ -591,12 +697,12 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
             };
             return (
               <Show when={(row() && marked() === row()!.line) || mark()}>
-                <Box y={y()} width={props.width} height={LINE} color={row() && marked() === row()!.line ? look.hairline : c.surface} />
+                <Box y={y()} width={paneWidth()} height={LINE} color={row() && marked() === row()!.line ? look.hairline : c.surface} />
               </Show>
             );
           }}
         </For>
-        <Box x={left()} width={room() + sbWidth + 8} height={height()} clip>
+        <Box x={left()} width={clipWidth()} height={height()} clip>
           <For each={rects()} keyed={false}>
             {(r) => <Box x={r().x - scroll().x} y={r().y - top()} width={r().width} height={LINE} color={look.selection} />}
           </For>
@@ -611,10 +717,10 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
                   ? lineTokens
                   : sliceTokens(lineTokens, r.colStart, r.colEnd);
               };
-              return <Line line={row()?.text ?? ""} tokens={rowTokens()} x={-scroll().x} y={rowIdx() * LINE - top()} measure={measure} />;
+              return <Line line={row()?.text ?? ""} tokens={rowTokens()} x={(row()?.indentPx ?? 0) - scroll().x} y={rowIdx() * LINE - top()} measure={measure} />;
             }}
           </For>
-          <Box x={Math.round(field.caret().x - scroll().x)} y={field.caret().y - top() + 1} width={STROKE} height={LINE - 2} color={c.foreground} alpha={field.caretOn() ? 1 : 0} />
+          <Box x={Math.round(caretRect().x - scroll().x)} y={caretRect().y - top() + 1} width={STROKE} height={LINE - 2} color={c.foreground} alpha={field.caretOn() ? 1 : 0} />
         </Box>
         <For each={shown()} keyed={false}>
           {(rowIdx) => {
@@ -642,14 +748,14 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
           }}
         </For>
         <Show when={focused() && visible() && !field.editing()}>
-          <Box width={props.width} height={height()} border={{ width: 1, color: c.ring }} />
+          <Box width={paneWidth()} height={height()} border={{ width: 1, color: c.ring }} />
         </Show>
       </Focusable>
       <Show when={thumb()}>
         {(th) => (
           <Focusable
             disabled={false}
-            x={props.width - sbWidth - 2}
+            x={paneWidth() - sbWidth - 2}
             y={th().y}
             width={sbWidth}
             height={th().size}

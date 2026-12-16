@@ -445,19 +445,22 @@ test("code pane soft-wraps long lines with blank continuation gutters, accurate 
   }
 
   const p = await opened();
-  const longLine = "const title = 'hello world from reel studio soft wrapping test line';";
-  const secondLine = "const end = 42;";
+  const longLine = '    barChart(stage, { name: "regions", x: 192, y: 190, w: 760, title: "Members", from: 10 });';
+  const secondLine = "    const end = 42;";
   const manyLines = `${longLine}\n${secondLine}\n${Array.from({ length: 24 }, (_, i) => `const n${i} = ${i};`).join("\n")}`;
   p.studio.typed(manyLines);
   flush();
 
-  const { root, host } = await show(() => <CodePane studio={p.studio} width={260} height={220} />);
+  const { root, host } = await show(() => <CodePane studio={p.studio} width={280} height={220} />);
   const editor = labeled(root, `Code of ${FILE}`);
   const textArea = editor.children.find((ch) => ch.get("clip") === true)!;
   const lineNodes = textArea.children.filter((ch) => ch.children.length > 0);
   // First logical line wraps across multiple visual rows before line 2 ("const end = 42;").
   const secondLineNode = lineNodes.find((n) => texts(n).includes("end"))!;
   expect(secondLineNode.get("y") as number).toBeGreaterThan(18);
+  // Continuation row of the indented logical line has hanging indentation (x > 0), not flush at x = 0.
+  const contRowNode = lineNodes.find((n) => n.get("y") === 18)!;
+  expect(contRowNode.get("x") as number).toBeGreaterThan(0);
   // Logical line numbers 1 and 2 appear in the gutter; continuation rows leave the gutter blank.
   const gutterLineNums = editor.children
     .filter((ch) => ch.get("width") === textArea.get("x") && ch.get("height") === 18)
@@ -466,14 +469,16 @@ test("code pane soft-wraps long lines with blank continuation gutters, accurate 
   expect(gutterLineNums[1]).toEqual({ y: 18, text: "" });
   expect(gutterLineNums.find((g) => g.text === "2")?.y).toBe(secondLineNode.get("y"));
 
-  // Click on the wrapped continuation row (y = 18..36, x past gutter) -> caret lands on row 1 (y = 18) and typing inserts into line 1.
+  // Click on the wrapped continuation row (y = 18..36, x past gutter + hanging indent) -> caret lands on row 1 at x >= indentPx.
   const gutterW = textArea.get("x") as number;
+  const contIndent = contRowNode.get("x") as number;
   editor.focus();
-  editor.pointerDown(gutterW + 2, 24);
-  editor.pointerUp(gutterW + 2, 24);
+  editor.pointerDown(gutterW + contIndent + 2, 24);
+  editor.pointerUp(gutterW + contIndent + 2, 24);
   flush();
   const caretBox = textArea.children.at(-1)!;
   expect(caretBox.get("y")).toBe(19); // row 1 * 18 + 1
+  expect(caretBox.get("x") as number).toBeGreaterThanOrEqual(contIndent);
 
   // ArrowUp moves to visual row 0 (y = 0 + 1); ArrowDown returns to visual row 1 (y = 18 + 1).
   host.keyDown("ArrowUp");

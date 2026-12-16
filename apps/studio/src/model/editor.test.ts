@@ -1,6 +1,5 @@
-import { wrapLines } from "@tv-ui/core";
 import { expect, test } from "vitest";
-import { indentAfter, linesOf, mapVisualLines, reveal, sliceTokens } from "./editor.ts";
+import { indentAfter, linesOf, reveal, sliceTokens, wrapCodeLines } from "./editor.ts";
 import { tokenizeLine } from "./tokens.ts";
 
 test("a new line keeps the indent, and goes deeper after an open bracket", () => {
@@ -17,33 +16,47 @@ test("lines are counted, and revealing moves as little as it takes", () => {
   expect(reveal(5, 0, 10, 100, 10)).toBe(0);
 });
 
-test("wrapped visual rows map back to logical line numbers and slice syntax tokens cleanly", () => {
+test("wrapCodeLines adds hanging indentation, prefers comma/delimiter breaks, fits within width, and slices tokens", () => {
   const measure = (s: string) => s.length * 10;
-  const line1 = 'const msg = "hello world from reel";';
-  const line2 = "superLongIdentifierWithoutSpaces";
-  const line3 = "const ok = 1;";
+  const line1 = '    barChart(stage, { name: "regions", x: 192, y: 190, w: 760, h: 380, title: "Members by region (k)", data: data.regions, from: 10 });';
+  const line2 = "  superLongIdentifierWithoutAnySpacesOrCommasOrPunctuationAtAllHere";
+  const line3 = "  const ok = 1;";
   const doc = `${line1}\n${line2}\n${line3}`;
-  // Width 180 => 18 chars max: line1 wraps at word boundaries, line2 falls back to char wrap, line3 fits.
-  const wrapped = wrapLines(doc, measure, 180);
-  const { rows, firstRowOfLine } = mapVisualLines(wrapped);
 
-  expect(rows.length).toBeGreaterThan(3);
-  expect(rows[0]).toMatchObject({ line: 1, first: true, colStart: 0 });
-  expect(rows[1]).toMatchObject({ line: 1, first: false });
-  expect(rows.filter((r) => r.line === 1).map((r) => r.text).join("")).toBe(line1);
-  // Single overlong token falls back to character wrapping.
-  const line2Rows = rows.filter((r) => r.line === 2);
-  expect(line2Rows.length).toBeGreaterThan(1);
-  expect(line2Rows[0]!.first).toBe(true);
-  expect(line2Rows.slice(1).every((r) => !r.first)).toBe(true);
-  expect(line2Rows.map((r) => r.text).join("")).toBe(line2);
-  // Line 3 starts after all wrapped rows of lines 1 & 2.
-  const line3Idx = firstRowOfLine[2]!;
-  expect(rows[line3Idx]).toMatchObject({ line: 3, first: true, text: line3 });
+  for (const width of [220, 360, 560]) {
+    const { rows, firstRowOfLine } = wrapCodeLines(doc, measure, width);
+    // Every single visual row's drawn text + hanging indent fits strictly within `width`.
+    for (const r of rows) {
+      expect(r.indentPx + measure(r.text.trimEnd())).toBeLessThanOrEqual(width);
+    }
+    // Continuation rows of line 1 have hanging indentation (4 + 2 = 6 spaces = 60px, clamped to 40% of width).
+    const line1Rows = rows.filter((r) => r.line === 1);
+    expect(line1Rows.length).toBeGreaterThan(1);
+    expect(line1Rows[0]!.first).toBe(true);
+    expect(line1Rows[0]!.indentPx).toBe(0);
+    const expectedIndent = Math.min(measure("      "), Math.floor(width * 0.4));
+    for (const cont of line1Rows.slice(1)) {
+      expect(cont.first).toBe(false);
+      expect(cont.indentPx).toBe(expectedIndent);
+    }
+    // Concatenating wrapped chunks reconstructs the exact original logical line.
+    expect(line1Rows.map((r) => r.text).join("")).toBe(line1);
+    // Single overlong token falls back to character wrapping without clipping.
+    const line2Rows = rows.filter((r) => r.line === 2);
+    expect(line2Rows.length).toBeGreaterThan(1);
+    expect(line2Rows.map((r) => r.text).join("")).toBe(line2);
+    // Line 3 index matches firstRowOfLine[2].
+    expect(rows[firstRowOfLine[2]!]!).toMatchObject({ line: 3, first: true, text: line3, indentPx: 0 });
+  }
 
-  // String token split across wrapped rows of line 1 retains its "string" kind on continuation rows.
-  const line1Tokens = tokenizeLine(line1, "code").tokens;
-  const contRow = rows[1]!;
-  const contTokens = sliceTokens(line1Tokens, contRow.colStart, contRow.colEnd);
+  // At 560px (56 chars), line 1 prefers breaking cleanly after `, ` so `w: 760,` stays intact on row 1.
+  const { rows: rows560 } = wrapCodeLines(line1, measure, 560);
+  expect(rows560[0]!.text.trimEnd().endsWith(",")).toBe(true);
+  expect(rows560[1]!.text.startsWith("w: 760")).toBe(true);
+
+  // String token split across wrapped rows retains its "string" token kind.
+  const narrow = wrapCodeLines('const msg = "hello world from reel studio";', measure, 180).rows;
+  const lineTokens = tokenizeLine('const msg = "hello world from reel studio";', "code").tokens;
+  const contTokens = sliceTokens(lineTokens, narrow[1]!.colStart, narrow[1]!.colEnd);
   expect(contTokens.some((tk) => tk.kind === "string")).toBe(true);
 });

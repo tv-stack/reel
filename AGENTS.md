@@ -39,7 +39,7 @@ task-shaped skill). Numbers: `bench/RESULTS.md`. Full API reference:
 | `packages/reel/src/node/session.ts`, `render.ts`, `mux.ts`, `server.ts` | Browser and pages, render and still, MP4 muxer (mediabunny), the static server |
 | `packages/reel/src/node/bundle.ts` | rolldown bundle of the entry, cached in `.reel/cache`; Solid JSX compile |
 | `packages/reel/src/node/daemon.ts`, `client.js`, `cli.ts` | The daemon (still, sheet, check, render), its client (plain JS: the warm path loads no TypeScript), the CLI |
-| `packages/reel/src/node/preview.ts`, `src/node/studio/` | `reel preview` / `reel studio`: serves the studio, hot reloads on save with self-write suppression, runs `reel check`, and exposes `/api/inspect`, `/api/file`, `/api/patch` (AST source patcher), `/api/assets`, and `/api/render` (export with SSE progress and cancel) |
+| `packages/reel/src/node/preview.ts`, `src/node/studio/` | `reel preview` / `reel studio`: serves the studio, hot reloads on save with self-write suppression, runs `reel check`, and exposes `/api/compositions` (list + create from template or pasted/imported code), `/api/inspect`, `/api/file`, `/api/patch` (AST source patcher), `/api/assets`, and `/api/render` (export with SSE progress and cancel) |
 | `packages/reel/src/node/errors.js` | `ReelError` and the error codes (plain JS, like client.js); printed as text or `--json` |
 | `packages/reel/src/node/check.ts`, `sourcemap.ts` | `reel check`: static checks, merging the page's problems into frame ranges, mapping stacks to `file:line` |
 | `packages/reel/src/node/init.ts` | `reel init` (templates) and `reel add-skills` |
@@ -144,12 +144,12 @@ pnpm bench:reel                                                        # reel's 
   **Static demo.** `pnpm build:studio:static` (`apps/studio/scripts/static.ts`; `--base`, `--out`,
   paths, default the examples and the bench scenes) builds the app with `VITE_REEL_STATIC=1` and
   `REEL_STUDIO_BASE=/reel-studio/`, runs a `reel studio` and a headless Chrome once, and writes each
-  composition's player (`players/<id>/`: its bundle without the source map, its public files, and a
+  composition's player (`players/<id>/`: its minified bundle without the source map, its public files, and a
   page that reads root paths from its own folder) and `compositions.json` (files, assets, check
   report, and each node's place in the source by its creation stack). Paths of the build machine
   are taken out. A composition with missing assets or a failing player is left out. The app then
   answers its API in memory (`src/api/static.ts`): a prop edit is a player override and is written
-  into the text the code pane shows, so undo and redo work; saving code, uploads, exports and
+  into the text the code pane shows, so undo and redo work; creating projects, saving code, uploads, exports and
   adding or removing layers say they need `reel studio` (`studio.local` is false).
 - **Preview.** `reel preview [paths]` serves a player for every composition
   it finds: timeline, keys (space, arrows, shift for 1 s, `l` loop), problems from `reel check`

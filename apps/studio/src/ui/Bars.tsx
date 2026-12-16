@@ -15,7 +15,7 @@ import { zoomTimeline, type TimelineView } from "./Timeline.tsx";
 
 export const TOP = metrics.topBar;
 export const TRANSPORT = metrics.transport;
-export type DialogName = "export" | "problems" | "shortcuts";
+export type DialogName = "new-project" | "export" | "problems" | "shortcuts";
 
 const MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 /** A shortcut as it is written on this machine. */
@@ -25,6 +25,7 @@ const svg = (body: string): IconData => ({ body });
 const UNDO = svg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>');
 const REDO = svg('<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>');
 const MAGNET = svg('<path d="m6 15-4-4 6.75-6.77a7.79 7.79 0 0 1 11 11L13 22l-4-4 6.39-6.36a2.14 2.14 0 0 0-3-3L6 15"/><path d="m5 8 4 4"/><path d="m12 15 4 4"/>');
+const FOLDER_PLUS = svg('<path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>');
 
 export function TopBar(props: { studio: Studio; width: number; open: (dialog: DialogName) => void }): Element {
   const theme = useTheme();
@@ -45,6 +46,11 @@ export function TopBar(props: { studio: Studio; width: number; open: (dialog: Di
           value={s.currentId()}
           placeholder={t("composition")}
           onValueChange={(id) => id !== null && void s.open(id)}
+        />
+        <IconButton
+          icon={FOLDER_PLUS}
+          label={t("newProject")}
+          onPress={() => (s.local ? props.open("new-project") : s.say("demo", "info", t("demoOnly", { what: t("demoCreate") })))}
         />
         <IconButton icon={UNDO} label={past() ? t("undoOf", { what: label(past()!.label) }) : t("undo")} shortcut={keys("Mod+Z")} disabled={!past()} onPress={s.undo} />
         <IconButton icon={REDO} label={future() ? t("redoOf", { what: label(future()!.label) }) : t("redo")} shortcut={keys("Shift+Mod+Z")} disabled={!future()} onPress={s.redo} />

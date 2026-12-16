@@ -237,6 +237,9 @@ export function createStaticApi(url: string, load: (url: string) => Promise<Stat
         problems: info.problems,
       }));
     },
+    async createComposition() {
+      throw demoOnly(t("demoCreate"));
+    },
     async inspect(id, snapshot) {
       const d = await doc(id);
       const first = d.ids.size === 0;

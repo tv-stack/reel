@@ -2,7 +2,7 @@
 // dialogs and the notices, and the keys that work wherever the focus is.
 import { createEffect, createMemo, createSignal, Show, untrack, type Element } from "solid-js";
 import { Box, FocusScope, useActiveNode, useFocus, useHost, useIsEditingText, useViewport, type HostKeyEvent, type HostNode } from "@tv-ui/base";
-import { createToaster, Tabs, Toaster, useTheme } from "@tv-ui/component";
+import { Button, createToaster, Tabs, Toaster, useTheme } from "@tv-ui/component";
 import { t, type MessageKey } from "../i18n/index.ts";
 import { cell, isNumber, stored } from "../lib/cell.ts";
 import { FIT, type View } from "../model/view.ts";
@@ -12,7 +12,7 @@ import { metrics, useLook } from "../theme.ts";
 import { Assets } from "./Assets.tsx";
 import { TOP, TopBar, TRANSPORT, TransportBar, type DialogName } from "./Bars.tsx";
 import { CodePane } from "./CodePane.tsx";
-import { ExportDialog, ProblemsDialog, QuestionDialog, ShortcutsDialog } from "./Dialogs.tsx";
+import { ExportDialog, NewProjectDialog, ProblemsDialog, QuestionDialog, ShortcutsDialog } from "./Dialogs.tsx";
 import { Inspector } from "./Inspector.tsx";
 import { Layers, removeSelected } from "./Layers.tsx";
 import { Note, Split } from "./parts.tsx";
@@ -176,7 +176,21 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
     <FocusScope ref={(n: HostNode) => void (root = n)} global ignoreWhileEditing={false} width={W()} height={viewport().height} color={c.background} onKeyDown={onKeyDown}>
       <TopBar studio={s} width={W()} open={setDialog} />
       <Box y={TOP} width={W()} height={1} color={look.frame} />
-      <Show when={!empty()} fallback={<Note y={TOP + 24} width={W()} text={t("noCompositions")} />}>
+      <Show
+        when={!empty()}
+        fallback={
+          <Box y={TOP + 24} width={W()} direction="column" gap={12} padding={[0, 16]}>
+            <Note y={0} width={W()} text={t("noCompositions")} />
+            <Show when={s.local}>
+              <Box x={16}>
+                <Button size="sm" onPress={() => setDialog("new-project")}>
+                  {t("newProject")}
+                </Button>
+              </Box>
+            </Show>
+          </Box>
+        }
+      >
         <Split
           y={TOP + 1}
           width={W()}
@@ -241,6 +255,9 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
             />
           }
         />
+      </Show>
+      <Show when={dialog() === "new-project"}>
+        <NewProjectDialog studio={s} onClose={() => setDialog(null)} />
       </Show>
       <Show when={dialog() === "export"}>
         <ExportDialog studio={s} onClose={() => setDialog(null)} />

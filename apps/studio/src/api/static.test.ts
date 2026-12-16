@@ -66,8 +66,9 @@ test("edits, undo and redo agree with the text, and what needs a server says so"
   expect((await api.api.readFile("0", "scene.ts")).text).toBe(ts);
   await api.api.writeFile("0", "scene.ts", edited, result.previousEtag);
   expect((await api.api.readFile("0", "scene.ts")).text).toBe(edited);
-  // Code typed by hand, a new layer, an export: not in the demo.
+  // Code typed by hand, a new layer, a new project, an export: not in the demo.
   await expect(api.api.writeFile("0", "scene.ts", "// typed", "")).rejects.toMatchObject({ code: "demo" });
   await expect(api.api.patch("0", { op: "deleteNode", target: target("a") }, {})).rejects.toMatchObject({ code: "demo" });
+  await expect(api.api.createComposition({ name: "new-proj", template: "title" })).rejects.toMatchObject({ code: "demo" });
   await expect(api.api.render("0", { kind: "video" })).rejects.toMatchObject({ code: "demo" });
 });

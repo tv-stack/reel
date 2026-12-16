@@ -118,6 +118,8 @@ Sizes come from tv-ui's desktop scale: `sm` 12/16 (rows, labels), `md` 14/20 (bo
 - **Shell sizes (`metrics`):** top bar 40, transport 36, panel header 32, row 24, asset row 38,
   ruler 24, track 26, splitter grab area 5 (its line 1px in the middle), dialog 480 wide with 24
   padding, dot grid step 14.
+- **Dialogs:** titles are centered (`titleAlign="center"`) and every dialog uses tv-ui's top
+  drag-to-close pill (`dragToClose()`).
 
 ## Interaction
 

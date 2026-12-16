@@ -319,5 +319,34 @@ export default defineComposition({
     await inPage("original scene back", '__studio.currentId() === "0" && __studio.index()');
   });
 
+  it("dialogs show centered titles with a drag-to-close pill that closes when dragged down", async () => {
+    const dialogOpenExpr = '(() => { const r = __studioPlace("Close"); return !!r && r.x < 1000; })()';
+    await click("Keyboard shortcuts");
+    await inPage("shortcuts dialog open", dialogOpenExpr);
+    await wait(450);
+    const closeBtn = await page.evaluate<{ x: number; y: number; width: number; height: number }>('__studioPlace("Close")');
+    // The 48px drag pill sits directly above the header, centered in the 1440px viewport.
+    const [pillX, pillY] = [720, closeBtn.y - 24];
+    // Short drag (60px) springs back and keeps the dialog open.
+    await mouse("mouseMoved", pillX, pillY);
+    await mouse("mousePressed", pillX, pillY, 1);
+    for (let i = 1; i <= 6; i++) {
+      await mouse("mouseMoved", pillX, pillY + i * 10, 1);
+      await wait(16);
+    }
+    await mouse("mouseReleased", pillX, pillY + 60);
+    await wait(500);
+    expect(await page.evaluate<boolean>(dialogOpenExpr)).toBe(true);
+    // Dragging past the threshold (280px) closes the dialog cleanly.
+    await mouse("mouseMoved", pillX, pillY);
+    await mouse("mousePressed", pillX, pillY, 1);
+    for (let i = 1; i <= 14; i++) {
+      await mouse("mouseMoved", pillX, pillY + i * 20, 1);
+      await wait(16);
+    }
+    await mouse("mouseReleased", pillX, pillY + 280);
+    await inPage("shortcuts dialog closed by drag", `!(${dialogOpenExpr})`);
+  });
+
   it("played without an error on the page", () => expect(errors).toEqual([]));
 });

@@ -3,6 +3,7 @@
 import { createEffect, createMemo, createSignal, For, Show, untrack, type Element } from "solid-js";
 import { Box, Focusable, HostList, useActiveNode, useFocus, type Color, type HostNode } from "@tv-ui/base";
 import { Button, ColorPicker, Dialog, Input, NumberInput, Popover, Progress, Select, Tabs, ThemeProvider, useTheme } from "@tv-ui/component";
+import { dragToClose } from "@tv-ui/component/dialog/drag";
 import { ApiError } from "../api/client.ts";
 import type { ExportKind, ProjectTemplate, RenderJob, RenderRequest } from "../api/types.ts";
 import { t, type MessageKey } from "../i18n/index.ts";
@@ -163,7 +164,10 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void })
     <Dialog
       open
       onOpenChange={(open) => !open && !submitting() && props.onClose()}
+      onBeforeClose={() => !submitting()}
       title={t("newProjectTitle")}
+      titleAlign="center"
+      drag={dragToClose({ label: t("close") })}
       closeLabel={t("close")}
       width={NEW_WIDTH}
       padding={PAD}
@@ -449,6 +453,8 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
       open
       onOpenChange={(open) => !open && props.onClose()}
       title={t("exportTitle")}
+      titleAlign="center"
+      drag={dragToClose({ label: t("close") })}
       closeLabel={t("close")}
       width={WIDTH}
       padding={PAD}
@@ -566,7 +572,17 @@ export function ProblemsDialog(props: { studio: Studio; onClose: () => void }): 
     props.onClose();
   };
   return (
-    <Dialog open onOpenChange={(open) => !open && props.onClose()} title={t("problemsTitle")} closeLabel={t("close")} width={W} padding={PAD} bodyHeight={all().length > 5 ? 420 : undefined}>
+    <Dialog
+      open
+      onOpenChange={(open) => !open && props.onClose()}
+      title={t("problemsTitle")}
+      titleAlign="center"
+      drag={dragToClose({ label: t("close") })}
+      closeLabel={t("close")}
+      width={W}
+      padding={PAD}
+      bodyHeight={all().length > 5 ? 420 : undefined}
+    >
       <Box direction="column" gap={6} width={inner}>
         <Show when={all().length} fallback={<Label color={c.mutedForeground}>{t("noProblems")}</Label>}>
           <For each={all()} keyed={false}>
@@ -614,7 +630,16 @@ const SHORTCUTS: [string, MessageKey][] = [
 export function ShortcutsDialog(props: { onClose: () => void }): Element {
   const c = useTheme().colors;
   return (
-    <Dialog open onOpenChange={(open) => !open && props.onClose()} title={t("shortcuts")} closeLabel={t("close")} width={WIDTH} padding={PAD}>
+    <Dialog
+      open
+      onOpenChange={(open) => !open && props.onClose()}
+      title={t("shortcuts")}
+      titleAlign="center"
+      drag={dragToClose({ label: t("close") })}
+      closeLabel={t("close")}
+      width={WIDTH}
+      padding={PAD}
+    >
       <Box direction="column" gap={6} width={INNER}>
         <For each={SHORTCUTS}>
           {([key, what]) => (
@@ -649,6 +674,8 @@ export function QuestionDialog(props: { question: Question }): Element {
       open
       onOpenChange={(open) => !open && parts.escape()}
       title={t(parts.title)}
+      titleAlign="center"
+      drag={dragToClose({ label: t("close") })}
       closeButton={false}
       closeOnPressOutside={false}
       width={560}

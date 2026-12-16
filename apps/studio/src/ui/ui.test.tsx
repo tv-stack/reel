@@ -12,7 +12,7 @@ import { DATA, fakeProject, FILE } from "../testing.ts";
 import { looks, themeName, themes, type ThemeName } from "../theme.ts";
 import { TopBar, type DialogName } from "./Bars.tsx";
 import { CodePane } from "./CodePane.tsx";
-import { NewProjectDialog, QuestionDialog } from "./Dialogs.tsx";
+import { ExportDialog, NewProjectDialog, ProblemsDialog, QuestionDialog, ShortcutsDialog } from "./Dialogs.tsx";
 import { Files } from "./Files.tsx";
 import { Inspector } from "./Inspector.tsx";
 import { Layers } from "./Layers.tsx";
@@ -291,4 +291,45 @@ test("new project dialog validates, creates from template, and displays compile 
   expect(closed2).toEqual([]);
   expect(texts2()).toEqual(expect.arrayContaining(["Unexpected token", "Line 3, column 7"]));
   void allTexts;
+});
+
+test("every studio dialog centers its title and closes when its drag pill is pulled down", async () => {
+  const prevMatchMedia = globalThis.matchMedia;
+  globalThis.matchMedia = ((q: string) => ({ matches: q === "(any-pointer: fine)" }) as MediaQueryList) as typeof matchMedia;
+  try {
+    const p = await opened();
+    const cases: { name: string; title: string; render: (onClose: () => void) => Element }[] = [
+      { name: "NewProjectDialog", title: "New project", render: (onClose) => <NewProjectDialog studio={p.studio} onClose={onClose} /> },
+      { name: "ExportDialog", title: "Export", render: (onClose) => <ExportDialog studio={p.studio} onClose={onClose} /> },
+      { name: "ProblemsDialog", title: "Problems", render: (onClose) => <ProblemsDialog studio={p.studio} onClose={onClose} /> },
+      { name: "ShortcutsDialog", title: "Keyboard shortcuts", render: (onClose) => <ShortcutsDialog onClose={onClose} /> },
+      {
+        name: "QuestionDialog",
+        title: "The file changed on disk",
+        render: (onClose) => (
+          <QuestionDialog
+            question={{ kind: "save-conflict", file: "scene.ts", useDisk: () => {}, overwrite: () => {}, cancel: onClose }}
+          />
+        ),
+      },
+    ];
+    for (const c of cases) {
+      let closed = 0;
+      const { roots, host } = await show(() => c.render(() => closed++));
+      const all = [...roots, ...((host as unknown as { overlays?: TestNode[] }).overlays ?? [])];
+      // Title sits inside a centered column (`titleAlign="center"`).
+      const titleParent = all.map((n) => n.find((x) => x.children.some((ch) => ch.text === c.title))).find(Boolean);
+      expect(titleParent?.get("align"), `${c.name} title container should be centered`).toBe("center");
+      // Drag-to-close pill is the 48px-tall strip with label "Close".
+      const pill = all.map((n) => n.find((x) => x.get("label") === "Close" && x.get("height") === 48)).find(Boolean);
+      expect(pill, `${c.name} should render a drag-to-close pill`).toBeTruthy();
+      pill!.pointerDown(100, 24);
+      pill!.pointerMove(100, 300);
+      pill!.pointerUp(100, 300);
+      flush();
+      expect(closed, `${c.name} should close when dragged down`).toBe(1);
+    }
+  } finally {
+    globalThis.matchMedia = prevMatchMedia;
+  }
 });

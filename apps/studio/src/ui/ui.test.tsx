@@ -7,8 +7,8 @@ import { cell } from "../lib/cell.ts";
 import { indexScene } from "../model/scene.ts";
 import { FIT, type View } from "../model/view.ts";
 import { createScreen } from "../player/screen.ts";
-import { fakeProject, FILE } from "../testing.ts";
-import { themes } from "../theme.ts";
+import { DATA, fakeProject, FILE } from "../testing.ts";
+import { looks, themeName, themes, type ThemeName } from "../theme.ts";
 import { CodePane } from "./CodePane.tsx";
 import { QuestionDialog } from "./Dialogs.tsx";
 import { Inspector } from "./Inspector.tsx";
@@ -22,9 +22,10 @@ async function opened() {
   await p.settle();
   return p;
 }
-const show = async (ui: () => Element) => {
+const show = async (ui: () => Element, theme: ThemeName = "dark") => {
+  themeName.set(theme);
   const host = createTestHost();
-  const m = await mount(() => <ThemeProvider theme={themes.dark}>{ui()}</ThemeProvider>, host);
+  const m = await mount(() => <ThemeProvider theme={themes[theme]}>{ui()}</ThemeProvider>, host);
   return { ...m, host };
 };
 const texts = (n: TestNode): string[] => [...(typeof n.text === "string" && n.text ? [n.text] : []), ...n.children.flatMap(texts)];
@@ -117,6 +118,8 @@ test("the code pane draws the lines in view with their numbers, and typing leave
   const before = p.files.get(FILE)!;
   expect(texts(root)).toContain("1");
   expect(texts(root)).not.toContain("40");
+  expect(labeled(root, FILE).get("label")).toBe(FILE);
+  expect(labeled(root, DATA).get("label")).toBe(DATA);
   const editor = labeled(root, `Code of ${FILE}`);
   editor.focus();
   editor.press();
@@ -124,9 +127,69 @@ test("the code pane draws the lines in view with their numbers, and typing leave
   flush();
   expect(p.studio.code.now()!.text).toBe(`${before}x`);
   expect(p.files.get(FILE)).toBe(before);
-  expect(texts(root)).toContain("Unsaved");
+  expect(labeled(root, FILE).get("label")).toBe(`${FILE} (Unsaved)`);
+  expect(labeled(root, "Save").get("disabled")).toBe(false);
   await p.studio.save();
+  flush();
   expect(p.files.get(FILE)).toBe(`${before}x`);
+  expect(labeled(root, FILE).get("label")).toBe(FILE);
+  expect(labeled(root, "Save").get("disabled")).toBe(true);
+});
+
+test("code file tabs switch between files, keep dirty indicators per file, and stay clipped without overflowing Save in dark and light themes", async () => {
+  for (const mode of ["dark", "light"] as const) {
+    const extras = {
+      "components/Header.tsx": "export const Header = () => null;",
+      "components/Footer.tsx": "export const Footer = () => null;",
+      "lib/palette.ts": "export const ink = '#fff';",
+      "lib/timing.ts": "export const fps = 30;",
+      "styles/tokens.json": '{"gap": 12}',
+    };
+    const p = fakeProject({ layers: [{ name: "title", x: 100, y: 100, w: 200, h: 100, text: "Hello" }] }, { title: "Demo" }, extras);
+    await p.studio.start();
+    await p.settle();
+    const width = 320;
+    const { root } = await show(() => <CodePane studio={p.studio} width={width} height={220} />, mode);
+
+    const sceneTab = labeled(root, FILE);
+    const dataTab = labeled(root, DATA);
+    expect(sceneTab.get("cursor")).toBe("pointer");
+    expect(dataTab.get("cursor")).toBe("pointer");
+    expect((sceneTab.get("style") as { radius?: number; color?: string }).radius).toBe(0);
+    expect((sceneTab.get("style") as { color?: string }).color).toBe(themes[mode].colors.surface);
+    expect((dataTab.get("style") as { color?: string }).color).toBe("#00000000");
+
+    // Edit scene.ts, then switch to data.json: scene.ts keeps its dirty indicator while data.json becomes active.
+    p.studio.typed(`${p.files.get(FILE)!}\n// dirty`);
+    flush();
+    expect(labeled(root, FILE).get("label")).toBe(`${FILE} (Unsaved)`);
+    dataTab.click();
+    await settle(p);
+    expect(p.studio.code.now()!.path).toBe(DATA);
+    expect(labeled(root, `Code of ${DATA}`)).toBeTruthy();
+    expect(labeled(root, FILE).get("label")).toBe(`${FILE} (Unsaved)`);
+    expect(labeled(root, DATA).get("label")).toBe(DATA);
+    expect((labeled(root, DATA).get("style") as { color?: string }).color).toBe(themes[mode].colors.surface);
+
+    // Header layout: clipped tab strip sits left of the pinned Save area, never exceeding the pane width.
+    const header = root.children[0]!;
+    expect(header.get("color")).toBe(looks[mode].canvas);
+    const clipStrip = header.children[1]!;
+    const actionsBox = header.children[2]!;
+    expect(clipStrip.get("clip")).toBe(true);
+    const stripW = clipStrip.get("width") as number;
+    const actionsX = actionsBox.get("x") as number;
+    const actionsW = actionsBox.get("width") as number;
+    expect(stripW).toBe(actionsX);
+    expect(actionsX + actionsW).toBe(width);
+
+    // Switching to the last file reveals it by scrolling the tab list horizontally inside the clipped strip.
+    await p.studio.openFile("styles/tokens.json");
+    await settle(p);
+    const tabList = clipStrip.children[1]!;
+    expect(tabList.get("x") as number).toBeLessThan(0);
+  }
+  themeName.set("dark");
 });
 
 test("a conflict shows its choices, and Escape overwrites nothing", async () => {

@@ -27,9 +27,10 @@ ngay ở khung xem trước. Không có file dự án riêng. Nếu chỉ cần 
   đoạn khác; nút nam châm tắt việc đó.
 - **Thuộc tính** của lớp đang chọn. Khi không chọn gì, đây là thuộc tính của chính video: kích
   thước, số khung, tốc độ khung, màu nền.
-- **Mã** có tô màu cú pháp, số dòng và các vấn đề `reel check` tìm thấy. Chỉ có một con trỏ và
-  không có gợi ý mã: khi viết nhiều, hãy mở trình soạn mã của bạn bên cạnh. File lưu ở đó được đọc
-  lại ở đây.
+- **Mã** hiện các file của composition (`scene.ts`, `data.json`, và các module cục bộ) theo từng
+  tab trên thanh đầu khung, kèm tô màu cú pháp, số dòng và các vấn đề `reel check` tìm thấy. File có
+  chỉnh sửa chưa lưu sẽ hiện dấu báo trên tab. Chỉ có một con trỏ và không có gợi ý mã: khi viết
+  nhiều, hãy mở trình soạn mã của bạn bên cạnh. File lưu ở đó được đọc lại ở đây.
 
 Kéo đường ngăn giữa các khung để đổi kích thước. Studio nhớ kích thước, giao diện (tối hoặc sáng) và
 ngôn ngữ (tiếng Anh hoặc tiếng Việt).

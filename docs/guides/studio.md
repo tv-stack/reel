@@ -26,9 +26,10 @@ is no project file. For a plain player without the editor, use [`reel preview`](
   playhead and the other clips; the magnet turns that off.
 - **The inspector** has the selected layer's props. With nothing selected it has the video's own:
   size, frames, frame rate, background.
-- **The code** has syntax colors, line numbers and the problems `reel check` found. It is one
-  caret and no completion: for long work keep your own editor open next to the studio. A file saved
-  there is read again here.
+- **The code** shows the composition's files (`scene.ts`, `data.json`, and any local modules) as
+  tabs across its header, with syntax colors, line numbers and the problems `reel check` found.
+  Files with unsaved edits carry a marker on their tab. It is one caret and no completion: for long
+  work keep your own editor open next to the studio. A file saved there is read again here.
 
 Drag the lines between panes to resize them. The studio keeps the sizes, the theme (dark or light)
 and the language (English or Vietnamese).

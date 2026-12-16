@@ -207,3 +207,22 @@ test("an export reports its progress and its end; a stopped one is not a failure
   expect(s.jobs.now()[0]!.status).toBe("cancelled");
   expect(s.notice.now()).toMatchObject({ key: "exportCancelled", tone: "info" });
 });
+
+test("dirtyFiles tracks unsaved edits across file switches until saved or discarded", async () => {
+  const p = await opened();
+  const s = p.studio;
+  expect([...s.dirtyFiles.now()]).toEqual([]);
+  s.typed(`${p.files.get(FILE)!}\n`);
+  expect([...s.dirtyFiles.now()]).toEqual([FILE]);
+  await s.openFile(DATA);
+  expect(s.code.now()!.path).toBe(DATA);
+  expect([...s.dirtyFiles.now()]).toEqual([FILE]);
+  s.typed(p.files.get(DATA)!.replace("From data", "Edited data"));
+  expect([...s.dirtyFiles.now()].toSorted()).toEqual([DATA, FILE]);
+  await s.save();
+  await p.settle();
+  expect([...s.dirtyFiles.now()]).toEqual([FILE]);
+  await s.openFile(FILE);
+  s.discard();
+  expect([...s.dirtyFiles.now()]).toEqual([]);
+});

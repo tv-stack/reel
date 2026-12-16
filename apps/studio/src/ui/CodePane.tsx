@@ -2,18 +2,22 @@
 // tv-ui's text field behavior (caret, selection, clipboard, input methods) and keeps a scroll of its
 // own, so a long file draws only the lines in view.
 import { createEffect, createMemo, createSignal, For, Show, untrack, type Element } from "solid-js";
-import { Box, createTextField, Focusable, Text, useFocusVisible, useMeasureText, type Color, type HostKeyEvent, type HostNode } from "@tv-ui/base";
-import { Button, Select, useTheme } from "@tv-ui/component";
+import { Box, createTextField, Focusable, HostList, Text, useFocusVisible, useMeasureText, type Color, type HostKeyEvent, type HostNode } from "@tv-ui/base";
+import { Button, useTheme } from "@tv-ui/component";
 import { t } from "../i18n/index.ts";
 import { indentAfter, linesOf, reveal as revealIn } from "../model/editor.ts";
 import { createHighlighter, type TokenKind } from "../model/tokens.ts";
 import type { CodeFile, Studio } from "../studio.ts";
 import { codeColors, cursors, LINE as STROKE, metrics, MONO, themeName, useLook } from "../theme.ts";
-import { createDrag, HEADER, Label, Note, WheelArea, type WheelMove } from "./parts.tsx";
+import { CLEAR, createDrag, HEADER, Label, Note, WheelArea, type WheelMove } from "./parts.tsx";
 
 const SIZE = metrics.codeSize;
 const LINE = metrics.codeLine;
 const STRIP = metrics.codeStrip;
+const TAB_PAD_X = 12;
+const TAB_MAX = 200;
+const DIRTY_DOT = 6;
+const DIRTY_GAP = 6;
 
 export interface CodePaneProps {
   studio: Studio;
@@ -27,7 +31,10 @@ export function CodePane(props: CodePaneProps): Element {
   const c = theme.colors;
   const look = useLook();
   const { studio: s } = props;
+  const measureText = useMeasureText();
+  const measureTab = (text: string) => measureText(text, { fontFamily: theme.typography.fontFamily, fontSize: theme.typography.sm.fontSize });
   const dirty = () => !!s.code() && s.code()!.text !== s.code()!.disk;
+  const activePath = () => s.code()?.path ?? null;
   // The composition's own file, the files its layers are written in, and its data.
   const files = createMemo(
     () => {
@@ -39,28 +46,85 @@ export function CodePane(props: CodePaneProps): Element {
     },
     { equals: (a, b) => a.join("\n") === b.join("\n") },
   );
+  const actionsWidth = createMemo(() => Math.max(60, Math.ceil(measureTab(t("saveFile"))) + 32));
+  const stripWidth = () => Math.max(0, props.width - actionsWidth());
+  const tabLayouts = createMemo(() => {
+    const maxTab = Math.max(64, Math.min(TAB_MAX, stripWidth() || TAB_MAX));
+    const dirtySet = s.dirtyFiles();
+    let x = 0;
+    return files().map((path) => {
+      const isDirty = dirtySet.has(path);
+      const dotSpace = isDirty ? DIRTY_DOT + DIRTY_GAP : 0;
+      const textW = Math.ceil(measureTab(path));
+      const maxTextW = Math.max(24, maxTab - 2 * TAB_PAD_X - dotSpace - STROKE);
+      const shownTextW = Math.min(textW, maxTextW);
+      const width = TAB_PAD_X + shownTextW + dotSpace + TAB_PAD_X + STROKE;
+      const item = { path, x, width, cut: textW > maxTextW ? maxTextW : undefined, dirty: isDirty };
+      x += width;
+      return item;
+    });
+  });
+  const totalTabsWidth = () => {
+    const last = tabLayouts().at(-1);
+    return last ? last.x + last.width : 0;
+  };
+  const maxTabScroll = () => Math.max(0, totalTabsWidth() - stripWidth());
+  const [rawTabScroll, setRawTabScroll] = createSignal(0, { ownedWrite: true });
+  const tabScroll = () => Math.min(rawTabScroll(), maxTabScroll());
+  const scrollTabsTo = (next: number) => setRawTabScroll(Math.max(0, Math.min(next, maxTabScroll())));
+  const revealTab = (path: string) => {
+    const item = untrack(tabLayouts).find((entry) => entry.path === path);
+    if (!item) return;
+    const view = untrack(stripWidth);
+    if (view <= 0) return;
+    scrollTabsTo(revealIn(untrack(tabScroll), item.x, item.x + item.width, view, 16));
+  };
+  createEffect(
+    () => activePath(),
+    (path) => {
+      if (path) untrack(() => revealTab(path));
+    },
+  );
+  const onTabWheel = ({ dx, dy, zoom }: WheelMove) => {
+    if (zoom || maxTabScroll() <= 0) return;
+    const delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+    if (delta) scrollTabsTo(tabScroll() + delta);
+  };
+  const activeIndex = () => Math.max(0, files().indexOf(activePath() ?? ""));
   const outside = () => !!s.code()?.outside;
   return (
     <Box width={props.width} height={props.height} color={c.surface}>
-      <Box width={props.width} height={HEADER} direction="row" align="center" justify="space-between" padding={[0, 6, 0, 8]}>
-        <Select
-          size="sm"
-          width={Math.max(80, Math.min(260, props.width - 120))}
-          items={files().map((f) => ({ value: f, label: f }))}
-          value={s.code()?.path ?? null}
-          placeholder={t("file")}
-          onValueChange={(v) => v !== null && void s.openFile(v)}
-        />
-        <Box direction="row" align="center" gap={8}>
-          <Show when={dirty()}>
-            <Label color={c.warning}>{t("unsaved")}</Label>
+      <Box width={props.width} height={HEADER} color={look.canvas}>
+        <Box y={HEADER - STROKE} width={props.width} height={STROKE} color={look.hairline} />
+        <Box width={stripWidth()} height={HEADER} clip>
+          <WheelArea width={stripWidth()} height={HEADER} onWheel={onTabWheel} />
+          <HostList x={-tabScroll()} y={0} width={totalTabsWidth()} height={HEADER} orientation="horizontal" scroll="none" selected={activeIndex()}>
+            <For each={tabLayouts()} keyed={(tab) => tab.path}>
+              {(tab) => (
+                <FileTab
+                  path={tab().path}
+                  width={tab().width}
+                  cut={tab().cut}
+                  active={activePath() === tab().path}
+                  dirty={tab().dirty}
+                  onSelect={() => void s.openFile(tab().path)}
+                  onFocus={() => revealTab(tab().path)}
+                />
+              )}
+            </For>
+          </HostList>
+        </Box>
+        <Box x={stripWidth()} y={0} width={actionsWidth()} height={HEADER - STROKE} color={look.canvas}>
+          <Show when={maxTabScroll() > 0}>
+            <Box x={0} y={0} width={STROKE} height={HEADER - STROKE} color={look.hairline} />
           </Show>
-          <Button size="sm" variant={dirty() ? "primary" : "secondary"} disabled={!dirty()} onPress={() => void s.save()}>
-            {t("saveFile")}
-          </Button>
+          <Box width={actionsWidth()} height={HEADER - STROKE} direction="row" align="center" justify="end" padding={[0, 6, 0, 8]}>
+            <Button size="sm" variant={dirty() ? "primary" : "secondary"} disabled={!dirty()} onPress={() => void s.save()}>
+              {t("saveFile")}
+            </Button>
+          </Box>
         </Box>
       </Box>
-      <Box y={HEADER - 1} width={props.width} height={1} color={look.hairline} />
       <Show when={outside()}>
         <Box y={HEADER} width={props.width} height={STRIP} direction="row" align="center" justify="space-between" padding={[0, 6, 0, 12]} color={c.muted}>
           <Label width={Math.max(60, props.width - 190)} color={c.warning}>{t("fileChanged")}</Label>
@@ -73,6 +137,57 @@ export function CodePane(props: CodePaneProps): Element {
         {(path) => <Editor {...props} path={path} top={HEADER + (outside() ? STRIP : 0)} />}
       </Show>
     </Box>
+  );
+}
+
+interface FileTabProps {
+  path: string;
+  width: number;
+  cut?: number;
+  active: boolean;
+  dirty: boolean;
+  onSelect: () => void;
+  onFocus: () => void;
+}
+
+function FileTab(props: FileTabProps): Element {
+  const theme = useTheme();
+  const c = theme.colors;
+  const look = useLook();
+  const [hovered, setHovered] = createSignal(false);
+  const height = () => (props.active ? HEADER : HEADER - STROKE);
+  const ink = () => (props.active || hovered() ? c.foreground : c.mutedForeground);
+  const label = () => (props.dirty ? `${props.path} (${t("unsaved")})` : props.path);
+  return (
+    <Focusable
+      width={props.width}
+      height={height()}
+      cursor={cursors.action}
+      label={label()}
+      onPress={() => props.onSelect()}
+      onHover={(e) => setHovered(!!e)}
+      onFocusChange={(on) => {
+        if (on) props.onFocus();
+      }}
+      style={{
+        radius: theme.radius.sm,
+        color: props.active ? c.surface : CLEAR,
+        border: { width: 0, color: c.ring },
+        $hover: { color: props.active ? c.surface : c.muted },
+        $focus: { border: { width: STROKE, color: c.ring } },
+      }}
+    >
+      <Show when={props.active}>
+        <Box x={0} y={0} width={props.width - STROKE} height={STROKE} color={look.accent} />
+      </Show>
+      <Box x={0} y={0} width={props.width - STROKE} height={HEADER - STROKE} direction="row" align="center" padding={[0, TAB_PAD_X]} gap={DIRTY_GAP}>
+        <Label width={props.cut} color={ink()}>{props.path}</Label>
+        <Show when={props.dirty}>
+          <Box width={DIRTY_DOT} height={DIRTY_DOT} color={c.warning} />
+        </Show>
+      </Box>
+      <Box x={props.width - STROKE} y={0} width={STROKE} height={height()} color={look.hairline} />
+    </Focusable>
   );
 }
 

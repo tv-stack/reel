@@ -90,6 +90,8 @@ export function createStudio(o: StudioOptions) {
   const history = cell<History>(emptyHistory);
   const busy = cell(false);
   const code = cell<CodeFile | null>(null);
+  /** Relative paths of files in the current composition with unsaved code edits. */
+  const dirtyFiles = cell<ReadonlySet<string>>(new Set());
   /** A place to show in the code pane: a new object each time it is asked for. */
   const reveal = cell<{ line: number; column: number } | null>(null);
   const assets = cell<readonly Asset[]>([]);
@@ -696,10 +698,20 @@ export function createStudio(o: StudioOptions) {
   // ---- The code pane ----
 
   const codeKey = (id: string, path: string) => `${id}:${path}`;
+  const syncDirty = (id: string | null) => {
+    const prefix = id ? `${id}:` : null;
+    const next = new Set<string>();
+    if (prefix) {
+      for (const [k, f] of codes) if (k.startsWith(prefix) && f.text !== f.disk) next.add(f.path);
+    }
+    const prev = dirtyFiles.now();
+    if (prev.size !== next.size || [...next].some((p) => !prev.has(p))) dirtyFiles.set(next);
+  };
   const setCode = (next: CodeFile | null) => {
     const id = currentId.now();
     if (id && next) codes.set(codeKey(id, next.path), next);
     code.set(next);
+    syncDirty(id);
   };
   /** A file the studio wrote itself: the pane shows the new text when it had no edits of its own. */
   function followCode(id: string, path: string, text: string, etag: string): void {
@@ -707,7 +719,10 @@ export function createStudio(o: StudioOptions) {
     if (!known) return;
     const next = known.text === known.disk ? { ...known, text, disk: text, etag, outside: null } : { ...known, outside: { text, etag } };
     codes.set(codeKey(id, path), next);
-    if (currentId.now() === id && code.now()?.path === path) code.set(next);
+    if (currentId.now() === id) {
+      if (code.now()?.path === path) code.set(next);
+      syncDirty(id);
+    }
   }
   async function openFile(path: string, at?: { line: number; column: number }): Promise<void> {
     const id = currentId.now();
@@ -771,7 +786,10 @@ export function createStudio(o: StudioOptions) {
         // Typed on while it was written: that stays unsaved.
         const next: CodeFile = { path: open.path, text: latest?.text ?? open.text, disk: open.text, etag: result.etag, outside: null };
         codes.set(codeKey(id, open.path), next);
-        if (currentId.now() === id && code.now()?.path === open.path) code.set(next);
+        if (currentId.now() === id) {
+          if (code.now()?.path === open.path) code.set(next);
+          syncDirty(id);
+        }
         // The next edit waits for the scene of this text.
         void enqueue(() => shownAfterWrite(id, result.version));
         return true;
@@ -936,6 +954,7 @@ export function createStudio(o: StudioOptions) {
     report.set(info.problems);
     assets.set([]);
     code.set(null);
+    syncDirty(id);
     changed();
     await Promise.all([info.version > 0 ? load(info) : Promise.resolve(loading.set(false)), openFile(info.entry), readAssets()]);
   }
@@ -989,6 +1008,7 @@ export function createStudio(o: StudioOptions) {
     history,
     busy,
     code,
+    dirtyFiles: dirtyFiles as Cell<ReadonlySet<string>>,
     reveal,
     assets,
     jobs,

@@ -87,6 +87,8 @@ export function createStudio(o: StudioOptions) {
   const online = cell(true);
   /** Values being edited, by item key: what the fields show until the scene has them. */
   const live = cell<ReadonlyMap<string, Record<string, unknown>>>(new Map());
+  /** Per-node preview visibility overrides for multi-node helper children (`sharedSourceCount > 1`). */
+  const hiddenOverrides = cell<ReadonlyMap<string, boolean>>(new Map());
   const history = cell<History>(emptyHistory);
   const busy = cell(false);
   const code = cell<CodeFile | null>(null);
@@ -111,6 +113,27 @@ export function createStudio(o: StudioOptions) {
   let opening = 0;
   let sceneVersion = -1;
 
+  /** Counts how many nodes in `scene` come from the same source call site (`file:line:column`). */
+  const sharedSourceCount = (scene: SceneIndex, item: Item): number => {
+    const src = item.node.source;
+    if (!src) return 0;
+    let count = 0;
+    for (const other of scene.all) {
+      const otherSrc = other.node.source;
+      if (otherSrc && otherSrc.file === src.file && otherSrc.line === src.line && otherSrc.column === src.column) count++;
+    }
+    return count;
+  };
+  /** Applies active per-node preview visibility overrides to `target`. */
+  const applyHiddenOverrides = (target: Player | null, scene: SceneIndex | null) => {
+    if (!target || !scene || !hiddenOverrides.now().size) return;
+    const list: { nodeId: number; props: Record<string, unknown> }[] = [];
+    for (const [k, hidden] of hiddenOverrides.now()) {
+      const item = scene.byKey.get(k);
+      if (item) list.push({ nodeId: item.node.id, props: { hidden } });
+    }
+    if (list.length) target.override(list);
+  };
   const current = (): CompositionInfo | null => compositions.now().find((c) => c.id === currentId.now()) ?? null;
   const say = (key: NoticeKey, tone: Notice["tone"] = "info", detail?: string) => notice.set({ key, tone, ...(detail ? { detail } : {}) });
   const messageOf = (e: unknown) => (e instanceof Error ? e.message : ((e as ReelProblem | null)?.message ?? String(e)));
@@ -221,11 +244,21 @@ export function createStudio(o: StudioOptions) {
       if (key && !key.startsWith("audio:")) selected.set(moved.get(key) ?? null);
       else if (key && Number(key.slice(6)) >= scene.audioTracks.length) selected.set(null);
       if (draft) draft.key = draft.key.startsWith("audio:") ? draft.key : (moved.get(draft.key) ?? draft.key);
+      const prevHidden = hiddenOverrides.now();
+      if (prevHidden.size) {
+        const remapped = new Map<string, boolean>();
+        for (const [k, v] of prevHidden) {
+          const mapped = moved.get(k);
+          if (mapped) remapped.set(mapped, v);
+        }
+        hiddenOverrides.set(remapped);
+      }
       // Values written by now show in the scene itself; only the edit still going on stays on top.
       live.set(new Map(draft ? [[draft.key, draft.props]] : []));
       const item = draft && after.byKey.get(draft.key);
       if (draft && item) from.override([{ nodeId: item.node.id, props: draft.props }]);
     }
+    applyHiddenOverrides(from, after);
     sceneVersion = at;
     index.set(after);
   }
@@ -421,6 +454,7 @@ export function createStudio(o: StudioOptions) {
     if (!id || !scene) return;
     const giveUp = () => {
       player?.clear();
+      applyHiddenOverrides(player, index.now());
       live.set(new Map());
     };
     if (error.now()) {
@@ -516,6 +550,7 @@ export function createStudio(o: StudioOptions) {
     draft = null;
     live.set(new Map());
     player?.clear();
+    applyHiddenOverrides(player, index.now());
   }
 
   /** The patches that write `props` of a node: one per file they are in, the data files first. */
@@ -539,6 +574,24 @@ export function createStudio(o: StudioOptions) {
 
   /** Writes props of an item at once (a switch, a choice, a color picked). */
   function setProps(key: string, props: Record<string, unknown>, label: string): void {
+    const propKeys = Object.keys(props);
+    const scene = index.now();
+    const item = scene?.byKey.get(key);
+    // Multi-node helper calls (e.g. barChart/lineChart/pieChart) create many nodes from one source
+    // call site: toggling `hidden` uses a per-node preview override so only that node hides and the
+    // shared helper call in source is left untouched.
+    if (propKeys.length === 1 && propKeys[0] === "hidden" && scene && item && sharedSourceCount(scene, item) > 1) {
+      const next = props.hidden === true;
+      const sourceHidden = item.node.source?.props.hidden?.value === true;
+      hiddenOverrides.update((m) => {
+        const copy = new Map(m);
+        if (next === sourceHidden) copy.delete(key);
+        else copy.set(key, next);
+        return copy;
+      });
+      player?.override([{ nodeId: item.node.id, props: { hidden: next } }]);
+      return;
+    }
     preview(key, props, label);
     commit();
   }
@@ -973,6 +1026,7 @@ export function createStudio(o: StudioOptions) {
     history.set(histories.get(id) ?? emptyHistory);
     selected.set(null);
     live.set(new Map());
+    hiddenOverrides.set(new Map());
     index.set(null);
     config.set(null);
     frame.set(0);
@@ -1054,6 +1108,7 @@ export function createStudio(o: StudioOptions) {
     loading,
     online,
     live,
+    hiddenOverrides: hiddenOverrides as Cell<ReadonlyMap<string, boolean>>,
     history,
     busy,
     code,

@@ -277,6 +277,29 @@ describe.skipIf(!ready)("the studio app", { timeout: 90_000 }, () => {
     await key("z", CONTROL);
     await inPage("format undone with Ctrl+Z", `__studio.code().text === ${JSON.stringify(unformattedScene)} && !__studioPlace('scene.ts (Unsaved)')`);
 
+    // Hiding a single multi-node chart child (`regions bar Oceania`) hides only that child via per-node override,
+    // without hiding siblings or writing `hidden` into `barChart(...)` in charts/scene.ts.
+    const chartsSceneBeforeHide = readFileSync(chartsFile, "utf8");
+    await page.evaluate("__studio.seek(120)");
+    await inPage("charts grown in at frame 120", '__studio.index().all.find((i) => i.node.label === "regions bar Oceania")?.node.props.hidden === false');
+    const oceaniaKey = await page.evaluate<string>(`__studio.index().all.find((i) => i.node.label === "regions bar Oceania").key`);
+    await page.evaluate(`__studio.select(${JSON.stringify(oceaniaKey)})`);
+    await inPage("Oceania layer expanded and visible", "!!__studioPlace('regions bar Oceania')");
+    await wait(200);
+    const oceaniaRowPlace = await page.evaluate<{ x: number; y: number; width: number; height: number }>(`__studioPlace("regions bar Oceania")`);
+    // The trailing eye button sits immediately to the right of the row's main focusable.
+    const [eyeX, eyeY] = [oceaniaRowPlace.x + oceaniaRowPlace.width + 14, oceaniaRowPlace.y + oceaniaRowPlace.height / 2];
+    await mouse("mouseMoved", eyeX, eyeY);
+    await mouse("mousePressed", eyeX, eyeY, 1);
+    await mouse("mouseReleased", eyeX, eyeY);
+    await inPage("only Oceania hidden override active", `__studio.hiddenOverrides().get(${JSON.stringify(oceaniaKey)}) === true && __studio.hiddenOverrides().size === 1`);
+    expect(readFileSync(chartsFile, "utf8")).toBe(chartsSceneBeforeHide);
+    // Toggle back to visible cleanly.
+    await mouse("mousePressed", eyeX, eyeY, 1);
+    await mouse("mouseReleased", eyeX, eyeY);
+    await inPage("Oceania override cleared", "__studio.hiddenOverrides().size === 0");
+    await page.evaluate("__studio.select(null)");
+
     await click("Show file list");
     await inPage("docked file list open with splitter and data.json", "!!__studioPlace('Hide file list') && !!__studioPlace('Resize file list') && !!__studioPlace('data.json')");
     const openLayout = await page.evaluate<{

@@ -7,6 +7,7 @@ import { ThemeProvider } from "@tv-ui/component";
 import { ApiError } from "../api/client.ts";
 import { cell } from "../lib/cell.ts";
 import { indexScene } from "../model/scene.ts";
+import { node, scene as makeScene } from "../model/testing.ts";
 import { FIT, type View } from "../model/view.ts";
 import { createScreen } from "../player/screen.ts";
 import { DATA, fakeProject, FILE } from "../testing.ts";
@@ -74,6 +75,44 @@ test("layers list the front-most first, highlight the full row width on hover an
   flush();
   expect(p.studio.selected.now()).toBe("0");
   expect(titleRowBox.get("color")).toBe(themes.dark.colors.focus);
+});
+
+test("toggling one layer's eye button hides only that node for multi-node helpers and never remounts sibling eye icons", async () => {
+  const p = await opened();
+  const sharedSource = { file: FILE, absFile: `/p/${FILE}`, line: 16, column: 5, syntax: "stage-call" as const, etag: "e1", props: {} };
+  const barAmericas = { ...node("regions bar Americas", { id: 11 }), source: sharedSource };
+  const barOceania = { ...node("regions bar Oceania", { id: 12 }), source: sharedSource };
+  const regionsGroup = { ...node("regions", { id: 10, children: [barAmericas, barOceania] }), source: sharedSource };
+  const heading = { ...node("heading", { id: 1, props: { text: "Title" } }), source: { file: FILE, absFile: `/p/${FILE}`, line: 2, column: 1, syntax: "stage-call" as const, etag: "e1", props: {} } };
+  p.studio.index.set(indexScene(makeScene([heading, regionsGroup])));
+
+  const { root } = await show(() => <Layers studio={p.studio} width={240} height={300} />);
+  // Expand `regions` so both child rows and `heading` are visible simultaneously.
+  const regionsRow = labeled(root, "regions");
+  regionsRow.pointerDown(10, 12);
+  flush();
+
+  const rowsList = root.children[1]!.children[0]!;
+  const rowByName = (name: string) => rowsList.children.find((r) => texts(r).includes(name))!;
+  const oceaniaRow = rowByName("regions bar Oceania");
+  const americasRow = rowByName("regions bar Americas");
+  const headingRow = rowByName("heading");
+  const oceaniaEye = labeled(oceaniaRow, "Hide");
+  const americasEye = labeled(americasRow, "Hide");
+  const headingEye = labeled(headingRow, "Hide");
+  const americasIcon = americasEye.children[0]!;
+  const headingIcon = headingEye.children[0]!;
+
+  // Click eye on `regions bar Oceania` -> only Oceania switches to "Show", siblings & parent stay "Hide",
+  // zero patches sent to scene.ts, and sibling IconButton + Icon host nodes keep exact object identity (no flicker).
+  oceaniaEye.click();
+  flush();
+  expect(p.patches).toHaveLength(0);
+  expect(labeled(oceaniaRow, "Show")).toBe(oceaniaEye);
+  expect(labeled(americasRow, "Hide")).toBe(americasEye);
+  expect(labeled(headingRow, "Hide")).toBe(headingEye);
+  expect(americasEye.children[0]).toBe(americasIcon);
+  expect(headingEye.children[0]).toBe(headingIcon);
 });
 
 test("the inspector edits a literal, and says why an expression is read-only", async () => {

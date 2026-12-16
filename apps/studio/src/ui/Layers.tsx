@@ -92,12 +92,19 @@ export function Layers(props: { studio: Studio; width: number; height: number; h
     return false;
   };
   const hiddenField = { prop: "hidden", type: "boolean", initial: false } as const;
-  const hiddenOf = (key: string) => {
+  const canHideOf = (key: string): boolean => {
     const item = s.index()?.byKey.get(key);
-    if (!item || item.kind === "sequence" || item.kind === "cover") return null;
-    const state = fieldState(item.node, hiddenField, false);
-    if (state.locked) return null;
-    return { item, hidden: (s.live().get(key)?.hidden ?? state.value) === true };
+    if (!item || item.kind === "sequence" || item.kind === "cover") return false;
+    return !fieldState(item.node, hiddenField, false).locked;
+  };
+  const isHiddenOf = (key: string): boolean => {
+    const override = s.hiddenOverrides().get(key);
+    if (override !== undefined) return override;
+    const liveHidden = s.live().get(key)?.hidden;
+    if (liveHidden !== undefined) return liveHidden === true;
+    const item = s.index()?.byKey.get(key);
+    if (!item) return false;
+    return fieldState(item.node, hiddenField, false).value === true;
   };
   const add = (kind: "view" | "text" | "sequence") => {
     const name = nextName(s, kind === "view" ? "box" : kind);
@@ -142,7 +149,11 @@ export function Layers(props: { studio: Studio; width: number; height: number; h
             <For each={flat()} keyed={(r) => r.item.value}>
               {(row) => {
                 const key = untrack(row).item.value;
-                const h = () => hiddenOf(key);
+                // Primitive boolean memos keep sibling rows and eye IconButtons completely untouched
+                // when another row's visibility or selection changes (prevents SVG icon flicker).
+                const selected = createMemo(() => s.selected() === key);
+                const canHide = createMemo(() => canHideOf(key));
+                const isHidden = createMemo(() => (canHide() ? isHiddenOf(key) : false));
                 let node: HostNode | undefined;
                 onCleanup(() => {
                   if (node && rowNodes.get(key) === node) rowNodes.delete(key);
@@ -151,13 +162,13 @@ export function Layers(props: { studio: Studio; width: number; height: number; h
                   <LayerRow
                     row={row()}
                     width={props.width}
-                    selected={s.selected() === key}
-                    hidden={h()}
+                    selected={selected()}
+                    canHide={canHide()}
+                    hidden={isHidden()}
                     onSelect={() => s.select(key)}
                     onToggleExpand={() => toggleExpand(key, !row().expanded)}
                     onToggleHidden={() => {
-                      const cur = h();
-                      if (cur) s.setProps(key, { hidden: !cur.hidden }, t("edit_prop", { prop: t("prop_hidden"), name: row().item.label }));
+                      if (canHide()) s.setProps(key, { hidden: !isHidden() }, t("edit_prop", { prop: t("prop_hidden"), name: row().item.label }));
                     }}
                     onKeyDown={(e) => onRowKeyDown(row())(e)}
                     ref={(n) => {
@@ -180,7 +191,8 @@ function LayerRow(props: {
   row: TreeRow<TreeViewItem>;
   width: number;
   selected: boolean;
-  hidden: { hidden: boolean } | null;
+  canHide: boolean;
+  hidden: boolean;
   onSelect: () => void;
   onToggleExpand: () => void;
   onToggleHidden: () => void;
@@ -199,7 +211,7 @@ function LayerRow(props: {
   const ink = () => (focused() && visible() ? c.focusForeground! : props.selected || hovered() ? c.foreground : c.mutedForeground);
   const iconInk = () => (focused() && visible() ? c.focusForeground! : props.selected ? c.foreground : c.mutedForeground);
   const left = () => 8 + props.row.depth * 12;
-  const mainWidth = () => Math.max(0, props.width - (props.hidden ? TRAILING_W : 0));
+  const mainWidth = () => Math.max(0, props.width - (props.canHide ? TRAILING_W : 0));
   return (
     <Box width={props.width} height={ROW} color={fill()}>
       <HostList orientation="horizontal" width={props.width} height={ROW} align="center" scroll="none">
@@ -245,19 +257,17 @@ function LayerRow(props: {
             </Label>
           </Box>
         </Focusable>
-        <Show when={props.hidden}>
-          {(h) => (
-            <Box width={TRAILING_W} height={ROW} direction="row" align="center" justify="end" padding={[0, 2, 0, 0]}>
-              <IconButton
-                size={EYE_SIZE}
-                icon={h().hidden ? eyeOff : eye}
-                hoverColor={c.secondary}
-                onHover={setHoveredEye}
-                label={t(h().hidden ? "showLayer" : "hideLayer")}
-                onPress={() => props.onToggleHidden()}
-              />
-            </Box>
-          )}
+        <Show when={props.canHide}>
+          <Box width={TRAILING_W} height={ROW} direction="row" align="center" justify="end" padding={[0, 2, 0, 0]}>
+            <IconButton
+              size={EYE_SIZE}
+              icon={props.hidden ? eyeOff : eye}
+              hoverColor={c.secondary}
+              onHover={setHoveredEye}
+              label={t(props.hidden ? "showLayer" : "hideLayer")}
+              onPress={() => props.onToggleHidden()}
+            />
+          </Box>
         </Show>
       </HostList>
     </Box>

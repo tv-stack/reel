@@ -71,9 +71,25 @@ export function createApi(base = "", fetcher: typeof fetch = (...a) => fetch(...
     return body as T;
   }
   const post = (value: unknown): RequestInit => ({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(value) });
+  // Consume an early `<head>` prefetch of `/api/compositions` once when no custom base/fetcher was passed.
+  const takeBoot = () => {
+    if (base || typeof globalThis === "undefined") return null;
+    const g = globalThis as { reelBoot?: Promise<unknown> };
+    const p = g.reelBoot;
+    if (!p) return null;
+    g.reelBoot = undefined;
+    return p;
+  };
 
   return {
-    compositions: () => call("/api/compositions", {}),
+    compositions: async () => {
+      const boot = takeBoot();
+      if (boot) {
+        const list = await boot.catch(() => null);
+        if (Array.isArray(list)) return list as CompositionInfo[];
+      }
+      return call("/api/compositions", {});
+    },
     createComposition: async (request) => (await call<{ composition: CompositionInfo }>("/api/compositions", {}, post(request))).composition,
     inspect: (id, snapshot) => call("/api/inspect", { id }, post({ snapshot })),
     readFile: (id, path) => call("/api/file", { id, path }),

@@ -7,6 +7,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 import type { PageError } from "../browser/runtime.ts";
 import type { SceneSnapshot } from "../studio/protocol.ts";
 import { bundle, bundleModule } from "./bundle.ts";
@@ -400,18 +401,31 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
   }
 
   // ---- Request helpers ----
+  const COMPRESSIBLE = new Set([".html", ".js", ".css", ".json", ".svg"]);
+  const gzipCache = new Map<string, Buffer>();
   /** Sends a file of the built editor; false when there is none at `path`. */
-  const sendAppFile = (res: ServerResponse, root: string, path: string): boolean => {
+  const sendAppFile = (req: IncomingMessage, res: ServerResponse, root: string, path: string): boolean => {
     const file = resolve(root, `.${path === "/" ? "/index.html" : decodeURIComponent(path)}`);
     if (!file.startsWith(root + sep) || !existsSync(file) || !statSync(file).isFile()) return false;
-    const page = file.endsWith(".html");
+    const ext = extname(file).toLowerCase();
+    const page = ext === ".html";
+    const wantsGzip = COMPRESSIBLE.has(ext) && /\bgzip\b/.test(req.headers["accept-encoding"] ?? "");
+    let body: Buffer;
+    if (wantsGzip) {
+      const cached = page ? undefined : gzipCache.get(file);
+      body = cached ?? gzipSync(readFileSync(file));
+      if (!page && !cached) gzipCache.set(file, body);
+    } else {
+      body = readFileSync(file);
+    }
     res.writeHead(200, {
-      "content-type": MEDIA_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream",
+      "content-type": MEDIA_TYPES[ext] ?? "application/octet-stream",
       // Scripts carry a hash in their names; the page that names them does not.
       "cache-control": page ? "no-store" : "max-age=31536000, immutable",
+      ...(wantsGzip ? { "content-encoding": "gzip", vary: "Accept-Encoding" } : {}),
       ...(page ? FRAME_ANCESTORS : {}),
     });
-    res.end(readFileSync(file));
+    res.end(body);
     return true;
   };
   const html =
@@ -790,7 +804,7 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
           return reply(res, 200, { ok: true, cancelled }, cors);
         }
         res.writeHead(405, cors).end();
-      } else if (appDir && req.method === "GET" && sendAppFile(res, appDir, url.pathname)) {
+      } else if (appDir && req.method === "GET" && sendAppFile(req, res, appDir, url.pathname)) {
         // The editor's page, scripts and fonts.
       } else {
         res.writeHead(404, cors).end();

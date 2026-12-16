@@ -205,8 +205,20 @@ export class StaticDoc {
 
 const demoOnly = (what: string) => new ApiError("demo", t("demoOnly", { what }), 400);
 
+/** Fetches the static manifest, reusing the `<head>` prefetch promise on initial boot when available. */
+async function loadManifest(url: string): Promise<StaticManifest> {
+  const g = globalThis as { reelBoot?: Promise<unknown> };
+  if (g.reelBoot) {
+    const boot = g.reelBoot;
+    g.reelBoot = undefined;
+    const data = await boot.catch(() => null);
+    if (data && typeof data === "object" && Array.isArray((data as StaticManifest).compositions)) return data as StaticManifest;
+  }
+  return (await fetch(url)).json() as Promise<StaticManifest>;
+}
+
 /** The API and the player opener of the static studio, reading the build's manifest at `url`. */
-export function createStaticApi(url: string, load: (url: string) => Promise<StaticManifest> = async (u) => (await fetch(u)).json() as Promise<StaticManifest>) {
+export function createStaticApi(url: string, load: (url: string) => Promise<StaticManifest> = loadManifest) {
   let docs: Promise<Map<string, StaticDoc>> | null = null;
   const all = () => (docs ??= load(url).then((m) => new Map(m.compositions.map((c) => [c.id, new StaticDoc(c)]))));
   const doc = async (id: string) => {

@@ -50,9 +50,6 @@ importers:
       '@tv-ui/core':
         specifier: workspace:*
         version: link:../../vendor/tv-ui/packages/core
-      i18next:
-        specifier: ^27.2.12
-        version: 27.2.13(typescript@5.9.3)
       solid-js:
         specifier: ^2.0.5
         version: 2.0.5
@@ -856,15 +853,6 @@ packages:
   human-id@4.2.2:
     resolution: {integrity: sha512-Z+8unD6em/MJwyrkWQ2M3wygRGI1+MztbutiNwk1DCuEPXOZRWGjtcMPZYP1exY9iNZMhd7ZOSMQSo9WYtiQRw==}
     hasBin: true
-
-  i18next@27.2.13:
-    resolution: {integrity: sha512-0B1hvWlkZiKAv42gbpafbzV/q6UIUv4p4ZuQgUOjNa66DvZRVzizA47gXTzA+dgJaUDAnX0YF2oUpC1P0QwSgw==}
-    engines: {node: '>=22'}
-    peerDependencies:
-      typescript: ^5 || ^6 || ^7
-    peerDependenciesMeta:
-      typescript:
-        optional: true
 
   iconv-lite@0.7.3:
     resolution: {integrity: sha512-IKXpvIzjnC9XTAUbVBcMfGS0EPaIXtW6v+zr+RRp+hqULEpo0owZax6wyRwPOJbWbzjYspQwusTsfVr0ifh4uQ==}
@@ -1950,10 +1938,6 @@ snapshots:
   graceful-fs@4.2.12: {}
 
   human-id@4.2.2: {}
-
-  i18next@27.2.13(typescript@5.9.3):
-    optionalDependencies:
-      typescript: 5.9.3
 
   iconv-lite@0.7.3:
     dependencies:

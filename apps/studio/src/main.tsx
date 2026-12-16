@@ -16,7 +16,8 @@ import { overlay } from "@tv-ui/adapter-tvstack/overlay";
 import { rightClick } from "@tv-ui/adapter-tvstack/right-click";
 import { Show } from "solid-js";
 import { createApi } from "./api/client.ts";
-import { lang } from "./i18n/index.ts";
+import { createStaticApi } from "./api/static.ts";
+import { lang, readyLang, t } from "./i18n/index.ts";
 import { openPlayer } from "./player/bridge.ts";
 import { createScreen } from "./player/screen.ts";
 import { createStudio } from "./studio.ts";
@@ -24,61 +25,106 @@ import { themeName, themes } from "./theme.ts";
 import { uploadFiles } from "./ui/Assets.tsx";
 import { Shell } from "./ui/Shell.tsx";
 
-const screen = createScreen();
-// The static demo (`pnpm build:studio:static`) has no server: its API answers from the build's
-// manifest in memory, and its players are pages next to the app.
-const local = import.meta.env.VITE_REEL_STATIC !== "1";
-const demo = local ? null : (await import("./api/static.ts")).createStaticApi(`${import.meta.env.BASE_URL}compositions.json`);
-const studio = createStudio({ api: demo?.api ?? createApi(), openPlayer: demo ? demo.openPlayer(openPlayer) : openPlayer, show: screen.show, local });
-
-const { render, renderer } = await startTvStack({
-  theme: themes[themeName.now()],
-  stage: createStage({ desktop: true }),
-  add: [overlay, image, motion, clipboard, rightClick, desktop, liveViewport, liveTexture],
-  off: ["dragScroll", "touch"],
-  browser: { reloadOnResize: false, inputMode: false, preventZoom: true },
-});
-
-function App() {
-  createViewport({ desktop: true });
-  // Components read the theme once, and text its language: a switch draws the app again.
-  return (
-    <Show when={`${themeName()} ${lang()}`} keyed>
-      <AppFrame theme={themes[themeName()]}>
-        <Shell studio={studio} screen={screen} />
-      </AppFrame>
-    </Show>
-  );
+function dismissSplash(immediate = false): void {
+  const el = document.getElementById("splash");
+  if (!el) return;
+  if (immediate || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    el.remove();
+    return;
+  }
+  el.dataset.ready = "1";
+  const remove = () => el.remove();
+  el.addEventListener("transitionend", remove, { once: true });
+  setTimeout(remove, 260);
 }
-const app = render(() => <App />);
 
-// The composition in the address opens, and stays there over a reload.
-const wanted = new URLSearchParams(location.search).get("composition") ?? undefined;
-await studio.start(wanted);
-
-// Files dropped on the window go to the composition's public/ folder.
-addEventListener("dragover", (e) => e.preventDefault());
-addEventListener("drop", (e) => {
-  e.preventDefault();
-  uploadFiles(studio, [...(e.dataTransfer?.files ?? [])]);
-});
-addEventListener("beforeunload", (e) => {
-  if (studio.dirtyFiles.now().size > 0) e.preventDefault();
-});
-
-// For the end-to-end test and for measuring the preview: the state, and where the focusable whose
-// label starts with a text is drawn, so a test presses what a person would.
-type Drawn = Parameters<typeof metaOf>[0];
-const placeOf = (label: string) => {
-  const look = (node: Drawn): { x: number; y: number; width: number; height: number } | null => {
-    // The front-most first: a dialog's button before one under it.
-    for (const child of node.children.toReversed()) {
-      const found = look(child as Drawn);
-      if (found) return found;
+async function boot(): Promise<void> {
+  const probe = document.createElement("canvas").getContext("webgl");
+  if (probe === null) {
+    await readyLang();
+    dismissSplash(true);
+    const note = document.getElementById("no-webgl");
+    if (note) {
+      note.textContent = t("noWebgl");
+      note.hidden = false;
     }
-    const own: unknown = metaOf(node)?.props.label;
-    return typeof own === "string" && own.startsWith(label) ? (app.bounds?.(node as never) ?? null) : null;
+    return;
+  }
+  probe.getExtension("WEBGL_lose_context")?.loseContext();
+
+  const screen = createScreen();
+  // The static demo (`pnpm build:studio:static`) has no server: its API answers from the build's
+  // manifest in memory, and its players are pages next to the app. Vite dead-code eliminates
+  // `createStaticApi` in local builds and bundles it directly in static builds (no extra RTT).
+  const isStatic = import.meta.env.VITE_REEL_STATIC === "1";
+  const local = !isStatic;
+  const demo = isStatic ? createStaticApi(`${import.meta.env.BASE_URL}compositions.json`) : null;
+  const studio = createStudio({
+    api: demo?.api ?? createApi(),
+    openPlayer: demo ? demo.openPlayer(openPlayer) : openPlayer,
+    show: screen.show,
+    local,
+  });
+
+  // Start loading the composition & player iframe in parallel with the web font, language chunk and WebGL stage.
+  const wanted = new URLSearchParams(location.search).get("composition") ?? undefined;
+  const started = studio.start(wanted);
+
+  const [{ render, renderer }] = await Promise.all([
+    startTvStack({
+      theme: themes[themeName.now()],
+      stage: createStage({ desktop: true }),
+      add: [overlay, image, motion, clipboard, rightClick, desktop, liveViewport, liveTexture],
+      off: ["dragScroll", "touch"],
+      browser: { reloadOnResize: false, inputMode: false, preventZoom: true },
+    }),
+    readyLang(),
+  ]);
+
+  function App() {
+    createViewport({ desktop: true });
+    // Components read the theme once, and text its language: a switch draws the app again.
+    return (
+      <Show when={`${themeName()} ${lang()}`} keyed>
+        <AppFrame theme={themes[themeName()]}>
+          <Shell studio={studio} screen={screen} />
+        </AppFrame>
+      </Show>
+    );
+  }
+  const app = render(() => <App />);
+
+  // For the end-to-end test and for measuring the preview: the state, and where the focusable whose
+  // label starts with a text is drawn, so a test presses what a person would.
+  type Drawn = Parameters<typeof metaOf>[0];
+  const placeOf = (label: string) => {
+    const look = (node: Drawn): { x: number; y: number; width: number; height: number } | null => {
+      // The front-most first: a dialog's button before one under it.
+      for (const child of node.children.toReversed()) {
+        const found = look(child as Drawn);
+        if (found) return found;
+      }
+      const own: unknown = metaOf(node)?.props.label;
+      return typeof own === "string" && own.startsWith(label) ? (app.bounds?.(node as never) ?? null) : null;
+    };
+    return look(renderer.root as Drawn);
   };
-  return look(renderer.root as Drawn);
-};
-Object.assign(globalThis, { __studio: studio, __studioPlace: placeOf });
+  Object.assign(globalThis, { __studio: studio, __studioPlace: placeOf });
+
+  // Fade the splash out once the WebGL canvas has painted its first frame.
+  requestAnimationFrame(() => dismissSplash());
+
+  // Files dropped on the window go to the composition's public/ folder.
+  addEventListener("dragover", (e) => e.preventDefault());
+  addEventListener("drop", (e) => {
+    e.preventDefault();
+    uploadFiles(studio, [...(e.dataTransfer?.files ?? [])]);
+  });
+  addEventListener("beforeunload", (e) => {
+    if (studio.dirtyFiles.now().size > 0) e.preventDefault();
+  });
+
+  await started;
+}
+
+void boot();

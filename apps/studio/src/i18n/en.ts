@@ -50,6 +50,7 @@ export const en = {
   noAssets: "No files in public/ yet. Upload images, sounds and fonts here.",
   noFiles: "No files in this composition.",
   noOpenFile: "No file open — select a file in Files.",
+  openFile: "Open file",
   closeTab: "Close {{file}}",
   addLayer: "Add a layer",
   addText: "Text",

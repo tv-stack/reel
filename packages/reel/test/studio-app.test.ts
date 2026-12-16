@@ -87,9 +87,12 @@ describe.skipIf(!ready)("the studio app", { timeout: 90_000 }, () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it("serves the app, and the old page at /preview", async () => {
+  it("serves the app, dismisses the splash screen, and serves the old page at /preview", async () => {
     expect(studio.page).toBe("studio");
-    expect(await (await fetch(new URL("/", studio.url))).text()).toContain("<title>Reel Studio</title>");
+    const html = await (await fetch(new URL("/", studio.url))).text();
+    expect(html).toContain("<title>Reel Studio</title>");
+    expect(html).toContain('id="splash"');
+    await inPage("splash dismissed", "!document.getElementById('splash')");
     expect((await fetch(new URL("/preview", studio.url))).status).toBe(200);
   });
 
@@ -246,9 +249,17 @@ describe.skipIf(!ready)("the studio app", { timeout: 90_000 }, () => {
     await inPage("dirty indicator cleared", "!__studioPlace('data.json (Unsaved)') && !!__studioPlace('data.json')");
     expect(readFileSync(chartsData, "utf8")).not.toBe(beforeData);
 
-    // Close data.json tab -> switches to adjacent scene.ts tab; close scene.ts tab -> shows empty state.
+    // Close data.json tab -> switches to adjacent scene.ts tab, then reopen data.json via CodePane's Open file menu.
     await click("Close data.json");
     await inPage("scene.ts active after closing data.json", "__studio.code()?.path === 'scene.ts' && !__studioPlace('Close data.json')");
+    await click("Open file");
+    await inPage("data.json listed in Open file menu", "!!__studioPlace('data.json')");
+    await click("data.json");
+    await inPage("data.json reopened from CodePane Open file menu", "__studio.code()?.path === 'data.json' && !!__studioPlace('Close data.json')");
+
+    // Close both tabs -> shows empty state, then reopen data.json from the left Files tree panel.
+    await click("Close data.json");
+    await inPage("scene.ts active again", "__studio.code()?.path === 'scene.ts' && !__studioPlace('Close data.json')");
     await click("Close scene.ts");
     await inPage("all tabs closed", "__studio.openTabs().length === 0 && __studio.code() === null");
 

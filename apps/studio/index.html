@@ -6,26 +6,121 @@
     <link rel="icon" href="data:," />
     <!-- The page (a canvas covering the window that never scrolls) comes from @tv-ui/app's Vite preset. -->
     <style>
-      html, body { background: #101010; }
-      html[data-theme="light"], html[data-theme="light"] body { background: #f8f8f8; }
-      #no-webgl { font: 16px/1.5 ui-sans-serif, system-ui, sans-serif; color: #fafafa; padding: 32px; max-width: 60ch; }
-      html[data-theme="light"] #no-webgl { color: #0a0a0a; }
+      :root {
+        --rs-canvas: #101010;
+        --rs-surface: #0a0a0a;
+        --rs-ink: #fafafa;
+        --rs-muted: #a4a4a4;
+        --rs-frame: #303030;
+        --rs-accent: #5fa1f3;
+      }
+      html[data-theme="light"] {
+        --rs-canvas: #f8f8f8;
+        --rs-surface: #ffffff;
+        --rs-ink: #0a0a0a;
+        --rs-muted: #5d5d5d;
+        --rs-frame: #c8c8c8;
+        --rs-accent: #006bff;
+      }
+      html, body { background: var(--rs-canvas); }
+      html[data-theme="light"], html[data-theme="light"] body { background: var(--rs-canvas); }
+      #no-webgl {
+        font: 16px/1.5 ui-sans-serif, system-ui, sans-serif;
+        color: var(--rs-ink);
+        padding: 32px;
+        max-width: 60ch;
+      }
+      #splash {
+        position: fixed;
+        inset: 0;
+        z-index: 10;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--rs-canvas);
+        color: var(--rs-ink);
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        transition: opacity 140ms ease-out;
+      }
+      #splash[data-ready="1"] {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .rs-card {
+        width: 248px;
+        padding: 20px 24px;
+        background: var(--rs-surface);
+        border: 1px solid var(--rs-frame);
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        box-sizing: border-box;
+      }
+      .rs-brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .rs-mark {
+        width: 20px;
+        height: 20px;
+        flex: none;
+        color: var(--rs-ink);
+      }
+      .rs-title {
+        font-size: 14px;
+        line-height: 20px;
+        font-weight: 500;
+        letter-spacing: -0.01em;
+        color: var(--rs-ink);
+      }
+      .rs-rail {
+        position: relative;
+        width: 100%;
+        height: 1px;
+        background: var(--rs-frame);
+        overflow: hidden;
+      }
+      .rs-bar {
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: 40%;
+        background: var(--rs-accent);
+        animation: rs-slide 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      }
+      .rs-status {
+        font: 12px/16px "SF Mono", ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace;
+        color: var(--rs-muted);
+      }
+      .rs-status::after { content: "Loading\2026"; }
+      html[lang="vi"] .rs-status::after { content: "\0110ang t\1EA3i\2026"; }
+      @keyframes rs-slide {
+        0% { transform: translateX(-100%); }
+        100% { transform: translateX(260%); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #splash { transition: none; }
+        .rs-bar { animation: none; width: 45%; }
+      }
     </style>
   </head>
   <body>
     <div id="app"></div>
+    <div id="splash" role="status" aria-live="polite" aria-label="Reel Studio">
+      <div class="rs-card">
+        <div class="rs-brand">
+          <svg class="rs-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+            <rect x="2" y="4" width="20" height="16" />
+            <path d="M6 4v16M18 4v16M2 9h4M2 15h4M18 9h4M18 15h4" />
+            <path d="M10.5 9.25L15 12l-4.5 2.75z" fill="currentColor" stroke="none" />
+          </svg>
+          <span class="rs-title">Reel Studio</span>
+        </div>
+        <div class="rs-rail" aria-hidden="true"><div class="rs-bar"></div></div>
+        <div class="rs-status"></div>
+      </div>
+    </div>
     <p id="no-webgl" hidden></p>
-    <script type="module">
-      const probe = document.createElement("canvas").getContext("webgl");
-      if (probe === null) {
-        const { t } = await import("./src/i18n/index.ts");
-        const note = document.getElementById("no-webgl");
-        note.textContent = t("noWebgl");
-        note.hidden = false;
-      } else {
-        probe.getExtension("WEBGL_lose_context")?.loseContext();
-        await import("./src/main.tsx");
-      }
-    </script>
+    <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

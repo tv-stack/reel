@@ -17,8 +17,48 @@ const stack = (path) => tvui(`vendor/stack/packages/${path}`);
 const studio = process.env.REEL_STUDIO_URL ?? "http://127.0.0.1:3777";
 const proxy = { target: studio, changeOrigin: true, headers: { origin: studio } };
 
+/**
+ * Eliminates startup waterfalls in both server and static modes:
+ * - sets `data-theme` and `lang` synchronously before first paint so the splash matches the saved theme/language;
+ * - preloads the UI web font in parallel with the entry bundle;
+ * - starts fetching `compositions.json` (static) or `/api/compositions` (server) in `<head>` while JS downloads.
+ */
+function studioBoot() {
+  let base = "./";
+  const isStatic = process.env.VITE_REEL_STATIC === "1";
+  return {
+    name: "reel-studio:boot",
+    configResolved(resolved) {
+      base = resolved.base;
+    },
+    transformIndexHtml() {
+      const root = base.endsWith("/") ? base : `${base}/`;
+      const dataUrl = isStatic ? `${root}compositions.json` : "/api/compositions";
+      const bootScript = [
+        "(() => {",
+        "  try {",
+        '    const t = localStorage.getItem("reel-studio.theme");',
+        '    if (t === \'"light"\' || t === "light") document.documentElement.dataset.theme = "light";',
+        '    const l = localStorage.getItem("reel-studio.lang");',
+        '    if (l === \'"vi"\' || l === "vi") document.documentElement.lang = "vi";',
+        "  } catch {}",
+        `  globalThis.reelBoot = fetch(${JSON.stringify(dataUrl)}).then((r) => (r.ok ? r.json() : null)).catch(() => null);`,
+        "})();",
+      ].join("\n");
+      return [
+        { tag: "script", children: bootScript, injectTo: "head-prepend" },
+        {
+          tag: "link",
+          attrs: { rel: "preload", as: "font", type: "font/woff", crossorigin: "", href: `${root}fonts/Roboto-Regular.woff` },
+          injectTo: "head",
+        },
+      ];
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [tvApp({ adapter: "tvstack", baseEnv: "REEL_STUDIO_BASE", background: "#101010", workspace: tvui(".") })],
+  plugins: [tvApp({ adapter: "tvstack", baseEnv: "REEL_STUDIO_BASE", background: "#101010", workspace: tvui(".") }), studioBoot()],
   resolve: {
     alias: [
       { find: /^@tv-ui\/adapter-test$/, replacement: tvui("packages/adapter-test/src/index.ts") },

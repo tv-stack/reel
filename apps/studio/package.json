@@ -19,7 +19,6 @@
     "@tv-ui/base": "workspace:*",
     "@tv-ui/component": "workspace:*",
     "@tv-ui/core": "workspace:*",
-    "i18next": "^27.2.12",
     "solid-js": "^2.0.5"
   },
   "devDependencies": {

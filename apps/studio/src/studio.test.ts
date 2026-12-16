@@ -207,3 +207,22 @@ test("an export reports its progress and its end; a stopped one is not a failure
   expect(s.jobs.now()[0]!.status).toBe("cancelled");
   expect(s.notice.now()).toMatchObject({ key: "exportCancelled", tone: "info" });
 });
+
+test("createComposition creates a project, refreshes the list, opens it, and handles SSE additions", async () => {
+  const p = await opened();
+  const s = p.studio;
+  const created = await s.createComposition({ name: "my-intro", template: "title", width: 1920, height: 1080, fps: 30, durationInFrames: 150, background: "#101014" });
+  expect(created).toMatchObject({ id: "1", name: "my-intro/scene.ts" });
+  expect(p.createdRequests).toHaveLength(1);
+  expect(s.compositions.now().map((c) => c.id)).toEqual(["0", "1"]);
+  expect(s.currentId.now()).toBe("1");
+  expect(s.notice.now()).toMatchObject({ key: "created", tone: "success", detail: "my-intro/scene.ts" });
+
+  // Server SSE announcement adds another composition without duplicating existing ones.
+  p.send({
+    type: "compositions",
+    id: "2",
+    composition: { id: "2", name: "other/scene.ts", entry: "scene.ts", url: "http://127.0.0.1:9/", version: 1, error: null, data: [], problems: null },
+  });
+  expect(s.compositions.now().map((c) => c.id)).toEqual(["0", "1", "2"]);
+});

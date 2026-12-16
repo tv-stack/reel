@@ -128,6 +128,21 @@ export interface Asset {
   height?: number;
 }
 
+export type ProjectTemplate = "blank" | "title" | "motion" | "code";
+
+export interface CreateCompositionRequest {
+  name: string;
+  width?: number;
+  height?: number;
+  fps?: number;
+  durationInFrames?: number;
+  durationSeconds?: number;
+  background?: string;
+  template?: ProjectTemplate;
+  code?: string;
+  fileName?: string;
+}
+
 export type ExportKind = "video" | "still" | "sheet";
 
 export interface RenderRequest {
@@ -157,6 +172,7 @@ export interface RenderJob {
 
 /** What `/events` sends. */
 export type StudioEvent =
+  | { type: "compositions"; id: string; composition: CompositionInfo }
   | { type: "reload"; id: string; version: number; url: string }
   | { type: "error"; id: string; error: ReelProblem }
   | { type: "problems"; id: string; version?: number; report?: CheckReport; error?: ReelProblem }

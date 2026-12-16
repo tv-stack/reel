@@ -3,6 +3,7 @@
 import type {
   Asset,
   CompositionInfo,
+  CreateCompositionRequest,
   FileText,
   PatchOp,
   PatchResult,
@@ -37,6 +38,7 @@ export interface Etags {
 
 export interface StudioApi {
   compositions(): Promise<CompositionInfo[]>;
+  createComposition(request: CreateCompositionRequest): Promise<CompositionInfo>;
   inspect(id: string, snapshot: SceneSnapshot): Promise<Scene>;
   readFile(id: string, path: string): Promise<FileText>;
   writeFile(id: string, path: string, text: string, etag: string): Promise<{ path: string; etag: string; version: number }>;
@@ -72,6 +74,7 @@ export function createApi(base = "", fetcher: typeof fetch = (...a) => fetch(...
 
   return {
     compositions: () => call("/api/compositions", {}),
+    createComposition: async (request) => (await call<{ composition: CompositionInfo }>("/api/compositions", {}, post(request))).composition,
     inspect: (id, snapshot) => call("/api/inspect", { id }, post({ snapshot })),
     readFile: (id, path) => call("/api/file", { id, path }),
     writeFile: (id, path, text, etag) => call("/api/file", { id, path }, post({ text, etag })),

@@ -133,6 +133,9 @@ export type StudioErrorCode =
   | "target-not-found"
   | "syntax-error"
   | "path-invalid"
+  | "project-exists"
+  | "composition-invalid"
+  | "bundle-failed"
   | "origin-forbidden"
   | "payload-too-large"
   | "unsupported";

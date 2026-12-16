@@ -2,7 +2,7 @@
 // of the project, hot-reloads on save, runs `reel check` in the background, and exposes Studio
 // APIs for scene inspection, source file read/write with etag + watcher suppression, safe AST
 // patching, public/ asset listing & upload, and async video/still/sheet export with SSE progress.
-import { existsSync, readdirSync, readFileSync, statSync, watch, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
@@ -17,6 +17,7 @@ import { FRAME_ANCESTORS, isLoopbackHost, isLoopbackOrigin, MEDIA_TYPES, serve, 
 import type { Session } from "./session.ts";
 import { SourceMap } from "./sourcemap.ts";
 import { listAssets, MAX_UPLOAD_BYTES, uploadAsset } from "./studio/assets.ts";
+import { prepareProject, type CreateProjectRequest } from "./studio/create.ts";
 import { ExportManager, type RenderJobRequest } from "./studio/export.ts";
 import { resolveInspect, resolveStack } from "./studio/inspect.ts";
 import { applyPatch, etagOf, resolveWorkspacePath, StudioError, type PatchOperation } from "./studio/patch.ts";
@@ -115,15 +116,28 @@ export function findCompositions(paths: string[]): string[] {
   return [...new Set(found)];
 }
 
+/** The root directory where Studio creates new projects. */
+function studioRootOf(paths: string[]): string {
+  const list = paths.length ? paths : ["."];
+  const resolved = list.map((p) => resolve(p));
+  const dir = resolved.find((p) => existsSync(p) && statSync(p).isDirectory());
+  if (dir) return realpathSync(dir);
+  const first = resolved[0];
+  if (first) return realpathSync(dirname(first));
+  return realpathSync(process.cwd());
+}
+
 /** Starts the studio. Resolves once its server listens. */
 export async function startPreview(o: PreviewOptions): Promise<Preview> {
   const files = findCompositions(o.paths);
-  if (!files.length) {
+  if (!files.length && o.page !== "studio") {
     throw new ReelError("entry-not-found", `no composition found in ${o.paths.join(", ") || "."}`, {
       hint: "Name a file (reel preview scene.ts), or run it in a folder with a file whose default export is defineComposition(...).",
     });
   }
   const cwd = process.cwd();
+  const studioRoot = studioRootOf(o.paths);
+  let nextId = files.length;
   const entries: Entry[] = await Promise.all(
     files.map(async (entry, i) => {
       const publicDir = publicDirOf(entry, o.publicFlag);
@@ -289,25 +303,87 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
   // ---- Watching: a change rebuilds the compositions it touches ----
   const roots = [...new Set(entries.flatMap((e) => [dirname(e.entry), e.publicDir].filter((d): d is string => !!d)))];
   const top = roots.filter((d, i) => !roots.some((x, j) => j !== i && d.startsWith(x + sep)));
+  const watchedDirs: string[] = [];
   let changedAt = 0;
   const changed = new Set<string>();
   let timer: NodeJS.Timeout | undefined;
-  const watchers = top.map((root) =>
-    watch(root, { recursive: true }, (_event, name) => {
-      const file = join(root, String(name ?? ""));
-      if (/(^|[\\/])(out|\.reel|node_modules|\.git)([\\/]|$)/.test(relative(root, file))) return;
-      changedAt ||= Date.now();
-      changed.add(file);
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        const at = changedAt;
-        const list = [...changed];
-        changedAt = 0;
-        changed.clear();
-        void enqueueRebuild(() => onChange(list, at));
-      }, 20);
-    }),
-  );
+  const watchers: FSWatcher[] = [];
+  const watchDir = (root: string) => {
+    if (watchedDirs.some((w) => root === w || root.startsWith(w + sep))) return;
+    watchedDirs.push(root);
+    watchers.push(
+      watch(root, { recursive: true }, (_event, name) => {
+        const file = join(root, String(name ?? ""));
+        if (/(^|[\\/])(out|\.reel|node_modules|\.git)([\\/]|$)/.test(relative(root, file))) return;
+        changedAt ||= Date.now();
+        changed.add(file);
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          const at = changedAt;
+          const list = [...changed];
+          changedAt = 0;
+          changed.clear();
+          void enqueueRebuild(() => onChange(list, at));
+        }, 20);
+      }),
+    );
+  };
+  for (const root of top) watchDir(root);
+
+  /** Creates a new composition folder + `scene.ts`/`scene.tsx`, compiles it cleanly, and registers it. */
+  async function createComposition(request: CreateProjectRequest): Promise<ReturnType<typeof info>> {
+    let created: ReturnType<typeof info> | null = null;
+    await enqueueRebuild(async () => {
+      const prepared = prepareProject(studioRoot, request);
+      // Remember the highest directory we actually create so a failed compile leaves no empty folders.
+      let topCreated = prepared.dir;
+      for (let parent = dirname(topCreated); parent !== studioRoot && !existsSync(parent); parent = dirname(parent)) {
+        topCreated = parent;
+      }
+      mkdirSync(prepared.dir, { recursive: true });
+      try {
+        writeManagedFile(prepared.entry, prepared.code);
+        let b;
+        try {
+          b = await bundle(prepared.entry, o.cacheDir, "studio");
+        } catch (err) {
+          const j = errorJson(err);
+          throw new StudioError("bundle-failed", j.message, 400, {
+            ...(j.line ? { line: j.line } : {}),
+            ...(j.column ? { column: j.column } : {}),
+            ...(j.hint ? { hint: j.hint } : {}),
+          });
+        }
+        const publicDir = publicDirOf(prepared.entry, o.publicFlag);
+        const resolvedPublic = publicDir ? resolve(publicDir) : null;
+        const entryServer = await serve(b.code, resolvedPublic, o.cacheDir);
+        const e: Entry = {
+          id: String(nextId++),
+          entry: prepared.entry,
+          projectRoot: dirname(prepared.entry),
+          name: relative(cwd, prepared.entry) || prepared.entry,
+          publicDir: resolvedPublic,
+          server: entryServer,
+          version: 1,
+          hash: b.code,
+          map: b.map ? new SourceMap(b.map) : null,
+          files: b.files,
+          error: null,
+          problems: null,
+        };
+        entries.push(e);
+        watchDir(dirname(e.entry));
+        if (e.publicDir && existsSync(e.publicDir)) watchDir(e.publicDir);
+        created = info(e);
+        send({ type: "compositions", id: e.id, composition: created });
+        check(e);
+      } catch (err) {
+        rmSync(topCreated, { recursive: true, force: true });
+        throw err;
+      }
+    });
+    return created!;
+  }
 
   async function onChange(rawList: string[], at: number): Promise<void> {
     const list = rawList.filter((f) => !isSelfWriteEcho(f));
@@ -457,7 +533,16 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
       } else if (url.pathname === "/studio.js") {
         res.writeHead(200, { "content-type": "text/javascript", "cache-control": "no-store" }).end(ui.code);
       } else if (url.pathname === "/api/compositions") {
-        reply(res, 200, entries.map(info), cors);
+        if (req.method === "GET") {
+          return reply(res, 200, entries.map(info), cors);
+        }
+        if (req.method === "POST") {
+          const raw = await bodyText(req);
+          const payload = (raw.trim() ? JSON.parse(raw) : {}) as CreateProjectRequest;
+          const created = await createComposition(payload);
+          return reply(res, 201, { ok: true, composition: created }, cors);
+        }
+        res.writeHead(405, cors).end();
       } else if (url.pathname === "/events") {
         res.writeHead(200, {
           "content-type": "text/event-stream",

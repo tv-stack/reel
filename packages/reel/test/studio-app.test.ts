@@ -1,7 +1,7 @@
 // The studio as a person uses it, in a real browser with real mouse and keyboard events: open an
 // example, edit it on the preview and in the inspector, see the source file change, undo, write code,
 // and export. It needs the built app (`pnpm build:studio`) and a Chrome, and is skipped without one.
-import { copyFileSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -172,6 +172,59 @@ describe.skipIf(!ready)("the studio app", { timeout: 90_000 }, () => {
     await click("Video");
     expect((await start(".mp4")).subarray(4, 8).toString()).toBe("ftyp");
   }, 180_000);
+
+  it("creates a new project from the dialog and opens it in Studio", async () => {
+    await inPage("no write going on", "!__studio.busy() && !__studio.loading()");
+    await click("New project");
+    await inPage("the new project dialog", '__studioPlace("Project name")');
+    await click("Project name");
+    for (const ch of "fresh-intro") await key(ch);
+    await click("Create project");
+    await until("new scene.ts written on disk", () => existsSync(join(dir, "fresh-intro/scene.ts")));
+    await inPage("the new project opened and rendered", '__studio.current()?.name.endsWith("fresh-intro/scene.ts") && __studio.index()?.all.some((i) => i.node.label === "title")');
+    expect(readFileSync(join(dir, "fresh-intro/scene.ts"), "utf8")).toContain("Fresh Intro");
+  });
+
+  it("imports pasted AI-generated code via the dialog and handles invalid code without crashing", async () => {
+    await inPage("no write going on", "!__studio.busy() && !__studio.loading()");
+    await click("New project");
+    await inPage("import tab", '__studioPlace("Paste / Import code")');
+    await click("Paste / Import code");
+    await click("Project name");
+    for (const ch of "ai-demo") await key(ch);
+    await click("Composition code");
+    await inPage("code textarea focused", "document.activeElement?.tagName === 'TEXTAREA'");
+    // First test invalid code: dialog rejects it cleanly and leaves no folder on disk.
+    await page.call("Input.insertText", { text: "export const nope = 1;" });
+    await click("Import & open");
+    await wait(500);
+    expect(existsSync(join(dir, "ai-demo"))).toBe(false);
+    expect(errors).toEqual([]);
+    // Now replace with valid AI-generated composition code and import it.
+    await click("Composition code");
+    await key("a", CONTROL);
+    await key("Backspace");
+    const aiCode = `import { defineComposition } from "@js-stack/reel";
+export default defineComposition({
+  width: 1280,
+  height: 720,
+  fps: 30,
+  durationInFrames: 60,
+  background: "#101014",
+  setup(stage) {
+    stage.node({ name: "hero", x: 120, y: 300, w: 1040, text: "Imported AI Scene", fontSize: 64, lineHeight: 76, fontFamily: "sans-serif", color: "#ffffff" });
+    return () => {};
+  },
+});`;
+    await page.call("Input.insertText", { text: aiCode });
+    await click("Import & open");
+    await until("ai-demo scene.ts written", () => existsSync(join(dir, "ai-demo/scene.ts")));
+    await inPage("imported scene rendered", '__studio.current()?.name.endsWith("ai-demo/scene.ts") && __studio.index()?.all.some((i) => i.node.label === "hero")');
+    expect(readFileSync(join(dir, "ai-demo/scene.ts"), "utf8")).toContain("Imported AI Scene");
+    // Switch back to the original composition for cleanliness.
+    await page.evaluate('__studio.open("0")');
+    await inPage("original scene back", '__studio.currentId() === "0" && __studio.index()');
+  });
 
   it("played without an error on the page", () => expect(errors).toEqual([]));
 });

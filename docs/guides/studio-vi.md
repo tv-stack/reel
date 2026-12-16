@@ -57,6 +57,19 @@ Studio không bao giờ ghi đè một thay đổi nó chưa thấy. Nếu chư�
 đọc, một hộp thoại sẽ hỏi: áp dụng lại sửa đổi của bạn trên bản mới, dùng file trên đĩa, hay thay
 bằng bản của bạn. Chưa chọn thì chưa ghi gì.
 
+## Tạo dự án mới và nhập mã
+
+Bấm nút **Tạo dự án mới** ngay cạnh danh sách chọn video ở thanh trên cùng (hoặc mở `reel studio`
+trong một thư mục trống):
+
+- **Từ mẫu**: nhập tên thư mục, chọn mẫu khởi đầu (**Thẻ tiêu đề**, **Chuyển động cơ bản**, hoặc
+  **Trống**), độ phân giải (`1920×1080`, `1080×1920`, `1080×1080`, hoặc kích thước chẵn tùy chỉnh),
+  tốc độ khung hình (`24`, `30`, `60`), thời lượng (theo giây hoặc số khung), và màu nền. Studio tạo
+  `<tên>/scene.ts`, biên dịch, chạy `reel check` và mở ngay.
+- **Dán / Nhập mã**: dán mã `@js-stack/reel` (ví dụ mã do AI tạo; khung mã Markdown bọc ngoài được
+  tự động bỏ) hoặc mở tệp `.ts` / `.tsx`. Studio kiểm tra cú pháp, kiểm tra composition và biên dịch
+  trước khi tạo thư mục; nếu có lỗi sẽ báo rõ dòng/cột ngay trong hộp thoại.
+
 ## Xuất
 
 **Xuất** tạo MP4 (cả video hoặc một đoạn), một ảnh tĩnh hoặc một tấm tổng hợp nhiều khung, có tiến độ

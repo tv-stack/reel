@@ -2,7 +2,7 @@
 // project's scene.ts is JSON (each layer's props), so a patch is a real edit of its text with a real
 // etag, and data.json holds the props a layer takes from data.
 import { ApiError, type StudioApi } from "./api/client.ts";
-import type { CompositionInfo, PatchOp, PatchResult, PropBinding, RenderJob, Scene, SceneSnapshot, StudioEvent } from "./api/types.ts";
+import type { CompositionInfo, CreateCompositionRequest, PatchOp, PatchResult, PropBinding, RenderJob, Scene, SceneSnapshot, StudioEvent } from "./api/types.ts";
 import { data, literal, node, scene } from "./model/testing.ts";
 import type { openPlayer as OpenPlayer, Player } from "./player/bridge.ts";
 import { createStudio } from "./studio.ts";
@@ -30,6 +30,9 @@ export function fakeProject(source: Source, dataFile: Record<string, unknown> = 
   const drawn: number[] = [];
   const overrides: unknown[] = [];
   const read = () => JSON.parse(files.get(FILE)!) as Source;
+  const extraComps: CompositionInfo[] = [];
+  const createdRequests: CreateCompositionRequest[] = [];
+  let createError: ApiError | null = null;
   const info = (): CompositionInfo => ({ id: "0", name: "scene.ts", entry: FILE, url: "http://127.0.0.1:1/", version, error: null, data: [DATA], problems: null });
   const wrote = (path: string, text: string) => {
     if (files.get(path) === text) return;
@@ -63,7 +66,26 @@ export function fakeProject(source: Source, dataFile: Record<string, unknown> = 
   };
 
   const api: StudioApi = {
-    compositions: async () => [info()],
+    compositions: async () => [info(), ...extraComps],
+    async createComposition(request) {
+      createdRequests.push(request);
+      if (createError) throw createError;
+      const id = String(extraComps.length + 1);
+      const entryName = request.fileName?.endsWith(".tsx") ? "scene.tsx" : "scene.ts";
+      const created: CompositionInfo = {
+        id,
+        name: `${request.name}/${entryName}`,
+        entry: entryName,
+        url: `http://127.0.0.1:${extraComps.length + 2}/`,
+        version: 1,
+        error: null,
+        data: [],
+        problems: null,
+      };
+      extraComps.push(created);
+      files.set(entryName, request.code ?? pack({ config: { width: request.width ?? 1920, height: request.height ?? 1080, fps: request.fps ?? 30, durationInFrames: request.durationInFrames ?? 150, background: request.background ?? "#101014" }, layers: [] }));
+      return created;
+    },
     inspect: async () => build(),
     async readFile(_id, path) {
       const text = files.get(path);
@@ -156,6 +178,8 @@ export function fakeProject(source: Source, dataFile: Record<string, unknown> = 
     studio,
     patches,
     renders,
+    createdRequests,
+    failCreate: (err: ApiError | null) => void (createError = err),
     overrides,
     drawn,
     files,

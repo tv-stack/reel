@@ -343,10 +343,10 @@ test("every studio dialog centers its title and closes when its drag pill is pul
     // Title sits inside a centered column (`titleAlign="center"`).
     const titleParent = all.map((n) => n.find((x) => x.children.some((ch) => ch.text === c.title))).find(Boolean);
     expect(titleParent?.get("align"), `${c.name} title container should be centered`).toBe("center");
-    // Drag-to-close pill is the 48px-tall strip with label "Close".
-    const pill = all.map((n) => n.find((x) => x.get("label") === "Close" && x.get("height") === 48)).find(Boolean);
+    // Drag-to-close pill is the slim 24px strip across the top of the dialog with label "Close".
+    const pill = all.map((n) => n.find((x) => x.get("label") === "Close" && x.get("height") === 24 && (x.get("width") as number) > 100)).find(Boolean);
     expect(pill, `${c.name} should render a drag-to-close pill`).toBeTruthy();
-    pill!.pointerDown(100, 24);
+    pill!.pointerDown(100, 12);
     pill!.pointerMove(100, 300);
     pill!.pointerUp(100, 300);
     flush();

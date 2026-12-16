@@ -384,8 +384,8 @@ export default defineComposition({
     await inPage("shortcuts dialog open", dialogOpenExpr);
     await wait(450);
     const closeBtn = await page.evaluate<{ x: number; y: number; width: number; height: number }>('__studioPlace("Close")');
-    // The 48px drag pill sits directly above the header, centered in the 1440px viewport.
-    const [pillX, pillY] = [720, closeBtn.y - 24];
+    // The slim 24px drag pill sits directly above the header, centered in the 1440px viewport.
+    const [pillX, pillY] = [720, closeBtn.y - 12];
     // Short drag (60px) springs back and keeps the dialog open.
     await mouse("mouseMoved", pillX, pillY);
     await mouse("mousePressed", pillX, pillY, 1);

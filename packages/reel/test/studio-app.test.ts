@@ -255,17 +255,27 @@ describe.skipIf(!ready)("the studio app", { timeout: 90_000 }, () => {
     await click("Close data.json");
     await inPage("scene.ts active after closing data.json", "__studio.code()?.path === 'scene.ts' && !__studioPlace('Close data.json')");
     const headerBefore = await page.evaluate<{
+      format: { x: number; y: number; width: number; height: number };
       save: { x: number; y: number; width: number; height: number };
       toggle: { x: number; y: number; width: number; height: number };
       code: { x: number; y: number; width: number; height: number };
     }>(`({
+      format: __studioPlace("Format code"),
       save: __studioPlace("Save"),
       toggle: __studioPlace("Show file list"),
       code: __studioPlace("Code of scene.ts"),
     })`);
-    // Save stays inside (left), toggle button stays outside (far right).
+    // Format sits left of Save, and the file-list toggle button stays outside (far right).
+    expect(headerBefore.format.x + headerBefore.format.width).toBeLessThanOrEqual(headerBefore.save.x);
     expect(headerBefore.save.x + headerBefore.save.width).toBeLessThanOrEqual(headerBefore.toggle.x);
     expect(headerBefore.toggle.x + headerBefore.toggle.width).toBeLessThanOrEqual(headerBefore.code.x + headerBefore.code.width);
+
+    // Click Format code on charts/scene.ts -> expands long object literals into multi-line indented code, marks dirty, and Ctrl+Z undoes it.
+    const unformattedScene = await page.evaluate<string>("__studio.code().text");
+    await click("Format code");
+    await inPage("charts scene.ts formatted and dirty", "__studio.code().text.includes('      name: \"heading\",\\n      x: 192,') && !!__studioPlace('scene.ts (Unsaved)')");
+    await key("z", CONTROL);
+    await inPage("format undone with Ctrl+Z", `__studio.code().text === ${JSON.stringify(unformattedScene)} && !__studioPlace('scene.ts (Unsaved)')`);
 
     await click("Show file list");
     await inPage("docked file list open with splitter and data.json", "!!__studioPlace('Hide file list') && !!__studioPlace('Resize file list') && !!__studioPlace('data.json')");
@@ -396,14 +406,20 @@ export default defineComposition({
     await mouse("mouseReleased", pillX, pillY + 60);
     await wait(500);
     expect(await page.evaluate<boolean>(dialogOpenExpr)).toBe(true);
-    // Dragging past the threshold (280px) closes the dialog cleanly.
+    // Dragging past the threshold (280px) plays the slide-down exit animation before unmounting.
     await mouse("mouseMoved", pillX, pillY);
     await mouse("mousePressed", pillX, pillY, 1);
     for (let i = 1; i <= 14; i++) {
       await mouse("mouseMoved", pillX, pillY + i * 20, 1);
       await wait(16);
     }
+    const beforeRelease = await page.evaluate<{ y: number }>('__studioPlace("Close")');
     await mouse("mouseReleased", pillX, pillY + 280);
+    // Mid-flight (60ms into the 220ms fall): dialog is still mounted and visibly sliding further down.
+    await wait(60);
+    const midFall = await page.evaluate<{ y: number } | null>('__studioPlace("Close")');
+    expect(midFall, "dialog should stay mounted during the slide-down close animation").not.toBeNull();
+    expect(midFall!.y).toBeGreaterThan(beforeRelease.y);
     await inPage("shortcuts dialog closed by drag", `!(${dialogOpenExpr})`);
   });
 

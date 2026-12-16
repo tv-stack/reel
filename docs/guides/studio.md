@@ -29,10 +29,11 @@ is no project file. For a plain player without the editor, use [`reel preview`](
 - **The inspector** has the selected layer's props. With nothing selected it has the video's own:
   size, frames, frame rate, background.
 - **The code** shows open files (`scene.ts`, `data.json`, and local modules) as closeable tabs
-  across its header, with syntax colors, line numbers and the problems `reel check` found. Files
-  with unsaved edits carry a marker on their tab, and closed tabs can be reopened from **Files**.
-  It is one caret and no completion: for long work keep your own editor open next to the studio. A
-  file saved there is read again here.
+  across its header, with syntax colors, line numbers, object-aware soft wrapping, a **Format**
+  button (for `.ts`, `.tsx`, and `.json`), a docked file list toggle, and the problems `reel check`
+  found. Files with unsaved edits carry a marker on their tab, and closed tabs can be reopened from
+  **Files** or the docked file list. It is one caret and no completion: for long work keep your own
+  editor open next to the studio. A file saved there is read again here.
 
 Drag the lines between panes to resize them. The studio keeps the sizes, the theme (dark or light)
 and the language (English or Vietnamese).

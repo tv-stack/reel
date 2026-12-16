@@ -12,6 +12,8 @@ test("both languages have the same strings with the same values to fill in", () 
 test("interpolation, plurals, prop names, and lazy Vietnamese switching work without i18next", async () => {
   setLang("en");
   expect(t("openFile")).toBe("Open file");
+  expect(t("formatCode")).toBe("Format code");
+  expect(t("notice_formatFailed")).toBe("Could not format file");
   expect(t("showFileList")).toBe("Show file list");
   expect(t("hideFileList")).toBe("Hide file list");
   expect(t("resizeFileList")).toBe("Resize file list");
@@ -26,6 +28,8 @@ test("interpolation, plurals, prop names, and lazy Vietnamese switching work wit
   await readyLang();
   expect(lang.now()).toBe("vi");
   expect(t("openFile")).toBe("Mở tệp");
+  expect(t("formatCode")).toBe("Định dạng mã");
+  expect(t("notice_formatFailed")).toBe("Không định dạng được tệp");
   expect(t("showFileList")).toBe("Hiện danh sách tệp");
   expect(t("hideFileList")).toBe("Ẩn danh sách tệp");
   expect(t("resizeFileList")).toBe("Đổi cỡ danh sách tệp");

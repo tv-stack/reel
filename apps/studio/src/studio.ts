@@ -25,7 +25,7 @@ export interface Notice {
   key: NoticeKey;
   detail?: string;
 }
-export type NoticeKey = "saved" | "created" | "editFailed" | "undoFailed" | "exportDone" | "exportFailed" | "exportCancelled" | "uploaded" | "uploadFailed" | "offline" | "nothingToUndo" | "nothingToRedo" | "fixErrorFirst" | "copied" | "demo";
+export type NoticeKey = "saved" | "created" | "editFailed" | "undoFailed" | "exportDone" | "exportFailed" | "exportCancelled" | "uploaded" | "uploadFailed" | "offline" | "nothingToUndo" | "nothingToRedo" | "fixErrorFirst" | "copied" | "demo" | "formatFailed";
 
 /** A question only the user can answer, shown as a dialog until it is. */
 export type Question =

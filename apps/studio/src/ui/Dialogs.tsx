@@ -1,6 +1,6 @@
 // The dialogs: new project (from template or pasted/imported code), export with its progress, the
 // problems, the keyboard shortcuts, and the questions only the user can answer.
-import { createEffect, createMemo, createSignal, For, Show, untrack, type Element } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack, type Element } from "solid-js";
 import { Box, Focusable, HostList, useActiveNode, useFocus, type Color, type HostNode } from "@tv-ui/base";
 import { Button, ColorPicker, Dialog, Input, NumberInput, Popover, Progress, Select, Tabs, ThemeProvider, useTheme } from "@tv-ui/component";
 import { dragToClose } from "@tv-ui/component/dialog/drag";
@@ -30,6 +30,48 @@ const PAD = metrics.dialogPad;
 const INNER = WIDTH - 2 * PAD;
 const NEW_WIDTH = 540;
 const NEW_INNER = NEW_WIDTH - 2 * PAD;
+/** Duration of tv-ui's drag-to-close fall animation (`FALL` in `@tv-ui/base/dialog/drag`). */
+const DRAG_FALL_MS = 220;
+
+/**
+ * Keeps a `<Dialog>` mounted across its enter and exit transitions before calling `onDone`:
+ * - Starts with `open = false` and flips to `true` right after mount so `createPresence` plays the
+ *   slide-in enter animation.
+ * - On close (button, Escape, outside press, or drag-to-close pill), sets `open = false` and waits
+ *   for tv-ui's exit transition (`theme.motion.duration`, or `DRAG_FALL_MS` on `"dismiss"`) to
+ *   finish before invoking `onDone` so `<Show>` does not unmount the dialog mid-animation.
+ */
+function useDialogPresence(onDone: () => void, canClose?: () => boolean) {
+  const theme = useTheme();
+  const [open, setOpen] = createSignal(false, { ownedWrite: true });
+  let closed = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  queueMicrotask(() => {
+    if (!closed) setOpen(true);
+  });
+  onCleanup(() => {
+    closed = true;
+    clearTimeout(timer);
+  });
+
+  const finish = (after: () => void, reason?: string, force = false) => {
+    if (closed || (!force && canClose?.() === false)) return;
+    closed = true;
+    setOpen(false);
+    const ms = Math.max(theme.motion.duration ?? 0, reason === "dismiss" ? DRAG_FALL_MS : 0);
+    if (ms > 0) timer = setTimeout(after, ms + 20);
+    else after();
+  };
+
+  return {
+    open,
+    close: (after: () => void = onDone, force = false) => finish(after, "close", force),
+    onOpenChange: (next: boolean, reason?: string) => {
+      if (!next) finish(onDone, reason);
+    },
+  };
+}
 
 /** Opens the system's file dialog for a single `.ts` / `.tsx` / `.js` / `.jsx` composition file. */
 function pickCodeFile(done: (file: { name: string; text: string }) => void): void {
@@ -68,6 +110,7 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void })
   const [fileName, setFileName] = createSignal<string | undefined>(undefined);
   const [submitting, setSubmitting] = createSignal(false);
   const [serverError, setServerError] = createSignal<{ message: string; line?: number; column?: number; hint?: string } | null>(null);
+  const presence = useDialogPresence(() => props.onClose(), () => !submitting());
 
   const preset = createMemo<ResolutionPreset>(() => presetOf(width(), height()));
   const nameProblem = createMemo(() => validateProjectName(name()));
@@ -145,7 +188,7 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void })
         fileName: fileName(),
       });
       const created = await props.studio.createComposition(request);
-      if (created) props.onClose();
+      if (created) presence.close(props.onClose, true);
     } catch (e) {
       if (e instanceof ApiError) {
         const line = typeof e.details.line === "number" ? e.details.line : undefined;
@@ -162,9 +205,10 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void })
 
   return (
     <Dialog
-      open
-      onOpenChange={(open) => !open && !submitting() && props.onClose()}
+      open={presence.open()}
+      onOpenChange={presence.onOpenChange}
       onBeforeClose={() => !submitting()}
+      entrance="slide"
       title={t("newProjectTitle")}
       titleAlign="center"
       drag={dragToClose({ pointer: true, label: t("close") })}
@@ -173,7 +217,7 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void })
       padding={PAD}
       footer={
         <>
-          <Button size="sm" variant="secondary" disabled={submitting()} onPress={props.onClose}>
+          <Button size="sm" variant="secondary" disabled={submitting()} onPress={() => presence.close()}>
             {t("cancel")}
           </Button>
           <Button size="sm" disabled={!canSubmit()} onPress={() => void submit()}>
@@ -448,10 +492,12 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
     const request: RenderRequest = exportRequest({ kind: kind(), output: output(), range: range(), from: from(), to: to(), frame: frame(), count: count(), content: content() }, last);
     void s.startExport(request);
   };
+  const presence = useDialogPresence(() => props.onClose());
   return (
     <Dialog
-      open
-      onOpenChange={(open) => !open && props.onClose()}
+      open={presence.open()}
+      onOpenChange={presence.onOpenChange}
+      entrance="slide"
       title={t("exportTitle")}
       titleAlign="center"
       drag={dragToClose({ pointer: true, label: t("close") })}
@@ -460,7 +506,7 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
       padding={PAD}
       footer={
         <>
-          <Button ref={(n: HostNode) => void (closeButton = n)} size="sm" variant="secondary" onPress={props.onClose}>
+          <Button ref={(n: HostNode) => void (closeButton = n)} size="sm" variant="secondary" onPress={() => presence.close()}>
             {t("close")}
           </Button>
           <Button size="sm" disabled={running() || !output().trim()} onPress={start}>
@@ -563,18 +609,20 @@ export function ProblemsDialog(props: { studio: Studio; onClose: () => void }): 
   const W = 620;
   const inner = W - 2 * PAD;
   const all = createMemo(() => [...(s.error() ? [{ ...s.error()!, severity: "error" as const, suggestion: s.error()!.hint ?? "", frames: null }] : []), ...(s.report()?.problems ?? [])]);
+  const presence = useDialogPresence(() => props.onClose());
   const go = (p: { frames: [number, number] | null; file?: string; line?: number; column?: number }) => {
     if (p.frames) {
       s.pause();
       s.seek(p.frames[0]);
     }
     if (p.file) void s.openFile(p.file, p.line ? { line: p.line, column: p.column ?? 1 } : undefined);
-    props.onClose();
+    presence.close();
   };
   return (
     <Dialog
-      open
-      onOpenChange={(open) => !open && props.onClose()}
+      open={presence.open()}
+      onOpenChange={presence.onOpenChange}
+      entrance="slide"
       title={t("problemsTitle")}
       titleAlign="center"
       drag={dragToClose({ pointer: true, label: t("close") })}
@@ -629,10 +677,12 @@ const SHORTCUTS: [string, MessageKey][] = [
 ];
 export function ShortcutsDialog(props: { onClose: () => void }): Element {
   const c = useTheme().colors;
+  const presence = useDialogPresence(() => props.onClose());
   return (
     <Dialog
-      open
-      onOpenChange={(open) => !open && props.onClose()}
+      open={presence.open()}
+      onOpenChange={presence.onOpenChange}
+      entrance="slide"
       title={t("shortcuts")}
       titleAlign="center"
       drag={dragToClose({ pointer: true, label: t("close") })}
@@ -669,10 +719,12 @@ export function QuestionDialog(props: { question: Question }): Element {
           ? { title: "conflictTitle", text: "conflictUndo", choices: [{ label: "useDisk", run: q.useDisk }, { label: "overwrite", run: q.overwrite, danger: true }], escape: q.useDisk }
           : { title: "unsavedTitle", text: "unsavedText", choices: [{ label: "cancel", run: q.cancel }, { label: "discardThenGo", run: q.discard, danger: true }, { label: "saveThenGo", run: q.save }], escape: q.cancel };
   const main = parts.choices.length === 3 && q.kind === "unsaved" ? 2 : 0;
+  const presence = useDialogPresence(parts.escape);
   return (
     <Dialog
-      open
-      onOpenChange={(open) => !open && parts.escape()}
+      open={presence.open()}
+      onOpenChange={presence.onOpenChange}
+      entrance="slide"
       title={t(parts.title)}
       titleAlign="center"
       drag={dragToClose({ pointer: true, label: t("close") })}
@@ -683,7 +735,7 @@ export function QuestionDialog(props: { question: Question }): Element {
       footer={
         <For each={parts.choices}>
           {(choice, i) => (
-            <Button size="sm" variant={choice.danger ? "danger" : i() === main ? "primary" : "secondary"} onPress={choice.run}>
+            <Button size="sm" variant={choice.danger ? "danger" : i() === main ? "primary" : "secondary"} onPress={() => presence.close(choice.run)}>
               {t(choice.label)}
             </Button>
           )}

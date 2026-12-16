@@ -22,7 +22,7 @@ a radius or a line width of their own.
 1. **Monochrome.** Grays carry the whole interface. Color means something: blue is the selection,
    red an error, amber a warning, green success.
 2. **One accent.** The blue marks what is selected or active: the selected layer's frame and tag,
-   the selected clip, the playhead, snapping guides, keyboard focus. Nothing else is blue.
+   the selected clip, the playhead, snapping guides, the active code tab, keyboard focus. Nothing else is blue.
 3. **Square.** Every radius is 0: panels, buttons, fields, tabs, pills, dialogs, popovers, clips.
 4. **Lines, not shadows.** Panels are split by 1px `frame` lines, rows by 1px `hairline`s. No drop
    shadows, no glows, no gradients.
@@ -58,13 +58,13 @@ tv-ui tokens are read with `useTheme().colors`, studio tokens with `useLook()`. 
 | `look.frame` | Around panels and the picture, splitters, clip borders, ruler ticks | `#303030` | `#c8c8c8` |
 | `border` | Control borders at rest | `#ffffff1a` | `#e5e5e5` |
 | `look.input` | Text field borders | `#ffffff26` | `#e5e5e5` |
-| `look.hairline` | Between rows and under headers | `#1b1b1b` | `#ebebeb` |
+| `look.hairline` | Between rows, code tabs and under headers | `#1b1b1b` | `#ebebeb` |
 
 ### Accent
 
 | Token | Where | Dark | Light |
 | --- | --- | --- | --- |
-| `look.accent` | The selection's frame, the playhead, guides | `#5fa1f3` | `#006bff` |
+| `look.accent` | The selection's frame, the playhead, guides, the active code tab's top line | `#5fa1f3` | `#006bff` |
 | `ring` | Keyboard focus | `#5fa1f3` | `#006bff` |
 | `focus` / `focusForeground` | A focused button's fill and its ink | `#2466c3` / `#ffffff` | `#006bff` / `#ffffff` |
 | `look.accentSolid` / `accentForeground` | The selected layer's name tag | `#2466c3` / `#ffffff` | `#006bff` / `#ffffff` |

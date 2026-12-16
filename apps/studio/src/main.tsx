@@ -63,8 +63,7 @@ addEventListener("drop", (e) => {
   uploadFiles(studio, [...(e.dataTransfer?.files ?? [])]);
 });
 addEventListener("beforeunload", (e) => {
-  const open = studio.code.now();
-  if (open && open.text !== open.disk) e.preventDefault();
+  if (studio.dirtyFiles.now().size > 0) e.preventDefault();
 });
 
 // For the end-to-end test and for measuring the preview: the state, and where the focusable whose

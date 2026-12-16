@@ -14,10 +14,12 @@ is no project file. For a plain player without the editor, use [`reel preview`](
 
 ## The window
 
-- **Layers and assets**, on the left. Layers are listed front-most first. Press one to select it;
+- **Layers, assets and files**, on the left. Layers are listed front-most first. Press one to select it;
   the selection is the same in the preview, the timeline, the inspector and the code. The eye hides
   a layer, `+` adds a text, a box or a sequence. Assets are the files in `public/`: upload them with
   the button or drop them on the window, then add a picture as a layer or a sound to the audio.
+  Files lists the composition's source and data files as a tree; press a file to open or switch to
+  its tab in the code pane.
 - **The preview**, in the middle, shows the frames the render will have. Drag a layer to move it;
   `shift` keeps it on one axis. The wheel moves the picture once it is zoomed, and a pinch or
   `ctrl` with the wheel zooms it.
@@ -26,9 +28,11 @@ is no project file. For a plain player without the editor, use [`reel preview`](
   playhead and the other clips; the magnet turns that off.
 - **The inspector** has the selected layer's props. With nothing selected it has the video's own:
   size, frames, frame rate, background.
-- **The code** has syntax colors, line numbers and the problems `reel check` found. It is one
-  caret and no completion: for long work keep your own editor open next to the studio. A file saved
-  there is read again here.
+- **The code** shows open files (`scene.ts`, `data.json`, and local modules) as closeable tabs
+  across its header, with syntax colors, line numbers and the problems `reel check` found. Files
+  with unsaved edits carry a marker on their tab, and closed tabs can be reopened from **Files**.
+  It is one caret and no completion: for long work keep your own editor open next to the studio. A
+  file saved there is read again here.
 
 Drag the lines between panes to resize them. The studio keeps the sizes, the theme (dark or light)
 and the language (English or Vietnamese).

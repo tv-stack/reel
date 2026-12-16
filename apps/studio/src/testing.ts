@@ -18,10 +18,11 @@ const etagOf = (text: string) => {
 };
 const pack = (v: unknown) => JSON.stringify(v, null, 1);
 
-export function fakeProject(source: Source, dataFile: Record<string, unknown> = {}) {
-  const files = new Map([
+export function fakeProject(source: Source, dataFile: Record<string, unknown> = {}, extraFiles: Record<string, string> = {}) {
+  const files = new Map<string, string>([
     [FILE, pack(source)],
     [DATA, pack(dataFile)],
+    ...Object.entries(extraFiles),
   ]);
   let version = 1;
   let send: (e: StudioEvent) => void = () => {};
@@ -33,7 +34,7 @@ export function fakeProject(source: Source, dataFile: Record<string, unknown> = 
   const extraComps: CompositionInfo[] = [];
   const createdRequests: CreateCompositionRequest[] = [];
   let createError: ApiError | null = null;
-  const info = (): CompositionInfo => ({ id: "0", name: "scene.ts", entry: FILE, url: "http://127.0.0.1:1/", version, error: null, data: [DATA], problems: null });
+  const info = (): CompositionInfo => ({ id: "0", name: "scene.ts", entry: FILE, url: "http://127.0.0.1:1/", version, error: null, data: [DATA, ...Object.keys(extraFiles)], problems: null });
   const wrote = (path: string, text: string) => {
     if (files.get(path) === text) return;
     files.set(path, text);

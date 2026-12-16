@@ -1,7 +1,7 @@
 // The studio as a person uses it, in a real browser with real mouse and keyboard events: open an
 // example, edit it on the preview and in the inspector, see the source file change, undo, write code,
 // and export. It needs the built app (`pnpm build:studio`) and a Chrome, and is skipped without one.
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +10,8 @@ import { findChrome, launchChrome, type CdpBrowser, type CdpPage } from "../src/
 import { startPreview, studioAppDir, type Preview } from "../src/node/preview.ts";
 
 const example = fileURLToPath(new URL("../../../examples/title-intro/scene.ts", import.meta.url));
+const chartsExample = fileURLToPath(new URL("../../../examples/charts/scene.ts", import.meta.url));
+const chartsDataExample = fileURLToPath(new URL("../../../examples/charts/data.json", import.meta.url));
 const ready = (() => {
   try {
     findChrome();
@@ -26,6 +28,9 @@ const CONTROL = 2;
 describe.skipIf(!ready)("the studio app", { timeout: 90_000 }, () => {
   let dir: string;
   let file: string;
+  let chartsDir: string;
+  let chartsFile: string;
+  let chartsData: string;
   let studio: Preview;
   let browser: CdpBrowser;
   let page: CdpPage;
@@ -61,7 +66,13 @@ describe.skipIf(!ready)("the studio app", { timeout: 90_000 }, () => {
     dir = realpathSync(mkdtempSync(join(tmpdir(), "reel-test-studio-app-")));
     file = join(dir, "scene.ts");
     copyFileSync(example, file);
-    studio = await startPreview({ paths: [file], port: 0, cacheDir: join(dir, ".reel/cache"), check: false, page: "studio" });
+    chartsDir = join(dir, "charts");
+    mkdirSync(chartsDir, { recursive: true });
+    chartsFile = join(chartsDir, "scene.ts");
+    chartsData = join(chartsDir, "data.json");
+    copyFileSync(chartsExample, chartsFile);
+    copyFileSync(chartsDataExample, chartsData);
+    studio = await startPreview({ paths: [file, chartsFile], port: 0, cacheDir: join(dir, ".reel/cache"), check: false, page: "studio" });
     browser = await launchChrome(findChrome());
     page = await browser.newPage();
     page.onLog((type, text) => type === "error" && errors.push(text));
@@ -171,7 +182,89 @@ describe.skipIf(!ready)("the studio app", { timeout: 90_000 }, () => {
     expect((await start(".png")).subarray(1, 4).toString()).toBe("PNG");
     await click("Video");
     expect((await start(".mp4")).subarray(4, 8).toString()).toBe("ftyp");
+    // Close the export dialog before the next test.
+    await key("Escape");
+    await wait(200);
   }, 180_000);
+
+  it("code pane shows IDE file tabs, switches between scene.ts and data.json, tracks dirty state, and avoids overflow in dark and light themes", async () => {
+    await page.evaluate("__studio.open(__studio.compositions()[1].id)");
+    await inPage("charts scene loaded", "__studio.code()?.path === 'scene.ts' && !!__studioPlace('data.json')");
+
+    const verifyBounds = async () => {
+      const box = await page.evaluate<{
+        scene: { x: number; y: number; width: number; height: number };
+        data: { x: number; y: number; width: number; height: number };
+        save: { x: number; y: number; width: number; height: number };
+        code: { x: number; y: number; width: number; height: number };
+        overflow: boolean;
+      }>(`({
+        scene: __studioPlace("scene.ts"),
+        data: __studioPlace("data.json"),
+        save: __studioPlace("Save"),
+        code: __studioPlace("Code of "),
+        overflow: document.documentElement.scrollWidth > window.innerWidth,
+      })`);
+      expect(box.overflow).toBe(false);
+      expect(box.scene.x).toBeGreaterThanOrEqual(box.code.x);
+      expect(box.data.x).toBeGreaterThanOrEqual(box.scene.x + box.scene.width - 1);
+      expect(box.data.x + box.data.width).toBeLessThanOrEqual(box.save.x);
+      expect(box.save.x + box.save.width).toBeLessThanOrEqual(box.code.x + box.code.width);
+      return box;
+    };
+
+    // Dark theme: scene.ts active (32px connecting to editor), data.json inactive (31px above hairline).
+    const darkInitial = await verifyBounds();
+    expect(darkInitial.scene.height).toBe(32);
+    expect(darkInitial.data.height).toBe(31);
+
+    // Click data.json tab and verify switch.
+    await click("data.json");
+    await inPage("data.json active", "__studio.code()?.path === 'data.json' && !!__studioPlace('Code of data.json')");
+    const darkSwitched = await verifyBounds();
+    expect(darkSwitched.scene.height).toBe(31);
+    expect(darkSwitched.data.height).toBe(32);
+
+    // Make unsaved edit in data.json, verify dirty indicator stays on data.json tab even after switching back to scene.ts.
+    const beforeData = readFileSync(chartsData, "utf8");
+    await page.evaluate("__studio.typed(__studio.code().text.replace('Streaming in 2026', 'Streaming in 2027'))");
+    await inPage("data.json dirty indicator", "!!__studioPlace('data.json (Unsaved)')");
+    await click("scene.ts");
+    await inPage("back to scene.ts with data.json still dirty", "__studio.code()?.path === 'scene.ts' && !!__studioPlace('data.json (Unsaved)')");
+
+    // Switch to Light theme and verify layout & zero horizontal overflow.
+    await click("Light theme");
+    await wait(350);
+    await inPage("light theme tabs", "!!__studioPlace('scene.ts') && !!__studioPlace('data.json (Unsaved)')");
+    await verifyBounds();
+
+    // Switch back to data.json, save via the pinned Save button, and verify dirty indicator clears and disk updates.
+    await click("data.json");
+    await inPage("data.json reopened", "__studio.code()?.path === 'data.json'");
+    await click("Save");
+    await until("data.json saved to disk", () => readFileSync(chartsData, "utf8").includes("Streaming in 2027"));
+    await inPage("dirty indicator cleared", "!__studioPlace('data.json (Unsaved)') && !!__studioPlace('data.json')");
+    expect(readFileSync(chartsData, "utf8")).not.toBe(beforeData);
+
+    // Close data.json tab -> switches to adjacent scene.ts tab; close scene.ts tab -> shows empty state.
+    await click("Close data.json");
+    await inPage("scene.ts active after closing data.json", "__studio.code()?.path === 'scene.ts' && !__studioPlace('Close data.json')");
+    await click("Close scene.ts");
+    await inPage("all tabs closed", "__studio.openTabs().length === 0 && __studio.code() === null");
+
+    // Open the Files tree panel in the left sidebar and reopen data.json from it.
+    await click("Files");
+    await inPage("data.json visible in Files tree", "!!__studioPlace('data.json')");
+    await click("data.json");
+    await inPage("data.json reopened from Files tree", "__studio.code()?.path === 'data.json' && !!__studioPlace('Close data.json')");
+
+    // Restore Dark theme, Layers tab, and original composition.
+    await click("Layers");
+    await click("Dark theme");
+    await wait(250);
+    await page.evaluate('__studio.open("0")');
+    await inPage("original scene back", '__studio.currentId() === "0" && __studio.index()');
+  });
 
   it("creates a new project from the dialog and opens it in Studio", async () => {
     await inPage("no write going on", "!__studio.busy() && !__studio.loading()");

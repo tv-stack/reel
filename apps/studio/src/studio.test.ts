@@ -208,6 +208,50 @@ test("an export reports its progress and its end; a stopped one is not a failure
   expect(s.notice.now()).toMatchObject({ key: "exportCancelled", tone: "info" });
 });
 
+test("dirtyFiles tracks unsaved edits across file switches until saved or discarded", async () => {
+  const p = await opened();
+  const s = p.studio;
+  expect([...s.dirtyFiles.now()]).toEqual([]);
+  s.typed(`${p.files.get(FILE)!}\n`);
+  expect([...s.dirtyFiles.now()]).toEqual([FILE]);
+  await s.openFile(DATA);
+  expect(s.code.now()!.path).toBe(DATA);
+  expect([...s.dirtyFiles.now()]).toEqual([FILE]);
+  s.typed(p.files.get(DATA)!.replace("From data", "Edited data"));
+  expect([...s.dirtyFiles.now()].toSorted()).toEqual([DATA, FILE]);
+  await s.save();
+  await p.settle();
+  expect([...s.dirtyFiles.now()]).toEqual([FILE]);
+  await s.openFile(FILE);
+  s.discard();
+  expect([...s.dirtyFiles.now()]).toEqual([]);
+});
+
+test("closeFile activates an adjacent tab, clears code when all tabs close, and openFile reopens a closed tab", async () => {
+  const p = await opened();
+  const s = p.studio;
+  expect(s.openTabs.now()).toEqual([FILE, DATA]);
+  expect(s.code.now()!.path).toBe(FILE);
+
+  // Closing the active first tab activates the adjacent tab (DATA).
+  s.closeFile(FILE);
+  await p.settle();
+  expect(s.openTabs.now()).toEqual([DATA]);
+  expect(s.code.now()!.path).toBe(DATA);
+
+  // Closing the last open tab leaves code null and openTabs empty.
+  s.closeFile(DATA);
+  await p.settle();
+  expect(s.openTabs.now()).toEqual([]);
+  expect(s.code.now()).toBeNull();
+
+  // Reopening a closed file restores its tab and loads its text.
+  await s.openFile(FILE);
+  await p.settle();
+  expect(s.openTabs.now()).toEqual([FILE]);
+  expect(s.code.now()!.path).toBe(FILE);
+});
+
 test("createComposition creates a project, refreshes the list, opens it, and handles SSE additions", async () => {
   const p = await opened();
   const s = p.studio;

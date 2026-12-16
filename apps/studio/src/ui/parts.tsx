@@ -4,10 +4,10 @@ import { createEffect, createSignal, Show, untrack, type Element } from "solid-j
 import { Box, Focusable, HostList, SplitPane, Text, useFocusVisible, useHost, type HostNode, type HostPointerEvent, type HostWheelEvent, type OmitProps, type SplitPaneProps } from "@tv-ui/base";
 import { Icon, noRing, Tooltip, useTheme, type IconData } from "@tv-ui/component";
 import type { Color } from "@tv-ui/base";
-import { MONO, useLook } from "../theme.ts";
+import { cursors, metrics, MONO, useLook } from "../theme.ts";
 
-export const ROW = 24;
-export const HEADER = 32;
+export const ROW = metrics.row;
+export const HEADER = metrics.header;
 /** A clear fill: a style needs a base color for the states to go back to. */
 export const CLEAR: Color = "#00000000";
 
@@ -78,9 +78,9 @@ export function IconButton(props: IconButtonProps): Element {
         disabled={props.disabled}
         onPress={() => props.onPress()}
         onFocusChange={setFocused}
-        cursor={props.disabled ? "default" : "pointer"}
+        cursor={props.disabled ? cursors.idle : cursors.action}
         style={{
-          radius: 0,
+          radius: theme.radius.sm,
           color: props.primary ? c.primary : CLEAR,
           alpha: 1,
           $hover: { color: props.primary ? c.primary : c.muted },

@@ -135,7 +135,7 @@ pnpm bench:reel                                                        # reel's 
   `override`, then written once with its etags (`etag`, `dataEtag`); a 409 asks the user. Its look: monochrome, square corners everywhere (every radius token 0, tabs as `pill`), 1px borders on every control (`borderWidth: 1`: the pointer recolors a border or tints a fill, keyboard focus turns it the blue `ring`), panels split by 1px `frame` lines,
   one blue accent for the selection, a dotted backdrop behind the preview (one live texture), and
   `MONO` for timecodes, numbers and code; tv-ui's tokens are in `themes`, the studio's own (`canvas`,
-  `frame`, `hairline`, `accent`, `selection`, ...) in `looks`, read with `useLook()` (`src/theme.ts`). Rules of
+  `frame`, `hairline`, `accent`, `selection`, ...) in `looks`, read with `useLook()`, and the sizes, cursors and bordered field (`metrics`, `cursors`, `fieldStyle`) all in `src/theme.ts`; `apps/studio/DESIGN.md` is the design system's specification. Rules of
   the app: tv-ui components only (no DOM layer), no scale on focus, colors from the theme, every
   string through `t()` in both languages, and no signal written while a component is set up.
   Its browser test is `packages/reel/test/studio-app.test.ts`; `pnpm test` skips it when the app is

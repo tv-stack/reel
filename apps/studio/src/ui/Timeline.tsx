@@ -11,11 +11,11 @@ import { clipLocks } from "../model/props.ts";
 import { buildTracks, snapPoints, type Clip, type Track } from "../model/scene.ts";
 import { clampScroll, fitZoom, follow, moveSpan, tickLabel, ticks, trimEnd, trimStart, zoomAt, type Edit, type Span } from "../model/time.ts";
 import type { Studio } from "../studio.ts";
-import { useLook } from "../theme.ts";
+import { cursors, LINE, metrics, useLook } from "../theme.ts";
 import { createDrag, Label, WheelArea, type WheelMove } from "./parts.tsx";
 
-export const RULER = 24;
-export const TRACK = 26;
+export const RULER = metrics.ruler;
+export const TRACK = metrics.track;
 /** Room after the video's end, so its last clip can be trimmed. */
 const TAIL = 16;
 /** How near an edge of a clip a press trims it, in pixels. */
@@ -116,12 +116,12 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
     return { on: "nothing" };
   };
 
-  const [cursor, setCursor] = createSignal("default");
+  const [cursor, setCursor] = createSignal<string>(cursors.idle);
   const onHover = (e: HostPointerEvent | null) => {
     if (!e) return;
     const p = at(e.x, e.y);
     // The ruler scrubs and a clip's ends trim; a clip's body (or its track's label) selects and moves it.
-    setCursor(p.on === "ruler" || (p.on === "clip" && p.part !== "body") ? "ew-resize" : p.on === "clip" ? "pointer" : "default");
+    setCursor(p.on === "ruler" || (p.on === "clip" && p.part !== "body") ? cursors.scrub : p.on === "clip" ? cursors.action : cursors.idle);
   };
 
   const drag = createDrag<Press>({
@@ -271,7 +271,7 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
                       // The name stays in view when the clip starts left of it.
                       const inset = () => Math.max(0, -x()) + 10;
                       return (
-                        <Box x={x()} y={2} width={w()} height={TRACK - 5} radius={0} color={on() ? look.selection : look.card} border={{ width: 1, color: on() ? look.accent : look.frame }}>
+                        <Box x={x()} y={2} width={w()} height={TRACK - 5} color={on() ? look.selection : look.card} border={{ width: LINE, color: on() ? look.accent : look.frame }}>
                           <Box x={0} width={Math.min(2, w())} height={TRACK - 5} color={kindColor(clip())} />
                           <Show when={w() - inset() > 24}>
                             <Label x={inset()} y={2} width={w() - inset() - 6}>{clip().label}</Label>
@@ -311,7 +311,7 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
         </Show>
         <Box x={Math.round(duration() * zoom() - scroll()) - 1} width={1} y={RULER} height={bodyHeight()} color={c.border} />
         <Box x={Math.round(playX()) - 1} width={1} height={props.height} color={look.accent}>
-          <Box x={-4} width={9} height={10} radius={0} color={look.accent} />
+          <Box x={-4} width={9} height={10} color={look.accent} />
         </Box>
       </Box>
     </Focusable>

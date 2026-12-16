@@ -9,9 +9,10 @@ import { baseName, exportRequest, outputName } from "../model/export.ts";
 import type { Question, Studio } from "../studio.ts";
 import { keys } from "./Bars.tsx";
 import { Label } from "./parts.tsx";
+import { fieldStyle, metrics } from "../theme.ts";
 
-const WIDTH = 480;
-const PAD = 24;
+const WIDTH = metrics.dialog;
+const PAD = metrics.dialogPad;
 const INNER = WIDTH - 2 * PAD;
 
 export function ExportDialog(props: { studio: Studio; onClose: () => void }): Element {
@@ -180,7 +181,7 @@ export function ProblemsDialog(props: { studio: Studio; onClose: () => void }): 
                 padding={[8, 10]}
                 label={`${p().message} ${t("goToProblem")}`}
                 onPress={() => go(p())}
-                style={{ radius: 0, color: c.muted, border: { width: 1, color: c.border }, $hover: { color: c.secondary, border: { width: 1, color: c.mutedForeground } }, $focus: { border: { width: 1, color: c.ring } } }}
+                style={fieldStyle(theme, c.secondary)}
               >
                 <Label width={inner - 20} maxLines={4}>{p().message}</Label>
                 <Label width={inner - 20} maxLines={3} color={c.mutedForeground}>{p().suggestion}</Label>

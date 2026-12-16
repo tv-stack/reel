@@ -8,7 +8,7 @@ import { cell, isNumber, stored } from "../lib/cell.ts";
 import { FIT, type View } from "../model/view.ts";
 import type { Screen } from "../player/screen.ts";
 import type { Studio } from "../studio.ts";
-import { useLook } from "../theme.ts";
+import { metrics, useLook } from "../theme.ts";
 import { Assets } from "./Assets.tsx";
 import { TOP, TopBar, TRANSPORT, TransportBar, type DialogName } from "./Bars.tsx";
 import { CodePane } from "./CodePane.tsx";
@@ -19,7 +19,7 @@ import { Note, Split } from "./parts.tsx";
 import { Preview } from "./Preview.tsx";
 import { createTimelineView, Timeline, zoomTimeline } from "./Timeline.tsx";
 
-const BAR = 5;
+const BAR = metrics.splitter;
 const PANES = ["layers", "preview", "timeline", "inspector", "code"] as const;
 type Pane = (typeof PANES)[number];
 

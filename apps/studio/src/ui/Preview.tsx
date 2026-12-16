@@ -11,7 +11,7 @@ import { hitTest, type Item } from "../model/scene.ts";
 import { FIT, pan, placeOf, zoomView, type View } from "../model/view.ts";
 import type { Screen } from "../player/screen.ts";
 import type { Studio } from "../studio.ts";
-import { useLook } from "../theme.ts";
+import { cursors, LINE, metrics, useLook } from "../theme.ts";
 import { createDrag, Label, WheelArea, type WheelMove } from "./parts.tsx";
 
 export interface PreviewProps {
@@ -154,7 +154,7 @@ export function Preview(props: PreviewProps): Element {
       height={props.height}
       clip
       label={t("previewLabel")}
-      cursor={dragging() ? "grabbing" : overLayer() ? "pointer" : "default"}
+      cursor={dragging() ? cursors.drag : overLayer() ? cursors.action : cursors.idle}
       onHover={onHover}
       onKeyDown={onKeyDown}
       {...drag}
@@ -162,13 +162,13 @@ export function Preview(props: PreviewProps): Element {
     >
       <WheelArea width={props.width} height={props.height} onWheel={onWheel} />
       <Dots width={props.width} height={props.height} color={look.dot} />
-      <Box x={place().x} y={place().y} width={place().width} height={place().height} color="#000000ff" border={{ width: 1, color: look.frame, offset: 0 }} />
+      <Box x={place().x} y={place().y} width={place().width} height={place().height} color={look.picture} border={{ width: LINE, color: look.frame, offset: 0 }} />
       <LiveTexture source={props.screen.source} x={place().x} y={place().y} width={place().width} height={place().height} fit="fill" />
       <Show when={box()}>
         {(b) => (
-          <Box x={b().x} y={b().y} width={b().width} height={b().height} border={{ width: 1, color: look.accent, offset: 0 }}>
+          <Box x={b().x} y={b().y} width={b().width} height={b().height} border={{ width: LINE, color: look.accent, offset: 0 }}>
             <Box x={-1} y={b().y > 22 ? -19 : 1} height={18} direction="row" align="center" padding={[0, 6]} color={look.accentSolid} hidden={dragging()}>
-              <Label color="#ffffffff" width={nameWidth(b().name)}>{b().name}</Label>
+              <Label color={look.accentForeground} width={nameWidth(b().name)}>{b().name}</Label>
             </Box>
           </Box>
         )}
@@ -197,7 +197,7 @@ export function Preview(props: PreviewProps): Element {
 }
 
 /** Grid steps of the backdrop's dots, in CSS pixels. */
-const DOT_STEP = 14;
+const DOT_STEP = metrics.dotStep;
 /** The backdrop's texture grows in these steps, so dragging a divider redraws it now and then only. */
 const DOT_TILE = 256;
 

@@ -8,13 +8,14 @@ import { scrollBar } from "@tv-ui/component/scroll-bar";
 import type { Asset } from "../api/types.ts";
 import { t } from "../i18n/index.ts";
 import type { Studio } from "../studio.ts";
+import { metrics } from "../theme.ts";
 import { HEADER, Header, IconButton, Label, Note } from "./parts.tsx";
 import { nextName } from "./Layers.tsx";
 
 const ICONS: Record<Asset["kind"], IconData> = { image, video: film, audio: music, font: tag, data: list, other: clapperboard };
 /** Two sheets: tv-ui's icons have none for a copy. */
 const COPY: IconData = { body: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>' };
-const ROW = 38;
+const ROW = metrics.assetRow;
 
 const sizeOf = (bytes: number) => (bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1000))} KB`);
 

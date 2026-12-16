@@ -9,12 +9,12 @@ import type { Cell } from "../lib/cell.ts";
 import { timecode } from "../model/time.ts";
 import { FIT, placeOf, zoomView, type View } from "../model/view.ts";
 import type { Studio } from "../studio.ts";
-import { setTheme, themeName } from "../theme.ts";
+import { metrics, setTheme, themeName } from "../theme.ts";
 import { IconButton, Label } from "./parts.tsx";
 import { zoomTimeline, type TimelineView } from "./Timeline.tsx";
 
-export const TOP = 40;
-export const TRANSPORT = 36;
+export const TOP = metrics.topBar;
+export const TRANSPORT = metrics.transport;
 export type DialogName = "export" | "problems" | "shortcuts";
 
 const MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);

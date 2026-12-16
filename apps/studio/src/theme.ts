@@ -1,7 +1,8 @@
-// The studio's two themes: tv-ui's compact desktop tokens over a monochrome palette with one blue
-// accent, sharp corners and 1px lines in place of shadows. The app draws on a canvas, so components
-// read these tokens through useTheme (and the few studio-only ones through useLook) and never write
-// a color.
+// The studio's design system, in one place (DESIGN.md describes it): tv-ui's compact desktop
+// tokens over a monochrome palette with one blue accent, square corners and 1px lines in place of
+// shadows, plus the studio's own tokens (looks), sizes (metrics), cursors and the bordered field.
+// The app draws on a canvas, so components read these through useTheme and useLook and never write
+// a color, a radius or a line width of their own.
 import { desktopDarkTheme, desktopLightTheme, type ThemeTokens } from "@tv-ui/component";
 import type { Color } from "@tv-ui/base";
 import { stored } from "./lib/cell.ts";
@@ -13,77 +14,83 @@ export const SANS = 'Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI",
 /** Timecodes, frame numbers, numbers in fields and the code: every digit as wide as the next. */
 export const MONO = '"SF Mono", ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace';
 
+/** The width of every line: borders, frames, dividers, the playhead and the caret. */
+export const LINE = 1;
+
 // Square corners everywhere: panels, controls, pills, dialogs and popovers alike. Every frame is
 // 1px: a focused field turns its border the ring color, a hovered one the muted text color.
 const geometry = {
-  borderWidth: 1,
+  borderWidth: LINE,
   radius: { sm: 0, md: 0, lg: 0, full: 0 },
   typography: { ...desktopDarkTheme.typography, fontFamily: SANS },
 } as const;
 
-export const themes: Record<ThemeName, ThemeTokens> = {
-  dark: {
-    ...desktopDarkTheme,
-    ...geometry,
-    colors: {
-      ...desktopDarkTheme.colors,
-      background: "#101010ff",
-      foreground: "#fafafaff",
-      surface: "#0a0a0aff",
-      surfaceForeground: "#fafafaff",
-      muted: "#262626ff",
-      mutedForeground: "#a4a4a4ff",
-      secondary: "#2e2e2eff",
-      secondaryForeground: "#fafafaff",
-      primary: "#e5e5e5ff",
-      primaryForeground: "#171717ff",
-      destructive: "#ff6568ff",
-      destructiveForeground: "#0a0a0aff",
-      border: "#ffffff1a",
-      ring: "#5fa1f3ff",
-      focus: "#2466c3ff",
-      focusForeground: "#ffffffff",
-      success: "#4ade80ff",
-      successForeground: "#052e14ff",
-      warning: "#fbbf24ff",
-      warningForeground: "#271a01ff",
-      info: "#5fa1f3ff",
-      infoForeground: "#0a0a0aff",
-    },
-    // A 1px caret in the text's own color, on the boundary between two characters.
-    caret: { ...desktopDarkTheme.caret, width: 1, color: "#fafafaff" },
+/** The dark theme: near-black panels, white text, the accent a lighter blue. */
+export const studioDarkTheme: ThemeTokens = {
+  ...desktopDarkTheme,
+  ...geometry,
+  colors: {
+    ...desktopDarkTheme.colors,
+    background: "#101010ff",
+    foreground: "#fafafaff",
+    surface: "#0a0a0aff",
+    surfaceForeground: "#fafafaff",
+    muted: "#262626ff",
+    mutedForeground: "#a4a4a4ff",
+    secondary: "#2e2e2eff",
+    secondaryForeground: "#fafafaff",
+    primary: "#e5e5e5ff",
+    primaryForeground: "#171717ff",
+    destructive: "#ff6568ff",
+    destructiveForeground: "#0a0a0aff",
+    border: "#ffffff1a",
+    ring: "#5fa1f3ff",
+    focus: "#2466c3ff",
+    focusForeground: "#ffffffff",
+    success: "#4ade80ff",
+    successForeground: "#052e14ff",
+    warning: "#fbbf24ff",
+    warningForeground: "#271a01ff",
+    info: "#5fa1f3ff",
+    infoForeground: "#0a0a0aff",
   },
-  light: {
-    ...desktopLightTheme,
-    ...geometry,
-    colors: {
-      ...desktopLightTheme.colors,
-      background: "#f8f8f8ff",
-      foreground: "#0a0a0aff",
-      surface: "#ffffffff",
-      surfaceForeground: "#0a0a0aff",
-      muted: "#f5f5f5ff",
-      mutedForeground: "#5d5d5dff",
-      secondary: "#ebebebff",
-      secondaryForeground: "#0a0a0aff",
-      primary: "#171717ff",
-      primaryForeground: "#fafafaff",
-      destructive: "#e40014ff",
-      destructiveForeground: "#ffffffff",
-      border: "#e5e5e5ff",
-      ring: "#006bffff",
-      focus: "#006bffff",
-      focusForeground: "#ffffffff",
-      success: "#15803dff",
-      successForeground: "#ffffffff",
-      warning: "#a15c07ff",
-      warningForeground: "#ffffffff",
-      info: "#006bffff",
-      infoForeground: "#ffffffff",
-    },
-    caret: { ...desktopLightTheme.caret, width: 1, color: "#0a0a0aff" },
-  },
+  // A 1px caret in the text's own color, on the boundary between two characters.
+  caret: { ...desktopDarkTheme.caret, width: LINE, color: "#fafafaff" },
 };
+
+/** The light theme: white panels on a light gray window, near-black text, a saturated blue accent. */
+export const studioLightTheme: ThemeTokens = {
+  ...desktopLightTheme,
+  ...geometry,
+  colors: {
+    ...desktopLightTheme.colors,
+    background: "#f8f8f8ff",
+    foreground: "#0a0a0aff",
+    surface: "#ffffffff",
+    surfaceForeground: "#0a0a0aff",
+    muted: "#f5f5f5ff",
+    mutedForeground: "#5d5d5dff",
+    secondary: "#ebebebff",
+    secondaryForeground: "#0a0a0aff",
+    primary: "#171717ff",
+    primaryForeground: "#fafafaff",
+    destructive: "#e40014ff",
+    destructiveForeground: "#ffffffff",
+    border: "#e5e5e5ff",
+    ring: "#006bffff",
+    focus: "#006bffff",
+    focusForeground: "#ffffffff",
+    success: "#15803dff",
+    successForeground: "#ffffffff",
+    warning: "#a15c07ff",
+    warningForeground: "#ffffffff",
+    info: "#006bffff",
+    infoForeground: "#ffffffff",
+  },
+  caret: { ...desktopLightTheme.caret, width: LINE, color: "#0a0a0aff" },
+};
+
+export const themes: Record<ThemeName, ThemeTokens> = { dark: studioDarkTheme, light: studioLightTheme };
 
 /** The studio's own tokens, beside tv-ui's: the frame lines, the accent and the selection. */
 export interface StudioLook {
@@ -101,13 +108,16 @@ export interface StudioLook {
   input: Color;
   /** What is selected or active: the selection's frame, the playhead, an active button. */
   accent: Color;
-  /** A fill in the accent that white text reads on. */
+  /** A fill in the accent that `accentForeground` reads on: the selected layer's name tag. */
   accentSolid: Color;
+  accentForeground: Color;
   accentHover: Color;
   /** The fill behind something selected: a clip, a range of code. */
   selection: Color;
   /** The dots of the preview's backdrop. */
   dot: Color;
+  /** Behind the picture until its first frame comes. */
+  picture: Color;
 }
 
 export const looks: Record<ThemeName, StudioLook> = {
@@ -120,9 +130,11 @@ export const looks: Record<ThemeName, StudioLook> = {
     input: "#ffffff26",
     accent: "#5fa1f3ff",
     accentSolid: "#2466c3ff",
+    accentForeground: "#ffffffff",
     accentHover: "#2158a7ff",
     selection: "#0b3d91ff",
     dot: "#ffffff1f",
+    picture: "#000000ff",
   },
   light: {
     canvas: "#f8f8f8ff",
@@ -133,11 +145,69 @@ export const looks: Record<ThemeName, StudioLook> = {
     input: "#e5e5e5ff",
     accent: "#006bffff",
     accentSolid: "#006bffff",
+    accentForeground: "#ffffffff",
     accentHover: "#0059d6ff",
     selection: "#cce1ffff",
     dot: "#0000002e",
+    picture: "#000000ff",
   },
 };
+
+/** Sizes of the shell, in CSS pixels: bars, rows, tracks, dialogs and the code's lines. */
+export const metrics = {
+  /** The top bar. */
+  topBar: 40,
+  /** The transport bar under the preview. */
+  transport: 36,
+  /** A panel's title bar. */
+  header: 32,
+  /** A list row: layers, inspector fields. */
+  row: 24,
+  /** An asset row (two lines). */
+  assetRow: 38,
+  /** The timeline's ruler and one of its tracks. */
+  ruler: 24,
+  track: 26,
+  /** The grab area of a splitter; its line is LINE wide in the middle. */
+  splitter: 5,
+  /** A dialog's width and its padding. */
+  dialog: 480,
+  dialogPad: 24,
+  /** The code editor's type size, line height and the strip of problems under it. */
+  codeSize: 12,
+  codeLine: 18,
+  codeStrip: 26,
+  /** The step of the preview's dot grid. */
+  dotStep: 14,
+} as const;
+
+/**
+ * The cursor each kind of target shows. Pressable controls get `pointer` from the host on their own;
+ * these name it where a component sets one (and splitters take col-resize or row-resize from tv-ui).
+ */
+export const cursors = {
+  idle: "default",
+  action: "pointer",
+  text: "text",
+  scrub: "ew-resize",
+  drag: "grabbing",
+} as const;
+
+/**
+ * The style of a bordered field the studio draws itself (a code value, a swatch, a problem card):
+ * the muted fill, a 1px border that the pointer turns the muted text color and keyboard focus the
+ * blue ring. `fill` replaces the fill on hover, where a card wants one.
+ */
+export function fieldStyle(theme: ThemeTokens, fill?: Color) {
+  const c = theme.colors;
+  return {
+    radius: theme.radius.sm,
+    color: c.muted,
+    border: { width: LINE, color: c.border },
+    $hover: { ...(fill ? { color: fill } : {}), border: { width: LINE, color: c.mutedForeground } },
+    $focus: { border: { width: LINE, color: c.ring } },
+  };
+}
 
 /** The studio's own tokens for the theme in use (a switch draws the app again, so read it once). */
 export const useLook = (): StudioLook => looks[themeName.now()];

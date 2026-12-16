@@ -6,7 +6,7 @@ import { ColorPicker, Input, NumberInput, Popover, Select, Switch, ThemeProvider
 import { numberScrub } from "@tv-ui/component/number-input/scrub";
 import { propName, t, type MessageKey } from "../i18n/index.ts";
 import { parseColor, shortColor, type FieldSpec, type FieldState } from "../model/props.ts";
-import { MONO } from "../theme.ts";
+import { fieldStyle, metrics, MONO } from "../theme.ts";
 import { Label } from "./parts.tsx";
 
 export interface FieldProps {
@@ -149,7 +149,7 @@ function Locked(props: FieldProps): Element {
           padding={[0, theme.spacing.sm]}
           label={`${name()}, ${show(props.state.value)}. ${why()}`}
           onPress={() => props.onCode()}
-          style={{ color: c.muted, radius: 0, border: { width: 1, color: c.border }, $hover: { border: { width: 1, color: c.mutedForeground } }, $focus: { border: { width: 1, color: c.ring } } }}
+          style={fieldStyle(theme)}
         >
           <Label width={props.width - 2 * theme.spacing.sm} mono color={c.mutedForeground}>{show(props.state.value)}</Label>
         </Focusable>
@@ -158,7 +158,7 @@ function Locked(props: FieldProps): Element {
     </Box>
   );
 }
-const ROWS = 24;
+const ROWS = metrics.row;
 
 function ColorField(props: FieldProps): Element {
   const theme = useTheme();
@@ -189,9 +189,9 @@ function ColorField(props: FieldProps): Element {
             height={24}
             label={`${t("pickColor")}: ${name()}`}
             onPress={() => control.open()}
-            style={{ radius: 0, color: c.muted, border: { width: 1, color: c.border }, $hover: { border: { width: 1, color: c.mutedForeground } }, $focus: { border: { width: 1, color: c.ring } } }}
+            style={fieldStyle(theme)}
           >
-            <Box x={3} y={3} width={18} height={18} radius={0} color={color()} />
+            <Box x={3} y={3} width={18} height={18} color={color()} />
           </Focusable>
         )}
       >

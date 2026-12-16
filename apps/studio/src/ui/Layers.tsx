@@ -86,7 +86,7 @@ export function Layers(props: { studio: Studio; width: number; height: number; h
             height={props.height - HEADER}
             rowHeight={ROW}
             size="sm"
-            radius={0}
+            radius={theme.radius.sm}
             color={c.surface}
             value={s.selected() ?? ""}
             onValueChange={(key) => s.select(key)}

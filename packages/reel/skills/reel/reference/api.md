@@ -91,7 +91,8 @@ reel sheet scene.ts [--count 12 | --every N | --frames 0,30,90] [--guides] [-o s
 reel still scene.ts --frame N [-o frame.png] [--watch]
 reel check scene.ts [--sheet [-o sheet.jpg]] [--json] [--strict] [--watch]   # --sheet: the sheet too, one call
 reel render scene.ts [-o video.mp4] [--frames a:b] [--concurrency N|auto] [--hw] [--content detail]
-reel preview [dir or files] [--port 3700] [--open]   # the studio for people (alias: reel studio)
+reel preview [dir or files] [--port 3700] [--open]   # plays and reloads on save
+reel studio [dir or files] [--port 3700] [--open]    # the editor for people: layers, timeline, inspector, code, export
 reel add-skills [dir]          # installs this skill in .claude/skills and .agents/skills
 reel stop                      # stops this folder's daemon
 ```

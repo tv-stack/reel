@@ -1,0 +1,166 @@
+// What the studio's server answers, as the app reads it. The scene itself is the player protocol's
+// (packages/reel/src/studio/protocol.ts); the rest mirrors src/node/studio in packages/reel.
+import type { AudioTrackSnapshot, NodeSnapshot, StudioConfig } from "../../../../packages/reel/src/studio/protocol.ts";
+
+export type { AudioTrackSnapshot, NodePropsSnapshot, NodeSnapshot, PlayerMessage, Rect, SceneSnapshot, StudioCommand, StudioConfig } from "../../../../packages/reel/src/studio/protocol.ts";
+
+/** An error the server or the player reports, with its place in the source when known. */
+export interface ReelProblem {
+  code: string;
+  message: string;
+  hint?: string;
+  file?: string;
+  line?: number;
+  column?: number;
+}
+
+/** One problem `reel check` found. */
+export interface CheckProblem extends ReelProblem {
+  severity: "error" | "warning" | "info";
+  suggestion: string;
+  frames: [number, number] | null;
+  ranges: [number, number][];
+  element?: { id: number; path: string; name?: string; text?: string };
+}
+
+export interface CheckReport {
+  summary: { errors: number; warnings: number; info: number };
+  problems: CheckProblem[];
+}
+
+export interface CompositionInfo {
+  id: string;
+  name: string;
+  /** The entry, relative to its folder: what the file and patch APIs take. */
+  entry: string;
+  /** The player's page, on its own local port. */
+  url: string;
+  version: number;
+  error: ReelProblem | null;
+  /** JSON files the composition imports, relative to its folder. */
+  data: string[];
+  problems: CheckReport | null;
+}
+
+/** How a prop is written in the source. */
+export interface PropBinding {
+  name: string;
+  kind: "literal" | "data" | "expression";
+  value?: unknown;
+  raw: string;
+  dataFile?: string;
+  dataPath?: (string | number)[];
+  dataEtag?: string;
+  editable: boolean;
+  line: number;
+  column: number;
+}
+
+export interface NodeSource {
+  file: string;
+  absFile: string;
+  line: number;
+  column: number;
+  calledFrom?: string[];
+  syntax?: "stage-call" | "stage-sequence" | "jsx" | "jsx-sequence";
+  variableName?: string;
+  tagName?: string;
+  etag?: string;
+  props: Record<string, PropBinding>;
+}
+
+export interface SceneNode extends Omit<NodeSnapshot, "children"> {
+  source?: NodeSource;
+  children: SceneNode[];
+}
+
+export interface SceneAudio extends AudioTrackSnapshot {
+  source?: { file: string; index: number; etag: string; props: Record<string, PropBinding> };
+}
+
+export interface Scene {
+  frame: number;
+  config: StudioConfig;
+  nodes: SceneNode[];
+  audioTracks: SceneAudio[];
+}
+
+export interface SourceTarget {
+  file: string;
+  line: number;
+  column: number;
+}
+
+/** One edit the server makes in the source (see `PatchOperation` in packages/reel/src/node/studio/patch.ts). */
+export type PatchOp =
+  | { op: "setProps"; target: SourceTarget; props: Record<string, unknown> }
+  | { op: "setSequenceTiming"; target: SourceTarget; from?: number; durationInFrames?: number }
+  | { op: "setConfig"; file: string; config: Record<string, unknown> }
+  | { op: "addNode"; file: string; anchor?: SourceTarget; position?: "before" | "after" | "inside"; kind: "view" | "text" | "sequence"; props?: Record<string, unknown>; name?: string }
+  | { op: "deleteNode"; target: SourceTarget }
+  | { op: "setAudio"; file: string; index: number; props: Record<string, unknown> }
+  | { op: "addAudio"; file: string; props: Record<string, unknown> }
+  | { op: "deleteAudio"; file: string; index: number };
+
+export interface PatchResult {
+  /** The file written, relative to the composition's folder: the source, or a data file. */
+  file: string;
+  etag: string;
+  previousEtag: string;
+  sourceEtag?: string;
+  changed: boolean;
+  version: number;
+}
+
+export interface FileText {
+  path: string;
+  text: string;
+  etag: string;
+}
+
+export interface Asset {
+  src: string;
+  name: string;
+  kind: "image" | "video" | "audio" | "font" | "data" | "other";
+  mime: string;
+  size: number;
+  width?: number;
+  height?: number;
+}
+
+export type ExportKind = "video" | "still" | "sheet";
+
+export interface RenderRequest {
+  kind: ExportKind;
+  output?: string;
+  frame?: number;
+  from?: number;
+  to?: number;
+  content?: "default" | "detail";
+  acceleration?: "software" | "hardware";
+  deterministic?: boolean;
+  count?: number;
+}
+
+export interface RenderJob {
+  jobId: string;
+  id: string;
+  kind: ExportKind;
+  output: string;
+  status: "running" | "done" | "cancelled" | "error";
+  phase: string;
+  encodedFrames: number;
+  totalFrames: number;
+  percent: number;
+  error?: ReelProblem;
+}
+
+/** What `/events` sends. */
+export type StudioEvent =
+  | { type: "reload"; id: string; version: number; url: string }
+  | { type: "error"; id: string; error: ReelProblem }
+  | { type: "problems"; id: string; version?: number; report?: CheckReport; error?: ReelProblem }
+  | { type: "files"; id: string; files: string[] }
+  | { type: "assets"; id: string; action: string }
+  | ({ type: "render-progress"; jobId: string; id: string } & Partial<RenderJob>)
+  | ({ type: "render-done"; jobId: string; id: string } & Partial<RenderJob>);

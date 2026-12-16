@@ -42,7 +42,7 @@ reel render intro.ts               # the MP4: about 1 s for 10 s of 1080p
 - **Fast renders.** A 10 s 1080p video in 0.8 to 1.1 s on a laptop. Runs of frames are encoded
   at once and joined without encoding again. `--deterministic` gives the same bytes on every
   run.
-- **A studio.** `reel preview` plays, scrubs and hot-reloads on the same frame in about 60 to
+- **A studio.** `reel studio` edits layers, timing and code in one window; `reel preview` plays, scrubs and hot-reloads on the same frame in about 60 to
   90 ms, with problems marked on the timeline and an editor for JSON data.
 - **Your way of writing.** The stage API, or Solid or React JSX. Audio tracks with fades and
   trims. Fonts, images and blurs (one that can change per frame). A page can make the MP4 by

@@ -13,7 +13,7 @@ import { bundle, bundleModule } from "./bundle.ts";
 import type { CheckReport } from "./check.ts";
 import { ReelError, errorJson } from "./errors.js";
 import { publicDirOf } from "./client.js";
-import { FRAME_ANCESTORS, isLoopbackHost, isLoopbackOrigin, serve, type Server } from "./server.ts";
+import { FRAME_ANCESTORS, isLoopbackHost, isLoopbackOrigin, MEDIA_TYPES, serve, type Server } from "./server.ts";
 import type { Session } from "./session.ts";
 import { SourceMap } from "./sourcemap.ts";
 import { listAssets, MAX_UPLOAD_BYTES, uploadAsset } from "./studio/assets.ts";
@@ -31,6 +31,11 @@ export interface PreviewOptions {
   publicFlag?: string;
   /** Runs `reel check` after each change and marks the problems on the timeline. Default true. */
   check: boolean;
+  /**
+   * The page at `/`: `"studio"` the editor (apps/studio, built), `"preview"` the light player page.
+   * An editor that was not built falls back to the player. Both are always at `/preview`. Default `"preview"`.
+   */
+  page?: "preview" | "studio";
   executablePath?: string;
 }
 
@@ -55,6 +60,8 @@ interface Entry {
 
 export interface Preview {
   url: string;
+  /** The page it serves at `/`. */
+  page: "preview" | "studio";
   compositions: { id: string; name: string }[];
   close(): Promise<void>;
 }
@@ -64,6 +71,14 @@ const SKIP_DIRS = new Set(["node_modules", "out", ".reel", ".git", "public", "di
 const EDITABLE_EXT = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".json"]);
 const MAX_TEXT_BODY_BYTES = 10 * 1024 * 1024;
 const MAX_JSON_UPLOAD_BYTES = Math.ceil((MAX_UPLOAD_BYTES * 4) / 3) + 1024 * 1024;
+
+/** The editor's built files: in the package, or in this repository after `pnpm build:studio`. Null when not built. */
+export function studioAppDir(): string | null {
+  for (const dir of [join(here, "../../studio"), join(here, "../../../../apps/studio/dist")]) {
+    if (existsSync(join(dir, "index.html"))) return resolve(dir);
+  }
+  return null;
+}
 
 function corsHeadersFor(origin: string | undefined): Record<string, string> {
   if (!origin || !isLoopbackOrigin(origin)) return {};
@@ -132,6 +147,8 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
   );
   const ui = await bundleModule(join(here, "../studio/ui.ts"), join(here, "../studio"));
 
+  const appDir = o.page === "studio" ? studioAppDir() : null;
+
   // ---- Events to the studio page (server-sent events) ----
   const clients = new Set<ServerResponse>();
   const send = (event: object) => {
@@ -199,6 +216,30 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
     send({ type: "reload", id: e.id, version: e.version, changedAt: at, url: e.server.url });
     check(e);
   }
+
+  /** Whether a change of `file` can change composition `e`. */
+  const touches = (e: Entry, file: string): boolean =>
+    e.files.includes(file) || (file.startsWith(dirname(e.entry) + sep) && /\.(?:[cm]?[jt]sx?|json)$/.test(file));
+
+  /** Tells the studio which files of each composition changed on disk (an open editor reads them again). */
+  function announceFiles(list: string[]): void {
+    for (const e of entries) {
+      const files = list.filter((f) => touches(e, f)).map((f) => relative(e.projectRoot, f));
+      if (files.length) send({ type: "files", id: e.id, files });
+    }
+  }
+
+  /**
+   * After the studio wrote `file` for `e`: rebuilds `e` (unless `quiet`) and every other composition
+   * that uses the file. The watcher skips the studio's own writes, so nothing else would reload them.
+   */
+  const rebuildAfterWrite = (e: Entry, file: string, quiet: boolean): Promise<void> => {
+    announceFiles([file]);
+    return enqueueRebuild(async () => {
+      const at = Date.now();
+      await Promise.all(entries.filter((x) => (x === e ? !quiet : touches(x, file))).map((x) => rebuildAndNotify(x, at)));
+    });
+  };
 
   // Serializes all rebuilds (watcher + `/api/file` + `/api/patch`) so bundle cache writes never race.
   let rebuilding: Promise<void> = Promise.resolve();
@@ -271,10 +312,11 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
   async function onChange(rawList: string[], at: number): Promise<void> {
     const list = rawList.filter((f) => !isSelfWriteEcho(f));
     if (!list.length) return;
+    announceFiles(list);
     await Promise.all(
       entries.map(async (e) => {
         const isPublic = !!e.publicDir && list.some((f) => f.startsWith(e.publicDir! + sep));
-        const isSource = list.some((f) => e.files.includes(f) || (f.startsWith(dirname(e.entry) + sep) && /\.(?:[cm]?[jt]sx?|json)$/.test(f)));
+        const isSource = list.some((f) => touches(e, f));
         if (!isPublic && !isSource) return;
         await rebuildAndNotify(e, at, isPublic);
       }),
@@ -282,6 +324,20 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
   }
 
   // ---- Request helpers ----
+  /** Sends a file of the built editor; false when there is none at `path`. */
+  const sendAppFile = (res: ServerResponse, root: string, path: string): boolean => {
+    const file = resolve(root, `.${path === "/" ? "/index.html" : decodeURIComponent(path)}`);
+    if (!file.startsWith(root + sep) || !existsSync(file) || !statSync(file).isFile()) return false;
+    const page = file.endsWith(".html");
+    res.writeHead(200, {
+      "content-type": MEDIA_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream",
+      // Scripts carry a hash in their names; the page that names them does not.
+      "cache-control": page ? "no-store" : "max-age=31536000, immutable",
+      ...(page ? FRAME_ANCESTORS : {}),
+    });
+    res.end(readFileSync(file));
+    return true;
+  };
   const html =
     `<!doctype html><html><head><meta charset="utf-8"><title>reel studio</title>` +
     `<meta name="viewport" content="width=device-width,initial-scale=1"></head>` +
@@ -396,7 +452,7 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
       // Inside the try: a path like `//` is no URL, and must not end the process.
       const url = new URL(req.url ?? "/", "http://x");
       const e = byId(url.searchParams.get("id"));
-      if (url.pathname === "/") {
+      if (url.pathname === "/preview" || (url.pathname === "/" && !appDir)) {
         res.writeHead(200, { "content-type": "text/html", ...FRAME_ANCESTORS }).end(html);
       } else if (url.pathname === "/studio.js") {
         res.writeHead(200, { "content-type": "text/javascript", "cache-control": "no-store" }).end(ui.code);
@@ -478,7 +534,7 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
             cors,
           );
         }
-        const resolved = resolveInspect(snapshot, e.map, e.projectRoot);
+        const resolved = resolveInspect(snapshot, e.map, e.projectRoot, e.entry);
         reply(res, 200, { ok: true, ...resolved }, cors);
       } else if (url.pathname === "/api/file" && e) {
         const abs = resolveProjectFile(e, url.searchParams.get("path"));
@@ -533,7 +589,7 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
             }
           }
           const nextEtag = writeManagedFile(abs, payload.text);
-          if (!payload.suppressReload) await enqueueRebuild(() => rebuildAndNotify(e, Date.now()));
+          await rebuildAfterWrite(e, abs, payload.suppressReload === true);
           return reply(res, 200, { ok: true, path: relPath, etag: nextEtag, version: e.version }, cors);
         }
         res.writeHead(405, cors).end();
@@ -563,7 +619,7 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
         const safeOut = resolveProjectFile(e, relative(e.projectRoot, result.file));
         if (result.changed) {
           writeManagedFile(safeOut, result.text);
-          if (!suppressReload) await enqueueRebuild(() => rebuildAndNotify(e, Date.now()));
+          await rebuildAfterWrite(e, safeOut, suppressReload);
         }
         reply(
           res,
@@ -649,6 +705,8 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
           return reply(res, 200, { ok: true, cancelled }, cors);
         }
         res.writeHead(405, cors).end();
+      } else if (appDir && req.method === "GET" && sendAppFile(res, appDir, url.pathname)) {
+        // The editor's page, scripts and fonts.
       } else {
         res.writeHead(404, cors).end();
       }
@@ -673,6 +731,7 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
   const { port } = server.address() as AddressInfo;
   return {
     url: `http://127.0.0.1:${port}/`,
+    page: appDir ? "studio" : "preview",
     compositions: entries.map((e) => ({ id: e.id, name: e.name })),
     async close() {
       clearTimeout(timer);

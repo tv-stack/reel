@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Reel Studio</title>
+    <link rel="icon" href="data:," />
+    <!-- The page (a canvas covering the window that never scrolls) comes from @tv-ui/app's Vite preset. -->
+    <style>
+      html, body { background: #101010; }
+      html[data-theme="light"], html[data-theme="light"] body { background: #f8f8f8; }
+      #no-webgl { font: 16px/1.5 ui-sans-serif, system-ui, sans-serif; color: #fafafa; padding: 32px; max-width: 60ch; }
+      html[data-theme="light"] #no-webgl { color: #0a0a0a; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <p id="no-webgl" hidden></p>
+    <script type="module">
+      const probe = document.createElement("canvas").getContext("webgl");
+      if (probe === null) {
+        const { t } = await import("./src/i18n/index.ts");
+        const note = document.getElementById("no-webgl");
+        note.textContent = t("noWebgl");
+        note.hidden = false;
+      } else {
+        probe.getExtension("WEBGL_lose_context")?.loseContext();
+        await import("./src/main.tsx");
+      }
+    </script>
+  </body>
+</html>

@@ -27,7 +27,10 @@ jobs:
     runs-on: ubuntu-latest
     environment: npm
     steps:
+      # vendor/tv-ui, the studio's UI kit, with the renderer it is pinned to.
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -41,6 +44,8 @@ jobs:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
       - run: pnpm lint
       - run: pnpm typecheck
+      # The studio, for its browser test and the package.
+      - run: pnpm build:studio
       - run: pnpm test
         env:
           REEL_CHROME: /usr/bin/google-chrome

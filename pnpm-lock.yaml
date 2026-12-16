@@ -27,6 +27,52 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@22.20.8)(vite@8.4.2(@types/node@22.20.8))
 
+  apps/studio:
+    dependencies:
+      '@solidjs/universal':
+        specifier: ^2.0.5
+        version: 2.0.5(solid-js@2.0.5)
+      '@solidjs/web':
+        specifier: ^2.0.5
+        version: 2.0.5(solid-js@2.0.5)
+      '@tv-stack/renderer':
+        specifier: workspace:*
+        version: link:../../vendor/tv-ui/vendor/stack/packages/renderer
+      '@tv-ui/adapter-tvstack':
+        specifier: workspace:*
+        version: link:../../vendor/tv-ui/packages/adapter-tvstack
+      '@tv-ui/base':
+        specifier: workspace:*
+        version: link:../../vendor/tv-ui/packages/base
+      '@tv-ui/component':
+        specifier: workspace:*
+        version: link:../../vendor/tv-ui/packages/component
+      '@tv-ui/core':
+        specifier: workspace:*
+        version: link:../../vendor/tv-ui/packages/core
+      i18next:
+        specifier: ^27.2.12
+        version: 27.2.13(typescript@5.9.3)
+      solid-js:
+        specifier: ^2.0.5
+        version: 2.0.5
+    devDependencies:
+      '@solidjs/compiler':
+        specifier: ^2.0.4
+        version: 2.0.4
+      '@tv-ui/adapter-test':
+        specifier: workspace:*
+        version: link:../../vendor/tv-ui/packages/adapter-test
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vite:
+        specifier: ^8.3.4
+        version: 8.4.2(@types/node@22.20.8)
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.8)(vite@8.4.2(@types/node@22.20.8))
+
   bench/reel:
     dependencies:
       '@js-stack/reel':
@@ -60,6 +106,88 @@ importers:
       react-reconciler:
         specifier: ^0.34.0
         version: 0.34.0(react@19.3.1)
+      solid-js:
+        specifier: ^2.0.5
+        version: 2.0.5
+
+  vendor/tv-ui/packages/adapter-test:
+    dependencies:
+      '@tv-ui/base':
+        specifier: workspace:*
+        version: link:../base
+      '@tv-ui/core':
+        specifier: workspace:*
+        version: link:../core
+      solid-js:
+        specifier: ^2.0.5
+        version: 2.0.5
+    devDependencies:
+      '@tv-ui/component':
+        specifier: workspace:*
+        version: link:../component
+
+  vendor/tv-ui/packages/adapter-tvstack:
+    dependencies:
+      '@tv-ui/base':
+        specifier: workspace:*
+        version: link:../base
+      '@tv-ui/core':
+        specifier: workspace:*
+        version: link:../core
+      solid-js:
+        specifier: ^2.0.5
+        version: 2.0.5
+    devDependencies:
+      '@solidjs/universal':
+        specifier: ^2.0.5
+        version: 2.0.5(solid-js@2.0.5)
+      '@tv-stack/renderer':
+        specifier: workspace:*
+        version: link:../../vendor/stack/packages/renderer
+      '@tv-ui/component':
+        specifier: workspace:*
+        version: link:../component
+
+  vendor/tv-ui/packages/base:
+    dependencies:
+      '@tv-ui/core':
+        specifier: workspace:*
+        version: link:../core
+      solid-js:
+        specifier: ^2.0.5
+        version: 2.0.5
+
+  vendor/tv-ui/packages/component:
+    dependencies:
+      '@tv-ui/base':
+        specifier: workspace:*
+        version: link:../base
+      '@tv-ui/core':
+        specifier: workspace:*
+        version: link:../core
+      solid-js:
+        specifier: ^2.0.5
+        version: 2.0.5
+
+  vendor/tv-ui/packages/core: {}
+
+  vendor/tv-ui/vendor/stack/packages/focus:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.8
+
+  vendor/tv-ui/vendor/stack/packages/renderer:
+    devDependencies:
+      '@solidjs/universal':
+        specifier: ^2.0.5
+        version: 2.0.5(solid-js@2.0.5)
+      '@tv-stack/focus':
+        specifier: workspace:*
+        version: link:../focus
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.8
       solid-js:
         specifier: ^2.0.5
         version: 2.0.5
@@ -526,6 +654,12 @@ packages:
     peerDependencies:
       solid-js: ^2.0.5
 
+  '@solidjs/web@2.0.5':
+    resolution: {integrity: sha512-Ko6SGud0TeytNFpho1jw4O86cUjZkSUdOqY8OR150LSzqTu8e5CsA1fWZdcSwrH9hmqM3Ky9wRr/E+yG+LiDrg==}
+    engines: {node: '>=22.12.0'}
+    peerDependencies:
+      solid-js: ^2.0.5
+
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
 
@@ -722,6 +856,15 @@ packages:
   human-id@4.2.2:
     resolution: {integrity: sha512-Z+8unD6em/MJwyrkWQ2M3wygRGI1+MztbutiNwk1DCuEPXOZRWGjtcMPZYP1exY9iNZMhd7ZOSMQSo9WYtiQRw==}
     hasBin: true
+
+  i18next@27.2.13:
+    resolution: {integrity: sha512-0B1hvWlkZiKAv42gbpafbzV/q6UIUv4p4ZuQgUOjNa66DvZRVzizA47gXTzA+dgJaUDAnX0YF2oUpC1P0QwSgw==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      typescript: ^5 || ^6 || ^7
+    peerDependenciesMeta:
+      typescript:
+        optional: true
 
   iconv-lite@0.7.3:
     resolution: {integrity: sha512-IKXpvIzjnC9XTAUbVBcMfGS0EPaIXtW6v+zr+RRp+hqULEpo0owZax6wyRwPOJbWbzjYspQwusTsfVr0ifh4uQ==}
@@ -1606,6 +1749,13 @@ snapshots:
     dependencies:
       solid-js: 2.0.5
 
+  '@solidjs/web@2.0.5(solid-js@2.0.5)':
+    dependencies:
+      csstype: 3.2.4
+      seroval: 1.9.3
+      seroval-plugins: 1.9.0(seroval@1.9.3)
+      solid-js: 2.0.5
+
   '@standard-schema/spec@1.1.0': {}
 
   '@tybys/wasm-util@0.10.5':
@@ -1800,6 +1950,10 @@ snapshots:
   graceful-fs@4.2.12: {}
 
   human-id@4.2.2: {}
+
+  i18next@27.2.13(typescript@5.9.3):
+    optionalDependencies:
+      typescript: 5.9.3
 
   iconv-lite@0.7.3:
     dependencies:

@@ -23,6 +23,8 @@ export interface CdpPage {
   screenshot(width: number, height: number): Promise<Buffer>;
   /** Sets the viewport to `width` x `height` CSS pixels (the docs' overflow check). */
   setViewport(width: number, height: number): Promise<void>;
+  /** Any other protocol call on the page: the mouse and the keyboard (for tests of the studio). */
+  call<T = Record<string, unknown>>(method: string, params?: object): Promise<T>;
   close(): Promise<void>;
 }
 
@@ -178,6 +180,7 @@ export async function launchChrome(chrome: string | SpawnedChrome): Promise<CdpB
         async setViewport(width, height) {
           await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
         },
+        call: (method, params = {}) => send(method, params, sessionId),
         async screenshot(width, height) {
           await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
           const { data } = await send<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);

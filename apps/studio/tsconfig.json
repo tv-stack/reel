@@ -1,0 +1,32 @@
+{
+  "extends": "../../vendor/tv-ui/tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "declaration": false,
+    "allowImportingTsExtensions": true,
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["vite/client"],
+    "paths": {
+      "@tv-ui/core": ["../../vendor/tv-ui/packages/core/src/index.ts"],
+      "@tv-ui/base": ["../../vendor/tv-ui/packages/base/src/index.ts"],
+      "@tv-ui/base/jsx-runtime": ["../../vendor/tv-ui/packages/base/src/jsx-runtime.ts"],
+      "@tv-ui/component": ["../../vendor/tv-ui/packages/component/src/index.ts"],
+      "@tv-ui/adapter-tvstack": ["../../vendor/tv-ui/packages/adapter-tvstack/src/index.ts"],
+      "@tv-ui/adapter-tvstack/*": ["../../vendor/tv-ui/packages/adapter-tvstack/src/*"],
+      "@tv-ui/adapter-test": ["../../vendor/tv-ui/packages/adapter-test/src/index.ts"],
+      "@tv-ui/app": ["../../vendor/tv-ui/packages/app/src/index.ts"],
+      "@tv-ui/app/*": ["../../vendor/tv-ui/packages/app/src/*"],
+      "solid-js": ["./node_modules/solid-js"],
+      "@tv-stack/renderer": ["../../vendor/tv-ui/vendor/stack/packages/renderer/src/index.ts"],
+      "@tv-stack/renderer/*": ["../../vendor/tv-ui/vendor/stack/packages/renderer/src/*"],
+      "@tv-stack/focus": ["../../vendor/tv-ui/vendor/stack/packages/focus/src/index.ts"],
+      "@tv-ui/core/*": ["../../vendor/tv-ui/packages/core/src/*/index"],
+      "@tv-ui/base/*": ["../../vendor/tv-ui/packages/base/src/*/index"],
+      "@tv-ui/component/*": ["../../vendor/tv-ui/packages/component/src/*/index"]
+    }
+  },
+  "include": ["src"],
+  // Component tests run on tv-ui's test adapter, whose node type differs from the app adapter's:
+  // vitest compiles them, tsc leaves them out.
+  "exclude": ["src/**/*.test.tsx"]
+}

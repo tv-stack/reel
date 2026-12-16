@@ -1,0 +1,32 @@
+{
+  "name": "reel-studio",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Reel Studio: the visual and code editor `reel studio` serves, drawn with tv-ui.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5180",
+    "build": "vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@solidjs/universal": "^2.0.5",
+    "@solidjs/web": "^2.0.5",
+    "@tv-stack/renderer": "workspace:*",
+    "@tv-ui/adapter-tvstack": "workspace:*",
+    "@tv-ui/base": "workspace:*",
+    "@tv-ui/component": "workspace:*",
+    "@tv-ui/core": "workspace:*",
+    "i18next": "^27.2.12",
+    "solid-js": "^2.0.5"
+  },
+  "devDependencies": {
+    "@solidjs/compiler": "^2.0.4",
+    "@tv-ui/adapter-test": "workspace:*",
+    "typescript": "^5.9.3",
+    "vite": "^8.3.4",
+    "vitest": "^4.1.12"
+  }
+}

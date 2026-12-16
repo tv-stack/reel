@@ -60,6 +60,12 @@ export type PatchOperation =
       dataMode?: "data" | "inline";
     }
   | {
+      /** Several props of one node in one write (a drag moves `x` and `y`). All must be in one file. */
+      op: "setProps";
+      target: SourceTarget;
+      props: Record<string, unknown>;
+    }
+  | {
       op: "setSequenceTiming";
       target: SourceTarget;
       from?: number;
@@ -89,7 +95,16 @@ export type PatchOperation =
   | {
       op: "deleteNode";
       target: SourceTarget;
-    };
+    }
+  | {
+      /** Sets props of one track of the composition's `audio` list; `null` removes a prop. */
+      op: "setAudio";
+      file: string;
+      index: number;
+      props: Record<string, unknown>;
+    }
+  | { op: "addAudio"; file: string; props: Record<string, unknown> }
+  | { op: "deleteAudio"; file: string; index: number };
 
 export interface PatchOptions {
   /** Expected SHA-1 etag of the source file; mismatch throws `etag-mismatch` (409). */
@@ -655,6 +670,35 @@ function inspectMatchProps(match: TargetMatch, parsed: ParsedFile): Record<strin
   return props;
 }
 
+function classifyObjectProps(obj: AstNode, parsed: ParsedFile): Record<string, PropBinding> {
+  const props: Record<string, PropBinding> = {};
+  for (const p of (obj.properties as AstNode[] | undefined) ?? []) {
+    if (p.type !== "Property" || p.computed) continue;
+    const key = propKeyName(p.key as AstNode);
+    if (key !== null) props[key] = classifyExpression(key, p.value as AstNode, parsed);
+  }
+  return props;
+}
+
+/** The composition's `audio` array in the source, or null when it has none or computes it. */
+function findAudioArray(parsed: ParsedFile): AstNode | null {
+  const cfg = findCompositionConfigObject(parsed);
+  const prop = ((cfg?.properties as AstNode[] | undefined) ?? []).find((p) => p.type === "Property" && !p.computed && propKeyName(p.key as AstNode) === "audio");
+  const value = prop?.value as AstNode | undefined;
+  return value?.type === "ArrayExpression" ? value : null;
+}
+
+/**
+ * The props of each track in the composition's `audio` list, as the source writes them; null for a
+ * track that is no object literal. Null when the list itself is missing or computed (a spread
+ * would move the places of the tracks after it).
+ */
+export function inspectAudio(parsed: ParsedFile): (Record<string, PropBinding> | null)[] | null {
+  const elements = (findAudioArray(parsed)?.elements as (AstNode | null)[] | undefined) ?? null;
+  if (!elements || elements.some((el) => !el || el.type === "SpreadElement")) return null;
+  return elements.map((el) => (el!.type === "ObjectExpression" ? classifyObjectProps(el!, parsed) : null));
+}
+
 /** Inspects a node/sequence at 1-based `file:line:column` and classifies all its props. */
 export function inspectNodeSource(
   file: string,
@@ -933,12 +977,13 @@ function patchJsonFile(
   dryRun: boolean,
   sourceEtag: string,
   expectedDataEtag?: string,
+  text?: string,
 ): PatchResult {
   const abs = resolve(file);
   if (!existsSync(abs)) {
     throw new StudioError("target-not-found", `data file not found: ${file}`, 404);
   }
-  const src = readFileSync(abs, "utf8");
+  const src = text ?? readFileSync(abs, "utf8");
   const prevEtag = etagOf(src);
   if (expectedDataEtag && expectedDataEtag !== prevEtag) {
     throw new StudioError(
@@ -1140,11 +1185,81 @@ function insertInsideBlock(block: AstNode, src: string, snippetForIndent: (stmtI
   return { start: at, end: at, text: `${needsNl ? "\n" : ""}${snippet}\n` };
 }
 
+/** `setProps`: each prop patched in turn on the text so far, all in one file. */
+function applySetProps(op: Extract<PatchOperation, { op: "setProps" }>, parsed: ParsedFile, options: PatchOptions): PatchResult {
+  const entries = Object.entries(op.props);
+  const match = findTarget(parsed, op.target.line, op.target.column);
+  if (!match) throw new StudioError("target-not-found", `no editable node found at ${parsed.file}:${op.target.line}:${op.target.column}`, 404);
+  const bindings = inspectMatchProps(match, parsed);
+  const files = new Set(entries.map(([k]) => (bindings[k]?.kind === "data" ? bindings[k].dataFile : parsed.file)));
+  if (files.size > 1) throw new StudioError("unsupported", "these props are in different files: patch each file on its own", 422);
+  // Every prop is checked before anything is made, so a refused one leaves nothing half done.
+  let source = parsed.src;
+  let data = null as { file: string; text: string; before: string } | null;
+  for (const [prop, value] of entries) {
+    const result: PatchResult = applyPatch(
+      { op: "setProp", target: op.target, prop, value },
+      { dryRun: true, expectedDataEtag: data ? undefined : options.expectedDataEtag },
+      { source, data: data?.text },
+    );
+    if (bindings[prop]?.kind === "data") data = { file: result.file, text: result.text, before: data?.before ?? result.previousEtag };
+    else source = result.text;
+  }
+  if (!data) return finalizePatch(parsed, source, options.dryRun === true);
+  const changed = etagOf(data.text) !== data.before;
+  if (changed && !options.dryRun) writeFileSync(data.file, data.text, "utf8");
+  return { ok: true, file: data.file, etag: etagOf(data.text), previousEtag: data.before, sourceEtag: parsed.etag, changed, text: data.text };
+}
+
+/** `setAudio`, `addAudio` and `deleteAudio`: edits of the composition's `audio` list. */
+function applyAudio(op: Extract<PatchOperation, { op: "setAudio" | "addAudio" | "deleteAudio" }>, parsed: ParsedFile, dryRun: boolean): PatchResult {
+  const list = findAudioArray(parsed);
+  const cfg = findCompositionConfigObject(parsed);
+  if (!cfg) throw new StudioError("target-not-found", `no defineComposition({...}) call found in ${parsed.file}`, 404);
+  const hasAudio = ((cfg.properties as AstNode[] | undefined) ?? []).some((p) => p.type === "Property" && propKeyName(p.key as AstNode) === "audio");
+  if (!list) {
+    if (op.op !== "addAudio") throw new StudioError("target-not-found", "the composition has no audio list written out in its config", 404);
+    if (hasAudio) throw new StudioError("expression-protected", "the composition's audio list is computed by an expression", 422, { prop: "audio" });
+    return finalizePatch(parsed, applyEdits(parsed.src, [patchObjectProp(cfg, parsed.src, "audio", [op.props], parsed)]), dryRun);
+  }
+  const elements = (list.elements as (AstNode | null)[] | undefined) ?? [];
+  if (op.op === "addAudio") {
+    const last = elements.at(-1);
+    const text = formatJsValue(op.props);
+    if (!last) return finalizePatch(parsed, applyEdits(parsed.src, [{ start: list.start, end: list.end, text: `[${text}]` }]), dryRun);
+    const multiline = parsed.src.slice(list.start, list.end).includes("\n");
+    const gap = multiline ? `,\n${lineIndentAt(parsed.src, last.start)}` : ", ";
+    return finalizePatch(parsed, applyEdits(parsed.src, [{ start: last.end, end: last.end, text: `${gap}${text}` }]), dryRun);
+  }
+  const target = elements[op.index];
+  if (!target || elements.some((el) => el?.type === "SpreadElement")) throw new StudioError("target-not-found", `no audio track ${op.index} in the config`, 404);
+  if (op.op === "deleteAudio") {
+    const next = elements[op.index + 1];
+    const prev = elements[op.index - 1];
+    const edit = next ? { start: target.start, end: next.start, text: "" } : { start: prev ? prev.end : target.start, end: target.end, text: "" };
+    return finalizePatch(parsed, applyEdits(parsed.src, [edit]), dryRun);
+  }
+  let working = parsed.src;
+  for (const [key, value] of Object.entries(op.props)) {
+    const cur = parseSourceFile(parsed.file, working);
+    const el = (findAudioArray(cur)!.elements as AstNode[])[op.index]!;
+    if (el.type !== "ObjectExpression") throw new StudioError("expression-protected", `audio track ${op.index} is computed by an expression`, 422, { prop: key });
+    if (classifyObjectProps(el, cur)[key]?.kind === "data") throw new StudioError("unsupported", `audio ${key} comes from a data file: edit it there`, 422, { prop: key });
+    working = applyEdits(working, [patchObjectProp(el, working, key, value ?? undefined, cur)]);
+  }
+  return finalizePatch(parsed, working, dryRun);
+}
+
 /** Applies a structured patch operation to a composition file (or imported JSON data file). */
-export function applyPatch(op: PatchOperation, options: PatchOptions = {}): PatchResult {
+export function applyPatch(
+  op: PatchOperation,
+  options: PatchOptions = {},
+  /** The text to patch instead of the file's on disk (and of the data file's): the steps of `setProps`. */
+  text: { source?: string; data?: string } = {},
+): PatchResult {
   const file = resolve("target" in op ? op.target.file : op.file);
   if (!existsSync(file)) throw new StudioError("target-not-found", `file not found: ${file}`, 404);
-  const parsed = parseSourceFile(file);
+  const parsed = parseSourceFile(file, text.source);
   if (options.expectedEtag && options.expectedEtag !== parsed.etag) {
     throw new StudioError(
       "etag-mismatch",
@@ -1153,6 +1268,9 @@ export function applyPatch(op: PatchOperation, options: PatchOptions = {}): Patc
       { currentEtag: parsed.etag, expectedEtag: options.expectedEtag },
     );
   }
+
+  if (op.op === "setProps") return applySetProps(op, parsed, options);
+  if (op.op === "setAudio" || op.op === "addAudio" || op.op === "deleteAudio") return applyAudio(op, parsed, options.dryRun === true);
 
   let edits: TextEdit[] = [];
 
@@ -1172,7 +1290,7 @@ export function applyPatch(op: PatchOperation, options: PatchOptions = {}): Patc
       );
     }
     if (existing?.kind === "data" && op.dataMode !== "inline" && existing.dataFile && existing.dataPath) {
-      return patchJsonFile(existing.dataFile, existing.dataPath, op.value, options.dryRun === true, parsed.etag, options.expectedDataEtag);
+      return patchJsonFile(existing.dataFile, existing.dataPath, op.value, options.dryRun === true, parsed.etag, options.expectedDataEtag, text.data);
     }
     if (match.syntax === "stage-call" || match.syntax === "stage-sequence") {
       const args = (match.node.arguments as AstNode[] | undefined) ?? [];

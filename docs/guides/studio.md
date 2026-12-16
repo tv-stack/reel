@@ -1,0 +1,90 @@
+# The studio: `reel studio`
+
+[Tiếng Việt](studio-vi.md)
+
+```sh
+reel studio scene.ts             # one composition
+reel studio my-videos            # every composition under a folder, with a picker
+reel studio . --port 3777        # another port (0: any free one)
+```
+
+`reel studio` starts a desktop editor in your browser. It edits the same source files you write:
+moving a layer changes its `x` and `y` in `scene.ts`, and code you save shows in the preview. There
+is no project file. For a plain player without the editor, use [`reel preview`](preview.md).
+
+## The window
+
+- **Layers and assets**, on the left. Layers are listed front-most first. Press one to select it;
+  the selection is the same in the preview, the timeline, the inspector and the code. The eye hides
+  a layer, `+` adds a text, a box or a sequence. Assets are the files in `public/`: upload them with
+  the button or drop them on the window, then add a picture as a layer or a sound to the audio.
+- **The preview**, in the middle, shows the frames the render will have. Drag a layer to move it;
+  `shift` keeps it on one axis. The wheel moves the picture once it is zoomed, and a pinch or
+  `ctrl` with the wheel zooms it.
+- **The timeline** has a row for each layer, with sequences and sounds in shared rows. Drag the
+  ruler to scrub. Drag a sequence or a sound to move it, or its edge to trim it. Edges catch the
+  playhead and the other clips; the magnet turns that off.
+- **The inspector** has the selected layer's props. With nothing selected it has the video's own:
+  size, frames, frame rate, background.
+- **The code** has syntax colors, line numbers and the problems `reel check` found. It is one
+  caret and no completion: for long work keep your own editor open next to the studio. A file saved
+  there is read again here.
+
+Drag the lines between panes to resize them. The studio keeps the sizes, the theme (dark or light)
+and the language (English or Vietnamese).
+
+Both themes are monochrome: square corners everywhere, panels split by 1px lines, a dotted backdrop behind the picture,
+one blue for what is selected (the layer's frame, its clip, the playhead), and a fixed-width face
+for timecodes, frame numbers, numbers in fields and the code.
+
+## What can be edited
+
+| In the code | In the studio |
+| --- | --- |
+| A plain value: `x: 160` | Edited in place. Comments and formatting stay. |
+| A value from an imported JSON file: `text: data.title` | Edited, and written to the JSON file. |
+| Anything computed: `x: SAFE_X`, `w: 1920 - 2 * 160` | Read-only, with the reason. Press it to go to its line. |
+| A prop the frame function sets | Read-only, or marked as animated. |
+
+While you drag, only the preview changes. The source is written once, when you let go.
+
+## Undo, and files that change elsewhere
+
+Undo and redo go through every step in order, from the panels and from saved code alike.
+
+The studio never overwrites a change it has not seen. If another program wrote the file after the
+studio read it, a dialog asks: make your edit on the new version, use the file on disk, or replace
+it with yours. Nothing is written until you choose.
+
+## Export
+
+**Export** makes an MP4 (the whole video or a range), a still or a contact sheet, with progress and
+a stop button. Files go to `out/` next to the composition unless you name another place.
+
+## Keys
+
+| Key | What it does |
+| --- | --- |
+| `space` | Play or pause |
+| `←` `→` | One frame; with `shift`, one second |
+| `home` `end` | First or last frame |
+| `L` | Loop |
+| `ctrl` or `⌘` + `Z` | Undo; with `shift`, redo |
+| `ctrl` or `⌘` + `S` | Save the code |
+| `ctrl` or `⌘` + `E` | Export |
+| `delete` | Delete the selected layer |
+| `+` `-` `F` | Zoom the timeline in, out, or to fit |
+| `S` | Snapping |
+| `tab` | Next pane; with `shift`, the one before |
+| Arrows, on the preview | Move the layer by 1 px; with `shift`, 10 px |
+| `alt` + `←` `→`, on the timeline | Move the clip by a frame; with `shift`, trim its end |
+| `esc` | Let go of the selection |
+
+While you type in the code, `tab` indents. Press `esc` first to leave the text.
+
+## Limits
+
+- The preview plays no sound. Export a range to hear it.
+- It needs a browser with WebGL.
+- The studio answers this machine only: a request from another website or under another host name
+  gets a 403. Open it at `localhost` or `127.0.0.1`.

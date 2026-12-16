@@ -1,0 +1,4 @@
+[submodule "vendor/tv-ui"]
+	path = vendor/tv-ui
+	url = https://github.com/tv-stack/tv-ui.git
+	branch = toiladoong/tvui-desktop-studio

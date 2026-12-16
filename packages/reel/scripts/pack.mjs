@@ -12,6 +12,7 @@
 //   - vendor/renderer/src: the renderer's TypeScript source, which the bundler finds there;
 //   - dist/: the public entries bundled to JavaScript (the renderer inlined), for other bundlers
 //     and for Node (`import { interpolate } from "@js-stack/reel"`);
+//   - studio/: the built editor `reel studio` serves (apps/studio/dist, from `pnpm build:studio`);
 //   - types/: their declarations;
 //   - package.json with the exports pointing at dist/ and types/.
 //
@@ -31,6 +32,9 @@ const renderer = join(stack, "packages/renderer/src");
 const focus = join(stack, "packages/focus/src");
 if (!existsSync(join(renderer, "index.ts"))) throw new Error(`pack: the renderer's source is not in ${renderer} (run pnpm stack)`);
 
+const studio = join(repo, "apps/studio/dist");
+if (!existsSync(join(studio, "index.html"))) throw new Error("pack: the studio is not built (run pnpm build:studio)");
+
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 
@@ -39,6 +43,7 @@ for (const name of ["bin", "src", "templates", "skills", "README.md"]) cpSync(jo
 cpSync(join(repo, "LICENSE"), join(out, "LICENSE"));
 cpSync(join(repo, "COMMERCIAL-LICENSE.md"), join(out, "COMMERCIAL-LICENSE.md"));
 if (existsSync(join(pkgRoot, "CHANGELOG.md"))) cpSync(join(pkgRoot, "CHANGELOG.md"), join(out, "CHANGELOG.md"));
+cpSync(studio, join(out, "studio"), { recursive: true });
 cpSync(renderer, join(out, "vendor/renderer/src"), { recursive: true });
 
 // 2. JavaScript next to the TypeScript that Node runs.

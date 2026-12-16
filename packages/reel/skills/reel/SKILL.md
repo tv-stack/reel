@@ -117,7 +117,10 @@ off its middle (`off-center`, with the pixels to move).
 - Mistakes agents made, and the fix: [reference/mistakes.md](reference/mistakes.md).
 - A video clip, SVG and shapes, charts, transitions between parts (`@js-stack/reel/video`,
   `/svg`, `/charts`, `/transitions`): [reference/content.md](reference/content.md).
-- For a person watching: `reel preview .` or `reel studio .` (a studio that reloads on save).
+- For a person: `reel studio .` edits layers, timing and code in a window (it writes the same source
+  files, so read a file again before you change it); `reel preview .` plays and reloads on save.
+  Plain values and imported JSON are what a person can edit there: prefer them to computed ones
+  for texts, places and sizes.
 - Renders: `--deterministic` gives the same bytes every time (software only); `--hw` hardware.
 
 ## License

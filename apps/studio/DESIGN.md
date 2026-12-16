@@ -1,0 +1,172 @@
+# Reel Studio design system
+
+The studio is a technical tool for people who look at pictures all day, so the interface stays out
+of the picture's way: monochrome, high contrast, square, flat, with one blue for what is selected.
+Every token lives in [`src/theme.ts`](src/theme.ts); components read them and never write a color,
+a radius or a line width of their own.
+
+| Export | What |
+| --- | --- |
+| `studioDarkTheme`, `studioLightTheme`, `themes` | tv-ui's `ThemeTokens`: colors, radius, `borderWidth`, `caret`, spacing, typography |
+| `looks`, `useLook()` | The studio's own colors (`StudioLook`): canvas, card, frame, hairline, accent, selection, ... |
+| `LINE` | The width of every line: 1 |
+| `metrics` | Sizes of the shell: bars, rows, tracks, dialogs, the code's lines |
+| `cursors` | The cursor each kind of target shows |
+| `fieldStyle(theme, fill?)` | The bordered field the studio draws itself (code values, swatches, problem cards) |
+| `SANS`, `MONO` | The two type families |
+| `codeColors` | The code editor's token colors |
+| `themeName`, `setTheme` | The theme in use, kept for the next visit |
+
+## Principles
+
+1. **Monochrome.** Grays carry the whole interface. Color means something: blue is the selection,
+   red an error, amber a warning, green success.
+2. **One accent.** The blue marks what is selected or active: the selected layer's frame and tag,
+   the selected clip, the playhead, snapping guides, keyboard focus. Nothing else is blue.
+3. **Square.** Every radius is 0: panels, buttons, fields, tabs, pills, dialogs, popovers, clips.
+4. **Lines, not shadows.** Panels are split by 1px `frame` lines, rows by 1px `hairline`s. No drop
+   shadows, no glows, no gradients.
+5. **Numbers in mono.** Anything read as a value (timecodes, frames, sizes, code) is monospaced so
+   digits do not shift as they change.
+6. **Calm under the pointer.** Hover changes a color or a tint only. Nothing moves or scales, on
+   hover or on focus.
+
+## Color
+
+tv-ui tokens are read with `useTheme().colors`, studio tokens with `useLook()`. Values are RGBA hex.
+
+### Surfaces and text
+
+| Token | Where | Dark | Light |
+| --- | --- | --- | --- |
+| `look.canvas` | The window behind the panels; the preview's backdrop | `#101010` | `#f8f8f8` |
+| `background` | The page | `#101010` | `#f8f8f8` |
+| `surface` | Panels | `#0a0a0a` | `#ffffff` |
+| `look.card` | Raised things: cards, popovers, timeline clips | `#171717` | `#ffffff` |
+| `muted` | Field fills, hovered rows | `#262626` | `#f5f5f5` |
+| `secondary` | Secondary buttons, a hovered card | `#2e2e2e` | `#ebebeb` |
+| `foreground` | Text | `#fafafa` | `#0a0a0a` |
+| `mutedForeground` | Labels, secondary text, a hovered border | `#a4a4a4` | `#5d5d5d` |
+| `look.faint` | Text that matters least: ruler numbers, hints | `#a1a1a1` | `#6f6f6f` |
+| `primary` / `primaryForeground` | The main button (Export) | `#e5e5e5` / `#171717` | `#171717` / `#fafafa` |
+| `look.picture` | Behind the picture until its first frame | `#000000` | `#000000` |
+
+### Lines
+
+| Token | Where | Dark | Light |
+| --- | --- | --- | --- |
+| `look.frame` | Around panels and the picture, splitters, clip borders, ruler ticks | `#303030` | `#c8c8c8` |
+| `border` | Control borders at rest | `#ffffff1a` | `#e5e5e5` |
+| `look.input` | Text field borders | `#ffffff26` | `#e5e5e5` |
+| `look.hairline` | Between rows and under headers | `#1b1b1b` | `#ebebeb` |
+
+### Accent
+
+| Token | Where | Dark | Light |
+| --- | --- | --- | --- |
+| `look.accent` | The selection's frame, the playhead, guides | `#5fa1f3` | `#006bff` |
+| `ring` | Keyboard focus | `#5fa1f3` | `#006bff` |
+| `focus` / `focusForeground` | A focused button's fill and its ink | `#2466c3` / `#ffffff` | `#006bff` / `#ffffff` |
+| `look.accentSolid` / `accentForeground` | The selected layer's name tag | `#2466c3` / `#ffffff` | `#006bff` / `#ffffff` |
+| `look.accentHover` | A hovered accent fill | `#2158a7` | `#0059d6` |
+| `look.selection` | The fill behind a selected clip or a range of code | `#0b3d91` | `#cce1ff` |
+
+### Status
+
+| Token | Dark | Light |
+| --- | --- | --- |
+| `destructive` | `#ff6568` | `#e40014` |
+| `warning` | `#fbbf24` | `#a15c07` |
+| `success` | `#4ade80` | `#15803d` |
+| `info` | `#5fa1f3` | `#006bff` |
+
+### Code
+
+Mostly gray with keywords in the accent; every color reads at 4.5:1 or more on `surface`.
+
+| Kind | Dark | Light |
+| --- | --- | --- |
+| keyword | `#5fa1f3` | `#0059d6` |
+| string | `#86d6a4` | `#0b7a3e` |
+| number | `#f2b56b` | `#a53f07` |
+| type | `#c4a7ff` | `#6d28d9` |
+| comment | `#949494` | `#6f6f6f` |
+| call | `#fafafa` | `#0a0a0a` |
+| punctuation | `#a1a1a1` | `#5d5d5d` |
+
+## Typography
+
+| Family | Token | Used for |
+| --- | --- | --- |
+| Sans | `SANS` (the theme's `fontFamily`) | Every label, title, menu, button, tab and dialog text |
+| Mono | `MONO` | Timecodes, frame counts, ruler ticks, values in number fields, colors, asset sizes, code |
+
+Sizes come from tv-ui's desktop scale: `sm` 12/16 (rows, labels), `md` 14/20 (body), `lg` 18/24
+(dialog titles). The code editor sets 12px on 18px lines (`metrics.codeSize`, `metrics.codeLine`).
+`Label` takes `mono` to switch family; number fields use `MONO` for their value.
+
+## Geometry
+
+- **Radius:** `radius.sm`, `md`, `lg` and `full` are all 0. Write `theme.radius.sm` where a style
+  needs a radius; a `Box` with none is already square.
+- **Lines:** `borderWidth` and `LINE` are 1. A divider is a 1px `Box`; a border is
+  `{ width: LINE, color }`.
+- **Inset borders:** a border without `offset` is drawn inside the box, so a bordered control is
+  exactly as wide as an unbordered one and rows line up. The picture's frame and the selection's
+  frame use `offset: 0`, on the edge of what they surround.
+- **Spacing:** tv-ui's `spacing`: `xs` 4, `sm` 8, `md` 12, `lg` 20, `xl` 32.
+- **Shell sizes (`metrics`):** top bar 40, transport 36, panel header 32, row 24, asset row 38,
+  ruler 24, track 26, splitter grab area 5 (its line 1px in the middle), dialog 480 wide with 24
+  padding, dot grid step 14.
+
+## Interaction
+
+| State | What changes |
+| --- | --- |
+| Rest | Muted fill, a 1px `border` |
+| Hover | The fill tints (`muted` or `secondary`) or the border turns `mutedForeground`. No ring, no scale |
+| Pressed | The hover color |
+| Keyboard focus | A 1px `ring` (blue) border; a focused button fills with `focus` |
+| Selected | `look.accent` frame, `look.selection` fill |
+| Disabled | Alpha 0.4, the default cursor |
+
+`fieldStyle(theme, fill?)` gives the rest, hover and focus of a bordered field in one call.
+
+**Caret:** 1px wide in `foreground`, placed on the boundary between two characters, in text
+fields, number fields and the code editor alike (`caret: { width: LINE, color: foreground }`).
+
+### Cursors
+
+| Target | Cursor |
+| --- | --- |
+| Buttons, icon buttons, tabs, selects, layer and asset rows, timeline clips and track labels, a layer under the pointer in the preview | `pointer` (`cursors.action`) |
+| Text fields, the code editor | `text` (`cursors.text`) |
+| The timeline ruler, a clip's ends, a number field's value | `ew-resize` (`cursors.scrub`) |
+| Splitters between side-by-side panes / stacked panes | `col-resize` / `row-resize` (from tv-ui) |
+| Dragging a layer in the preview | `grabbing` (`cursors.drag`) |
+| Disabled controls, empty space | `default` (`cursors.idle`) |
+
+Pressable controls show `pointer` from the host on their own; set `cursor` only where a target
+means something else.
+
+## Iconography
+
+- Icons are vector `<Icon>`s from tv-ui's icon set, never text glyphs, so they stay sharp and
+  centered at every device pixel ratio (they are rasterized at the screen's ratio).
+- Icon buttons are square; the icon is 60% of the button, in `foreground` (or the primary or
+  focus ink on those fills), and every icon button has a tooltip and a label.
+
+## The preview
+
+The picture sits on `look.canvas` with a 1px `look.dot` dot every 14px: a technical grid drawn once
+into one texture, so it costs one node. The picture has a 1px `look.frame` border; the selected
+layer gets a 1px `look.accent` frame and a name tag in `look.accentSolid`.
+
+## Rules
+
+- Colors, radii and line widths come from the theme, `useLook()` or `LINE`. A literal color is
+  allowed only for what the user makes (a new layer's color, the color picker's swatches).
+- tv-ui components only; no DOM layer.
+- No scale on focus or hover; no shadows.
+- Every string goes through `t()` in English and Vietnamese.
+- A new token goes in `theme.ts` for both themes and in this file.

@@ -45,7 +45,8 @@ export default defineComposition({
 ```sh
 pnpm reel still intro.ts --frame 30 -o frame.png   # một khung: ~0,5 s lần đầu, dưới 0,1 s các lần sau (daemon)
 pnpm reel render intro.ts -o intro.mp4             # cả video (song song, số trang tự chọn theo số nhân)
-pnpm reel preview .                                # studio ở http://localhost:3700: player, timeline, lỗi, sửa JSON
+pnpm build:studio && pnpm reel studio .            # studio: sửa lớp, thời gian và mã trong một cửa sổ (docs/guides/studio-vi.md)
+pnpm reel preview .                                # trang xem trước ở http://localhost:3700: player, timeline, lỗi, sửa JSON
 ```
 
 ## Vòng lặp cho agent

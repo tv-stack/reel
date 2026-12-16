@@ -34,6 +34,7 @@
     "packages/*/src",
     "packages/*/test",
     "bench/reel",
-    "examples"
+    "examples",
+    "apps/studio/scripts"
   ]
 }

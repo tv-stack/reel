@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { applyPatch, etagOf, inspectNodeSource, StudioError } from "../src/node/studio/patch.ts";
+import { applyPatch, etagOf, inspectAudio, inspectNodeSource, parseSourceFile, StudioError } from "../src/node/studio/patch.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "reel-studio-patch-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -458,5 +458,60 @@ export default defineComposition({ width: 100, height: 100, fps: 30, durationInF
     expect(set(file, src, "<view", "x", 30)).toBe(src.replace("x={2}", "x={30}"));
     const next = readFileSync(file, "utf8");
     expect(set(file, next, "<text", "text", "Tiếng Việt 🚀")).toContain('text="Tiếng Việt 🚀" /><view x={30} />');
+  });
+});
+
+describe("setProps and the audio list", () => {
+  const withFile = (src: string, run: (file: string, dir: string) => void) => {
+    const dir = mkdtempSync(join(tmpdir(), "reel-patch-multi-"));
+    try {
+      const file = join(dir, "scene.ts");
+      writeFileSync(file, src);
+      run(file, dir);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const head = `import { defineComposition } from "@js-stack/reel";\n`;
+
+  it("writes several props in one edit, and none when one is computed", () => {
+    withFile(`${head}export default defineComposition({ setup(stage) {\n  stage.node({ x: 1, y: 2, alpha: Math.sin(1) });\n} });\n`, (file) => {
+      const target = { file, line: 3, column: 3 };
+      const r = applyPatch({ op: "setProps", target, props: { x: 10, y: 20, w: 30 } });
+      expect(r.text).toContain("{ x: 10, y: 20, alpha: Math.sin(1), w: 30 }");
+      expect(readFileSync(file, "utf8")).toBe(r.text);
+      expect(() => applyPatch({ op: "setProps", target, props: { x: 5, alpha: 1 } })).toThrow(/computed by an expression/);
+      expect(readFileSync(file, "utf8")).toBe(r.text);
+    });
+  });
+
+  it("writes several data props to the JSON file in one edit, and refuses a mix of files", () => {
+    withFile(`${head}import data from "./data.json";\nexport default defineComposition({ setup(stage) {\n  stage.node({ x: data.x, y: data.y, w: 5 });\n} });\n`, (file, dir) => {
+      writeFileSync(join(dir, "data.json"), `{ "x": 1, "y": 2 }\n`);
+      const target = { file, line: 4, column: 3 };
+      const r = applyPatch({ op: "setProps", target, props: { x: 7, y: 8 } });
+      expect(JSON.parse(r.text)).toEqual({ x: 7, y: 8 });
+      expect(r.previousEtag).not.toBe(r.etag);
+      expect(() => applyPatch({ op: "setProps", target, props: { x: 1, y: 1 } }, { expectedDataEtag: r.previousEtag })).toThrow(/changed on disk/);
+      expect(() => applyPatch({ op: "setProps", target, props: { x: 7, w: 8 } })).toThrow(/different files/);
+    });
+  });
+
+  it("reads, sets, adds and deletes audio tracks", () => {
+    withFile(`${head}export default defineComposition({\n  fps: 30,\n  audio: [\n    { src: "/a.mp3", volume: 0.8 },\n    { src: "/b.mp3", from: 30, fadeOut: 1 + 1 },\n  ],\n  setup() {},\n});\n`, (file) => {
+      const info = inspectAudio(parseSourceFile(file))!;
+      expect(info.map((p) => p!.src!.value)).toEqual(["/a.mp3", "/b.mp3"]);
+      expect(info[1]!.fadeOut!.kind).toBe("expression");
+      expect(applyPatch({ op: "setAudio", file, index: 0, props: { from: 15, volume: null } }).text).toContain(`{ src: "/a.mp3", from: 15 }`);
+      expect(() => applyPatch({ op: "setAudio", file, index: 1, props: { fadeOut: 3 } })).toThrow(/computed/);
+      expect(applyPatch({ op: "addAudio", file, props: { src: "/c.mp3" } }).text).toContain(`fadeOut: 1 + 1 },\n    { src: "/c.mp3" },\n  ]`);
+      const left = applyPatch({ op: "deleteAudio", file, index: 0 }).text;
+      expect(left).not.toContain("/a.mp3");
+      expect(inspectAudio(parseSourceFile(file))).toHaveLength(2);
+    });
+    withFile(`${head}export default defineComposition({ fps: 30, setup() {} });\n`, (file) => {
+      expect(inspectAudio(parseSourceFile(file))).toBeNull();
+      expect(applyPatch({ op: "addAudio", file, props: { src: "/a.mp3" } }).text).toContain(`audio: [{ src: "/a.mp3" }]`);
+    });
   });
 });

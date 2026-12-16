@@ -11,6 +11,7 @@
     ".stack/**",
     ".reel/**",
     "bench/out/**",
+    "vendor/**",
     // The other tools' bench folders have their own dependencies and code style.
     "bench/*/**",
     "!bench/reel/**"

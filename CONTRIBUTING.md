@@ -27,6 +27,7 @@ All of these must pass; CI runs them on every pull request:
 ```sh
 pnpm lint             # oxlint
 pnpm typecheck        # tsc
+git submodule update --init --recursive   # once: tv-ui, for the studio app
 pnpm test             # vitest; the browser tests need a Chrome and are skipped without one
 pnpm size             # the gzip budgets of the core, Solid and React entries
 pnpm docs:check       # the docs site builds, its links resolve, nothing scrolls sideways

@@ -76,6 +76,7 @@ Images, fonts and audio go in `public/` next to the entry and are used from `/`:
 ```sh
 reel still intro.ts --frame 75         # one frame at full size, for a detail
 reel sheet intro.ts --every 15         # another set of frames
+reel studio intro.ts                   # for a person: an editor for the layers, the timing and the code
 reel preview intro.ts                  # for a person: a player and a timeline that reload on save
 ```
 

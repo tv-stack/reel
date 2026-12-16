@@ -1,26 +1,28 @@
 // The composition's source and data files as a collapsible folder tree: press a file to open or
 // switch to its tab in the code pane.
 import { createEffect, createMemo, Show, untrack, type Element } from "solid-js";
-import { Box, type HostNode } from "@tv-ui/base";
-import { Icon, TreeView, useTheme, type IconData } from "@tv-ui/component";
+import { Box, TreeView, type HostNode } from "@tv-ui/base";
+import { Icon, noRing, useTheme, type IconData } from "@tv-ui/component";
 import { chevronDown, chevronRight } from "@tv-ui/component/icons";
 import { scrollBar } from "@tv-ui/component/scroll-bar";
 import { t } from "../i18n/index.ts";
 import { cell } from "../lib/cell.ts";
 import { buildFileTree, isFolderValue, projectFiles, type FileIconKind } from "../model/files.ts";
 import type { Studio } from "../studio.ts";
-import { HEADER, Header, Label, Note, ROW } from "./parts.tsx";
+import { useLook } from "../theme.ts";
+import { CLEAR, HEADER, Header, Label, Note, ROW } from "./parts.tsx";
 
 const FOLDER: IconData = { body: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>' };
 const FILE_CODE: IconData = { body: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="m10 13-2 2 2 2"/><path d="m14 17 2-2-2-2"/>' };
 const FILE_JSON: IconData = { body: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 12a1 1 0 0 0-1 1v1a1 1 0 0 1-1 1 1 1 0 0 1 1 1v1a1 1 0 0 0 1 1"/><path d="M14 18a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1 1 1 0 0 1-1-1v-1a1 1 0 0 0-1-1"/>' };
 const FILE_DOC: IconData = { body: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>' };
-const ICONS: Record<FileIconKind, IconData> = { folder: FOLDER, code: FILE_CODE, json: FILE_JSON, file: FILE_DOC };
+export const FILE_ICONS: Record<FileIconKind, IconData> = { folder: FOLDER, code: FILE_CODE, json: FILE_JSON, file: FILE_DOC };
 const DIRTY_DOT = 6;
 
 export function Files(props: { studio: Studio; width: number; height: number; header?: Element; ref?: (node: HostNode) => void }): Element {
   const theme = useTheme();
   const c = theme.colors;
+  const look = useLook();
   const { studio: s } = props;
   const paths = createMemo(
     () => {
@@ -62,7 +64,6 @@ export function Files(props: { studio: Studio; width: number; height: number; he
             width={props.width}
             height={props.height - HEADER}
             rowHeight={ROW}
-            size="sm"
             radius={theme.radius.sm}
             color={c.surface}
             value={s.code()?.path ?? ""}
@@ -70,12 +71,21 @@ export function Files(props: { studio: Studio; width: number; height: number; he
             expanded={expanded()}
             onExpandedChange={(next) => expanded.set(next)}
             scrollBar={scrollBar()}
+            itemStyle={(state) => ({
+              color: state.selected ? look.selection : CLEAR,
+              radius: theme.radius.sm,
+              scale: 1,
+              border: noRing(theme),
+              $hover: { color: state.selected ? look.selection : c.muted },
+              $focus: { color: c.focus, scale: 1 },
+              $disabled: { alpha: 0.4 },
+            })}
             renderItem={(item, state) => {
               const ink = () => (state().focused ? c.focusForeground! : state().selected ? c.foreground : c.mutedForeground);
-              const iconInk = () => (state().focused ? c.focusForeground! : c.mutedForeground);
+              const iconInk = () => (state().focused ? c.focusForeground! : state().selected ? c.foreground : c.mutedForeground);
               const left = () => 8 + state().depth * 12;
               const dirty = () => !state().hasChildren && s.dirtyFiles().has(item.value);
-              const icon = () => ICONS[(item.icon as FileIconKind) ?? "file"] ?? FILE_DOC;
+              const icon = () => FILE_ICONS[(item.icon as FileIconKind) ?? "file"] ?? FILE_DOC;
               return (
                 <Box width={props.width} height={ROW}>
                   <Show when={state().hasChildren}>

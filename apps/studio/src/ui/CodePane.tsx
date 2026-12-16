@@ -2,20 +2,25 @@
 // tv-ui's text field behavior (caret, selection, clipboard, input methods) and keeps a scroll of its
 // own, so a long file draws only the lines in view.
 import { createEffect, createMemo, createSignal, For, Show, untrack, type Element } from "solid-js";
-import { Box, createTextField, Focusable, HostList, Text, useFocusVisible, useMeasureText, type Color, type HostKeyEvent, type HostNode } from "@tv-ui/base";
-import { Button, createMenuTrigger, Icon, Menu, Tooltip, useTheme, type MenuEntry } from "@tv-ui/component";
-import { list as listIcon, x as closeIcon } from "@tv-ui/component/icons";
+import { Box, createTextField, Focusable, HostList, Text, useFocusVisible, useMeasureText, type Color, type HostKeyEvent, type HostNode, type HostPointerEvent } from "@tv-ui/base";
+import { Button, Icon, useTheme, type IconData } from "@tv-ui/component";
+import { x as closeIcon } from "@tv-ui/component/icons";
+import { scrollBar } from "@tv-ui/component/scroll-bar";
+import { caretX, indexAtX, lineOf, selectionRange, wordAt } from "@tv-ui/core";
 import { t } from "../i18n/index.ts";
-import { indentAfter, linesOf, reveal as revealIn } from "../model/editor.ts";
-import { projectFiles } from "../model/files.ts";
-import { createHighlighter, type TokenKind } from "../model/tokens.ts";
+import { isNumber, stored } from "../lib/cell.ts";
+import { indentAfter, reveal as revealIn, sliceTokens, wrapCodeLines } from "../model/editor.ts";
+import { fileIconKind, projectFiles } from "../model/files.ts";
+import { createHighlighter, type Token, type TokenKind } from "../model/tokens.ts";
 import type { CodeFile, Studio } from "../studio.ts";
 import { codeColors, cursors, LINE as STROKE, metrics, MONO, themeName, useLook } from "../theme.ts";
-import { CLEAR, createDrag, HEADER, Label, Note, WheelArea, type WheelMove } from "./parts.tsx";
+import { FILE_ICONS } from "./Files.tsx";
+import { CLEAR, createDrag, HEADER, IconButton, Label, Note, ROW, Split, WheelArea, type WheelMove } from "./parts.tsx";
 
 const SIZE = metrics.codeSize;
 const LINE = metrics.codeLine;
 const STRIP = metrics.codeStrip;
+const BAR = metrics.splitter;
 const TAB_PAD_LEFT = 12;
 const TAB_PAD_RIGHT = 6;
 const TAB_MAX = 220;
@@ -25,6 +30,7 @@ const DIRTY_DOT = 6;
 const DIRTY_GAP = 6;
 const PICKER_SIZE = 24;
 const ACTIONS_GAP = 4;
+const PANEL_RIGHT: IconData = { body: '<rect width="18" height="18" x="3" y="3"/><path d="M15 3v18"/>' };
 
 export interface CodePaneProps {
   studio: Studio;
@@ -50,29 +56,14 @@ export function CodePane(props: CodePaneProps): Element {
     },
     { equals: (a, b) => a.join("\n") === b.join("\n") },
   );
-  const fileMenuItems = createMemo<MenuEntry[]>(() => {
-    const paths = allFiles();
-    if (!paths.length) return [{ type: "label", label: t("noFiles") }];
-    const active = activePath();
-    const dirtySet = s.dirtyFiles();
-    return paths.map((path) => ({
-      type: "radio",
-      label: path,
-      checked: path === active,
-      hint: dirtySet.has(path) ? t("unsaved") : undefined,
-      onSelect: () => void s.openFile(path),
-    }));
-  });
-  const fileMenuWidth = createMemo(() => {
-    const dirtySet = s.dirtyFiles();
-    const hintW = measureTab(t("unsaved"));
-    const widest = allFiles().reduce((max, path) => Math.max(max, Math.ceil(measureTab(path)) + (dirtySet.has(path) ? hintW + 20 : 0)), 120);
-    return Math.max(200, Math.min(340, widest + 64));
-  });
-  const fileMenu = createMenuTrigger();
-  const visible = useFocusVisible();
-  const [pickerFocused, setPickerFocused] = createSignal(false);
-  const pickerInk = () => (pickerFocused() && visible() ? c.focusForeground! : c.foreground);
+  const [fileListOpen, setFileListOpen] = createSignal(false);
+  const fileListSize = stored("reel-studio.size.codeFiles", 150, isNumber);
+  const clampSize = (v: number, min: number, max: number) => Math.round(Math.min(Math.max(v, min), Math.max(min, max)));
+  const bodyHeight = () => Math.max(0, props.height - HEADER);
+  const minEditor = () => Math.min(140, Math.max(60, Math.floor((props.width - BAR) * 0.4)));
+  const minList = () => Math.min(110, Math.max(60, Math.floor((props.width - BAR) * 0.3)));
+  const listWidth = () => clampSize(fileListSize(), minList(), props.width - BAR - minEditor());
+  const editorWidth = () => Math.max(0, props.width - BAR - listWidth());
   const actionsWidth = createMemo(() => Math.max(60, Math.ceil(measureTab(t("saveFile"))) + 32) + PICKER_SIZE + ACTIONS_GAP);
   const stripWidth = () => Math.max(0, props.width - actionsWidth());
   const tabLayouts = createMemo(() => {
@@ -120,6 +111,25 @@ export function CodePane(props: CodePaneProps): Element {
   };
   const activeIndex = () => Math.max(0, files().indexOf(activePath() ?? ""));
   const outside = () => !!s.code()?.outside;
+  const renderEditorPane = (paneWidth: () => number) => (
+    <Box width={paneWidth()} height={bodyHeight()} color={c.surface}>
+      <Show when={outside()}>
+        <Box y={0} width={paneWidth()} height={STRIP} direction="row" align="center" justify="space-between" padding={[0, 6, 0, 12]} color={c.muted}>
+          <Label width={Math.max(60, paneWidth() - 190)} color={c.warning}>{t("fileChanged")}</Label>
+          <Button size="sm" variant="secondary" onPress={() => s.discard()}>
+            {t("useDisk")}
+          </Button>
+        </Box>
+      </Show>
+      <Show
+        when={s.code()?.path}
+        keyed
+        fallback={<Note y={12} text={!s.loading() && !files().length ? t("noOpenFile") : t("loading")} width={paneWidth()} />}
+      >
+        {(path) => <Editor studio={s} width={paneWidth()} height={bodyHeight()} ref={(n: HostNode) => props.ref?.(n)} path={path} top={outside() ? STRIP : 0} />}
+      </Show>
+    </Box>
+  );
   return (
     <Box width={props.width} height={props.height} color={c.surface}>
       <Box width={props.width} height={HEADER} color={look.canvas}>
@@ -148,62 +158,134 @@ export function CodePane(props: CodePaneProps): Element {
             <Box x={0} y={0} width={STROKE} height={HEADER - STROKE} color={look.hairline} />
           </Show>
           <Box width={actionsWidth()} height={HEADER - STROKE} direction="row" align="center" justify="end" gap={ACTIONS_GAP} padding={[0, 6, 0, 8]}>
-            <Tooltip content={t("openFile")} side="bottom" hover offset={6} margin={6} disabled={!allFiles().length}>
-              <Focusable
-                {...fileMenu.button}
-                width={PICKER_SIZE}
-                height={PICKER_SIZE}
-                direction="row"
-                justify="center"
-                align="center"
-                label={t("openFile")}
-                disabled={!allFiles().length}
-                cursor={allFiles().length ? cursors.action : cursors.idle}
-                onPress={() => fileMenu.show()}
-                onFocusChange={setPickerFocused}
-                style={{
-                  radius: theme.radius.sm,
-                  color: c.muted,
-                  alpha: 1,
-                  border: { width: STROKE, color: c.border },
-                  $hover: { color: c.secondary, border: { width: STROKE, color: c.mutedForeground } },
-                  $focus: { color: c.focus, border: { width: STROKE, color: c.ring } },
-                  $disabled: { alpha: 0.4 },
-                }}
-              >
-                <Icon icon={listIcon} size={14} color={pickerInk()} />
-              </Focusable>
-            </Tooltip>
-            <Menu
-              {...fileMenu.menu}
-              items={fileMenuItems()}
-              placement="bottom-end"
-              width={fileMenuWidth()}
-              maxHeight={320}
-              label={t("openFile")}
-            />
             <Button size="sm" variant={dirty() ? "primary" : "secondary"} disabled={!dirty()} onPress={() => void s.save()}>
               {t("saveFile")}
             </Button>
+            <IconButton
+              size={PICKER_SIZE}
+              icon={PANEL_RIGHT}
+              active={fileListOpen()}
+              label={t(fileListOpen() ? "hideFileList" : "showFileList")}
+              disabled={!allFiles().length && !fileListOpen()}
+              onPress={() => setFileListOpen((open) => !open)}
+            />
           </Box>
         </Box>
       </Box>
-      <Show when={outside()}>
-        <Box y={HEADER} width={props.width} height={STRIP} direction="row" align="center" justify="space-between" padding={[0, 6, 0, 12]} color={c.muted}>
-          <Label width={Math.max(60, props.width - 190)} color={c.warning}>{t("fileChanged")}</Label>
-          <Button size="sm" variant="secondary" onPress={() => s.discard()}>
-            {t("useDisk")}
-          </Button>
-        </Box>
-      </Show>
       <Show
-        when={s.code()?.path}
-        keyed
-        fallback={<Note y={HEADER + 12} text={!s.loading() && !files().length ? t("noOpenFile") : t("loading")} width={props.width} />}
+        when={fileListOpen()}
+        fallback={
+          <Box y={HEADER} width={props.width} height={bodyHeight()}>
+            {renderEditorPane(() => props.width)}
+          </Box>
+        }
       >
-        {(path) => <Editor {...props} path={path} top={HEADER + (outside() ? STRIP : 0)} />}
+        <Split
+          y={HEADER}
+          width={props.width}
+          height={bodyHeight()}
+          handleSize={BAR}
+          label={t("resizeFileList")}
+          size={editorWidth()}
+          minSize={minEditor()}
+          minSecondSize={minList()}
+          onSizeChange={(v) => fileListSize.set(props.width - v - BAR)}
+          first={renderEditorPane(editorWidth)}
+          second={
+            <CodeFileList
+              files={allFiles()}
+              activePath={activePath()}
+              dirtyFiles={s.dirtyFiles()}
+              width={listWidth()}
+              height={bodyHeight()}
+              onSelect={(path) => void s.openFile(path)}
+            />
+          }
+        />
       </Show>
     </Box>
+  );
+}
+
+interface CodeFileListProps {
+  files: readonly string[];
+  activePath: string | null;
+  dirtyFiles: ReadonlySet<string>;
+  width: number;
+  height: number;
+  onSelect: (path: string) => void;
+}
+
+function CodeFileList(props: CodeFileListProps): Element {
+  const theme = useTheme();
+  const c = theme.colors;
+  const [listNode, setListNode] = createSignal<HostNode | undefined>(undefined, { ownedWrite: true });
+  const activeIndex = () => Math.max(0, props.files.indexOf(props.activePath ?? ""));
+  return (
+    <Box width={props.width} height={props.height} color={c.surface} clip>
+      <Show when={props.files.length} fallback={<Note text={t("noFiles")} width={props.width} />}>
+        <HostList
+          ref={(n: HostNode) => setListNode(() => n)}
+          orientation="vertical"
+          scroll="edge"
+          width={props.width}
+          height={props.height}
+          selected={activeIndex()}
+        >
+          <For each={props.files} keyed={(path) => path}>
+            {(path) => (
+              <CodeFileRow
+                path={path()}
+                width={props.width}
+                active={props.activePath === path()}
+                dirty={props.dirtyFiles.has(path())}
+                onSelect={() => props.onSelect(path())}
+              />
+            )}
+          </For>
+        </HostList>
+        {scrollBar()({ target: listNode, orientation: "vertical", x: 0, y: 0, width: props.width, height: props.height })}
+      </Show>
+    </Box>
+  );
+}
+
+function CodeFileRow(props: { path: string; width: number; active: boolean; dirty: boolean; onSelect: () => void }): Element {
+  const theme = useTheme();
+  const c = theme.colors;
+  const look = useLook();
+  const [hovered, setHovered] = createSignal(false);
+  const ink = () => (props.active || hovered() ? c.foreground : c.mutedForeground);
+  const iconInk = () => (props.active ? c.foreground : c.mutedForeground);
+  const label = () => (props.dirty ? `${props.path} (${t("unsaved")})` : props.path);
+  const icon = () => FILE_ICONS[fileIconKind(props.path)] ?? FILE_ICONS.file;
+  const textWidth = () => Math.max(20, props.width - 8 - 12 - 6 - (props.dirty ? DIRTY_DOT + 14 : 8));
+  return (
+    <Focusable
+      width={props.width}
+      height={ROW}
+      direction="row"
+      align="center"
+      padding={[0, 8, 0, 8]}
+      gap={6}
+      cursor={cursors.action}
+      label={label()}
+      onPress={() => props.onSelect()}
+      onHover={(e) => setHovered(!!e)}
+      style={{
+        radius: theme.radius.sm,
+        color: props.active ? look.selection : CLEAR,
+        border: { width: 0, color: c.ring },
+        $hover: { color: props.active ? look.selection : c.muted },
+        $focus: { color: props.active ? look.selection : CLEAR, border: { width: STROKE, color: c.ring } },
+      }}
+    >
+      <Icon icon={icon()} size={12} color={iconInk()} />
+      <Label width={textWidth()} color={ink()}>{props.path}</Label>
+      <Show when={props.dirty}>
+        <Box width={DIRTY_DOT} height={DIRTY_DOT} color={c.warning} />
+      </Show>
+    </Focusable>
   );
 }
 
@@ -310,7 +392,19 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
     const open = s.code();
     return open?.path === path ? open : (before ?? null);
   });
+  const sb = theme.scrollBar;
+  const sbWidth = sb?.thickness ?? 6;
+  const [laidOutWidth, setLaidOutWidth] = createSignal<number | null>(null, { ownedWrite: true });
+  const paneWidth = () => {
+    const laid = laidOutWidth();
+    return laid !== null && laid > 0 ? Math.min(props.width, laid) : props.width;
+  };
   const text = () => file()?.text ?? "";
+  const logicalLines = createMemo(() => text().split("\n"));
+  const left = () => Math.ceil(measure("0") * Math.max(3, String(logicalLines().length).length)) + 22;
+  const clipWidth = () => Math.max(40, paneWidth() - left() - sbWidth - 4);
+  const room = () => Math.max(40, clipWidth() - 12);
+  const visual = createMemo(() => wrapCodeLines(text(), measure, room()));
   const field = createTextField(
     {
       get value() {
@@ -319,16 +413,26 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
       onValueChange: (v) => s.typed(v),
       multiline: true,
     },
-    // A width of 0 never wraps, and as many rows as lines keeps the field's own scroll at 0.
-    { measure, width: () => 0, lineHeight: () => LINE, rows: () => linesOf(text()), maskChar: () => "•" },
+    // CodePane handles its own wrapping and scroll so hanging indents and caret/selection stay pixel-aligned.
+    { measure, width: () => 0, lineHeight: () => LINE, rows: () => Math.max(1, text().length + 1), maskChar: () => "•" },
     {
       // Where the text starts, scrolled: an input method's candidates open beside the caret.
-      origin: () => ({ x: left() - at.x, y: -at.y }),
+      origin: () => {
+        const own = caretRect();
+        const raw = field.caret();
+        return { x: left() + own.x - raw.x - at.x, y: own.y - raw.y - at.y };
+      },
     },
   );
-  const lines = createMemo(() => field.lines().map((l) => l.text));
+  const caretRect = createMemo(() => {
+    const rows = visual().rows;
+    const focus = field.selection().focus;
+    const rowIdx = lineOf(rows, focus);
+    const row = rows[rowIdx]!;
+    return { x: row.indentPx + caretX(row, focus, measure), y: rowIdx * LINE, width: 0, height: LINE };
+  });
   const highlight = createHighlighter();
-  const tokens = createMemo(() => highlight(lines()));
+  const tokens = createMemo(() => highlight(logicalLines()));
 
   // ---- Problems in this file ----
 
@@ -344,7 +448,8 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
   const strip = createMemo(() => {
     const all = marks();
     if (!all.size) return null;
-    const line = field.editing() ? Math.floor(field.caret().y / LINE) + 1 : -1;
+    const rowIdx = field.editing() ? Math.floor(caretRect().y / LINE) : -1;
+    const line = rowIdx >= 0 ? (visual().rows[rowIdx]?.line ?? -1) : -1;
     const here = all.get(line);
     if (here) return { line, ...here };
     const first = [...all].toSorted((a, b) => Number(a[1].tone !== "error") - Number(b[1].tone !== "error") || a[0] - b[0])[0]!;
@@ -353,29 +458,26 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
 
   // ---- Places ----
 
-  const left = () => Math.ceil(measure("0") * Math.max(3, String(lines().length).length)) + 22;
   const height = () => Math.max(0, props.height - props.top - (strip() ? STRIP : 0));
-  const room = () => Math.max(20, props.width - left() - 12);
-  const longest = createMemo(() => lines().reduce((a, b) => (b.length > a.length ? b : a), ""));
-  const widest = createMemo(() => measure(longest()) + 24);
-  const maxY = () => Math.max(0, lines().length * LINE + 24 - height());
+  const maxY = () => Math.max(0, visual().rows.length * LINE + 24 - height());
   const goTo = (next: { x: number; y: number }) => {
-    at = { x: Math.max(0, Math.min(next.x, widest() - room())), y: Math.max(0, Math.min(next.y, maxY())) };
+    at = { x: 0, y: Math.max(0, Math.min(next.y, maxY())) };
     setScroll(at);
   };
   const top = () => Math.min(scroll().y, maxY());
-  const onWheel = ({ dx, dy, zoom }: WheelMove) => {
-    if (!zoom) goTo({ x: at.x + dx, y: at.y + dy });
+  const onWheel = ({ dy, zoom }: WheelMove) => {
+    if (!zoom) goTo({ x: 0, y: at.y + dy });
   };
 
   // The caret stays in view as it moves; scrolling away from it does not bring it back.
   createEffect(
-    () => (field.editing() ? field.caret() : null),
+    () => (field.editing() ? caretRect() : null),
     (caret) => {
-      if (caret) untrack(() => goTo({ x: revealIn(at.x, caret.x, caret.x + 2, room(), 24), y: revealIn(at.y, caret.y, caret.y + LINE, height(), LINE) }));
+      if (caret) untrack(() => goTo({ x: 0, y: revealIn(at.y, caret.y, caret.y + LINE, height(), LINE) }));
     },
   );
-  const centerOn = (line: number) => untrack(() => goTo({ x: 0, y: (line - 1) * LINE - height() / 2 + LINE }));
+  const rowOfLine = (line: number) => visual().firstRowOfLine[line - 1] ?? Math.max(0, line - 1);
+  const centerOn = (line: number) => untrack(() => goTo({ x: 0, y: rowOfLine(line) * LINE - height() / 2 + LINE }));
 
   // The line of the selected layer, and one asked for.
   const chosen = createMemo(() => {
@@ -387,7 +489,7 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
     () => chosen(),
     (line) => {
       if (!line || untrack(() => field.editing())) return;
-      const y = (line - 1) * LINE;
+      const y = untrack(() => rowOfLine(line)) * LINE;
       if (y < at.y || y + LINE > at.y + untrack(height)) centerOn(line);
     },
   );
@@ -410,14 +512,95 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
   const first = () => Math.floor(top() / LINE);
   const shown = createMemo(() => {
     const from = first();
-    const count = Math.min(lines().length - from, Math.ceil(height() / LINE) + 1);
+    const count = Math.min(visual().rows.length - from, Math.ceil(height() / LINE) + 1);
     return Array.from({ length: Math.max(0, count) }, (_, i) => from + i);
   });
-  const rects = createMemo(() => field.selectionRects().filter((r) => r.y + LINE > top() && r.y < top() + height()));
+  const rects = createMemo(() => {
+    const [start, end] = selectionRange(field.selection());
+    if (start === end) return [];
+    const rows = visual().rows;
+    const minY = top();
+    const maxYView = minY + height();
+    const out: { x: number; y: number; width: number; height: number }[] = [];
+    rows.forEach((row, idx) => {
+      const y = idx * LINE;
+      if (y + LINE <= minY || y >= maxYView) return;
+      const a = Math.max(start, row.start);
+      const pastEnd = end > row.end && idx < rows.length - 1;
+      const b = Math.min(end, row.end);
+      if (a > b || (a === b && !pastEnd)) return;
+      const x = row.indentPx + caretX(row, a, measure);
+      const w = row.indentPx + caretX(row, b, measure) - x + (pastEnd ? measure(" ") : 0);
+      out.push({ x, y, width: w, height: LINE });
+    });
+    return out;
+  });
+
+  const indexAt = (x: number, y: number): number => {
+    const rows = visual().rows;
+    const idx = Math.max(0, Math.min(rows.length - 1, Math.floor(y / LINE)));
+    const row = rows[idx]!;
+    return indexAtX(row, Math.max(0, x - row.indentPx), measure);
+  };
+  let goalX: number | null = null;
+  const moveVisualLine = (step: -1 | 1, extend: boolean): boolean => {
+    const rows = visual().rows;
+    const cur = field.selection();
+    const idx = lineOf(rows, cur.focus);
+    const target = rows[idx + step];
+    if (!target) return false;
+    goalX ??= rows[idx]!.indentPx + caretX(rows[idx]!, cur.focus, measure);
+    const focus = indexAtX(target, Math.max(0, goalX - target.indentPx), measure);
+    field.select(extend ? { anchor: cur.anchor, focus } : { anchor: focus, focus });
+    return true;
+  };
+  let press: { from: [number, number]; clicks: number } | null = null;
+  const selectionFor = (index: number, clicks: number) => {
+    const val = text();
+    if (clicks >= 3) return { anchor: 0, focus: val.length };
+    if (clicks === 2) {
+      const [a, b] = wordAt(val, index);
+      return { anchor: a, focus: b };
+    }
+    return { anchor: index, focus: index };
+  };
+  const onPointerDown = (e: HostPointerEvent): boolean => {
+    const p = inText(e);
+    const index = indexAt(p.x, p.y);
+    goalX = null;
+    const cur = field.selection();
+    const next = e.shift && field.editing() && e.clicks < 2 ? { anchor: cur.anchor, focus: index } : selectionFor(index, e.clicks);
+    const [a, b] = selectionRange(next);
+    press = { from: e.shift && e.clicks < 2 ? [cur.anchor, cur.anchor] : [a, b], clicks: e.clicks };
+    if (field.editing()) field.select(next);
+    else field.startEditing(next);
+    return true;
+  };
+  const onPointerMove = (e: HostPointerEvent): boolean => {
+    if (!press) return false;
+    if (press.clicks >= 3) return true;
+    const p = inText(e);
+    const idx = indexAt(p.x, p.y);
+    const [start, end] = press.from;
+    const val = text();
+    const byWord = press.clicks === 2;
+    const next =
+      idx < start
+        ? { anchor: end, focus: byWord ? wordAt(val, idx)[0] : idx }
+        : idx > end
+          ? { anchor: start, focus: byWord ? wordAt(val, idx - 1)[1] : idx }
+          : { anchor: start, focus: end };
+    field.select(next);
+    return true;
+  };
+  const onPointerUp = (): void => {
+    press = null;
+  };
 
   const onKeyDown = (e: HostKeyEvent): boolean => {
     const command = e.meta || e.ctrl;
     const editing = field.editing();
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") goalX = null;
     if (command && e.key.toLowerCase() === "z") {
       // With nothing unsaved, undo goes on through the studio's own steps, edits on the panels included.
       const open = file();
@@ -437,17 +620,20 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
       field.insert(`\n${indentAfter(text(), Math.min(anchor, focus))}`);
       return true;
     }
+    if (editing && !command && !e.alt && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+      return moveVisualLine(e.key === "ArrowUp" ? -1 : 1, !!e.shift);
+    }
     if (e.key === "PageUp" || e.key === "PageDown") {
       const by = (e.key === "PageUp" ? -1 : 1) * Math.max(LINE, height() - LINE);
       if (editing) {
-        const caret = field.caret();
-        const focus = field.indexAt(caret.x, Math.max(0, Math.min(caret.y + by, (lines().length - 1) * LINE)));
+        const caret = caretRect();
+        const focus = indexAt(caret.x, Math.max(0, Math.min(caret.y + by, (visual().rows.length - 1) * LINE)));
         field.select({ anchor: e.shift ? field.selection().anchor : focus, focus });
-      } else goTo({ x: at.x, y: at.y + by });
+      } else goTo({ x: 0, y: at.y + by });
       return true;
     }
     if (!editing && !command && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-      goTo({ x: at.x, y: at.y + (e.key === "ArrowDown" ? 3 : -3) * LINE });
+      goTo({ x: 0, y: at.y + (e.key === "ArrowDown" ? 3 : -3) * LINE });
       return true;
     }
     return field.onKeyDown(e);
@@ -457,9 +643,9 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
 
   const thumb = () => {
     const h = height();
-    const all = lines().length * LINE + 24;
+    const all = visual().rows.length * LINE + 24;
     if (all <= h || h < 40) return null;
-    const size = Math.max(28, (h * h) / all);
+    const size = Math.max(sb?.minThumb ?? 32, (h * h) / all);
     return { size, y: (top() / maxY()) * (h - size) };
   };
   const drag = createDrag<number>({
@@ -467,18 +653,18 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
     move: (from, _dx, dy) => {
       const th = thumb();
       // The thumb moves under the pointer, so each move is from where the thumb is now.
-      if (th) goTo({ x: at.x, y: at.y + (dy * maxY()) / Math.max(1, height() - th.size) });
+      if (th) goTo({ x: 0, y: at.y + (dy * maxY()) / Math.max(1, height() - th.size) });
       void from;
     },
   });
 
   return (
-    <Box y={props.top} width={props.width} height={props.height - props.top}>
+    <Box y={props.top} width={props.width} height={props.height - props.top} onLayout={(l) => setLaidOutWidth(l.width)}>
       <Focusable
         ref={(n: HostNode) => {
           props.ref?.(n);
         }}
-        width={props.width}
+        width={paneWidth()}
         height={height()}
         clip
         cursor={cursors.text}
@@ -487,57 +673,102 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
           if (!field.editing()) field.startEditing(field.selection());
         }}
         onKeyDown={onKeyDown}
-        onPointerDown={(e) => field.onPointerDown(inText(e))}
-        onPointerMove={(e) => field.onPointerMove(inText(e))}
-        onPointerUp={(e) => field.onPointerUp(inText(e))}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
         onFocusChange={(on) => {
           setFocused(on);
+          if (!on) {
+            goalX = null;
+            press = null;
+          }
           field.onFocusChange(on);
         }}
         style={{ color: c.surface, $hover: {} }}
       >
-        <WheelArea width={props.width} height={height()} onWheel={onWheel} />
+        <WheelArea width={paneWidth()} height={height()} onWheel={onWheel} />
         <For each={shown()} keyed={false}>
-          {(line) => {
-            const y = () => line() * LINE - top();
-            const mark = () => marks().get(line() + 1);
+          {(rowIdx) => {
+            const y = () => rowIdx() * LINE - top();
+            const row = () => visual().rows[rowIdx()];
+            const mark = () => {
+              const r = row();
+              return r ? marks().get(r.line) : undefined;
+            };
             return (
-              <Show when={marked() === line() + 1 || mark()}>
-                <Box y={y()} width={props.width} height={LINE} color={marked() === line() + 1 ? look.hairline : c.surface} />
+              <Show when={(row() && marked() === row()!.line) || mark()}>
+                <Box y={y()} width={paneWidth()} height={LINE} color={row() && marked() === row()!.line ? look.hairline : c.surface} />
               </Show>
             );
           }}
         </For>
-        <Box x={left()} width={room() + 12} height={height()} clip>
+        <Box x={left()} width={clipWidth()} height={height()} clip>
           <For each={rects()} keyed={false}>
             {(r) => <Box x={r().x - scroll().x} y={r().y - top()} width={r().width} height={LINE} color={look.selection} />}
           </For>
           <For each={shown()} keyed={false}>
-            {(line) => <Line line={lines()[line()] ?? ""} tokens={tokens()[line()] ?? []} x={-scroll().x} y={line() * LINE - top()} measure={measure} />}
+            {(rowIdx) => {
+              const row = () => visual().rows[rowIdx()];
+              const rowTokens = (): readonly Token[] => {
+                const r = row();
+                if (!r) return [];
+                const lineTokens = tokens()[r.line - 1] ?? [];
+                return r.first && r.colStart === 0 && r.colEnd === (logicalLines()[r.line - 1]?.length ?? 0)
+                  ? lineTokens
+                  : sliceTokens(lineTokens, r.colStart, r.colEnd);
+              };
+              return <Line line={row()?.text ?? ""} tokens={rowTokens()} x={(row()?.indentPx ?? 0) - scroll().x} y={rowIdx() * LINE - top()} measure={measure} />;
+            }}
           </For>
-          <Box x={Math.round(field.caret().x - scroll().x)} y={field.caret().y - top() + 1} width={STROKE} height={LINE - 2} color={c.foreground} alpha={field.caretOn() ? 1 : 0} />
+          <Box x={Math.round(caretRect().x - scroll().x)} y={caretRect().y - top() + 1} width={STROKE} height={LINE - 2} color={c.foreground} alpha={field.caretOn() ? 1 : 0} />
         </Box>
         <For each={shown()} keyed={false}>
-          {(line) => {
-            const mark = () => marks().get(line() + 1);
-            const digits = () => String(line() + 1);
+          {(rowIdx) => {
+            const row = () => visual().rows[rowIdx()];
+            const mark = () => {
+              const r = row();
+              return r?.first ? marks().get(r.line) : undefined;
+            };
+            const digits = () => {
+              const r = row();
+              return r?.first ? String(r.line) : "";
+            };
             return (
-              <Box y={line() * LINE - top()} width={left()} height={LINE}>
+              <Box y={rowIdx() * LINE - top()} width={left()} height={LINE}>
                 <Show when={mark()}>{(m) => <Box x={4} y={6} width={6} height={6} color={toneColor(m().tone)} />}</Show>
-                <Text x={left() - 10 - measure(digits())} y={0} fontFamily={MONO} fontSize={SIZE} lineHeight={LINE} color={marked() === line() + 1 ? c.foreground : c.mutedForeground}>
-                  {digits()}
-                </Text>
+                <Show when={digits()}>
+                  {(d) => (
+                    <Text x={left() - 10 - measure(d())} y={0} fontFamily={MONO} fontSize={SIZE} lineHeight={LINE} color={marked() === row()?.line ? c.foreground : c.mutedForeground}>
+                      {d()}
+                    </Text>
+                  )}
+                </Show>
               </Box>
             );
           }}
         </For>
         <Show when={focused() && visible() && !field.editing()}>
-          <Box width={props.width} height={height()} border={{ width: 1, color: c.ring }} />
+          <Box width={paneWidth()} height={height()} border={{ width: 1, color: c.ring }} />
         </Show>
       </Focusable>
       <Show when={thumb()}>
         {(th) => (
-          <Focusable disabled={false} x={props.width - 9} y={th().y} width={7} height={th().size} label={t("scrollCode")} cursor={cursors.idle} {...drag} style={{ radius: theme.radius.sm, color: c.secondary, $hover: { color: c.mutedForeground }, $focus: { color: c.mutedForeground } }} />
+          <Focusable
+            disabled={false}
+            x={paneWidth() - sbWidth - 2}
+            y={th().y}
+            width={sbWidth}
+            height={th().size}
+            label={t("scrollCode")}
+            cursor={cursors.idle}
+            {...drag}
+            style={{
+              radius: sbWidth / 2,
+              color: sb?.thumb ?? c.secondary,
+              $hover: { color: sb?.thumbActive ?? c.mutedForeground },
+              $focus: { color: sb?.thumbActive ?? c.mutedForeground },
+            }}
+          />
         )}
       </Show>
       <Show when={strip()}>

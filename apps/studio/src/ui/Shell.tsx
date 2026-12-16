@@ -52,8 +52,10 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
   const W = () => viewport().width;
   const H = () => viewport().height - TOP - 1;
   const clampSize = (v: number, min: number, max: number) => Math.round(Math.min(Math.max(v, min), Math.max(min, max)));
-  const right = () => clampSize(sizes.right(), 280, W() - 640);
-  const leftWidth = () => W() - right() - BAR;
+  const minLeft = () => Math.min(640, Math.max(0, W() - BAR - 280));
+  const minRight = () => Math.min(280, Math.max(0, W() - BAR));
+  const right = () => clampSize(sizes.right(), minRight(), W() - minLeft() - BAR);
+  const leftWidth = () => Math.max(0, W() - right() - BAR);
   const below = () => clampSize(sizes.timeline(), 90, H() - 240);
   const above = () => H() - below() - BAR - TRANSPORT;
   const side = () => clampSize(sizes.side(), 240, leftWidth() - 320);
@@ -208,8 +210,8 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
           handleSize={BAR}
           label={t("resizePane")}
           size={leftWidth()}
-          minSize={640}
-          minSecondSize={280}
+          minSize={minLeft()}
+          minSecondSize={minRight()}
           onSizeChange={(v) => sizes.right.set(W() - v - BAR)}
           first={
             <Split

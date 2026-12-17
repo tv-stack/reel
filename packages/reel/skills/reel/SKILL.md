@@ -104,6 +104,9 @@ off its middle (`off-center`, with the pixels to move).
   for a blurred backdrop, `await stage.font(family, "/Font.woff2")` for a font.
 - **`scale`** pivots on the center (`pivotX`, `pivotY`); a parent's `x`, `y`, `scale`, `alpha`
   carry to its children (nest to move a group).
+- **Slow motion** is smooth as written: nodes are drawn at exact (fractional) places, and a node
+  that did not move since the frame before is put on whole pixels, so resting text is sharp.
+  Never round positions or add a tiny scale or radius to smooth motion.
 - **Names**: give nodes a `name`; problems use it. `allowOverlap: true` marks an intended overlap.
 - **Timing**: `seconds(2, fps)`; `stage.sequence({ from, durationInFrames }, build)` for scenes
   ([reference/timing.md](reference/timing.md)); `audio: [{ src, volume, fadeIn, fadeOut }]` on the

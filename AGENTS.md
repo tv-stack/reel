@@ -217,6 +217,13 @@ What an agent must know:
   label in its badge, `boxOf` an item's measured box. Items are nodes or props objects (JSX:
   `useStage()`); each gets `x` and `y`. `off-center` in `reel check` (info) reports a text block
   beside an image visibly off its middle.
+- **Pixels.** The stage turns on the renderer's `subpixel` option: text, boxes and images are
+  drawn at their exact place with antialiased edges, so slow motion moves by even steps (no
+  tricks with a tiny scale or radius). `draw` puts a node that rests on whole pixels so resting
+  text stays sharp: it rests at frame N when its screen box equals frame N - 1's (N + 1's on the
+  first frame it is shown); the boxes come from posing those frames, kept by frame number
+  (`poseSnapped` in `src/draw/stage.ts`), so a frame stays a pure function of its number. A
+  browser test measures the steps on a rendered MP4 (`test/fixtures/motion.ts`).
 - **Alpha.** A parent's `alpha` multiplies into each child, and each child is blended on its own:
   it is not a group fade. To fade the whole picture to a color, fade in `stage.cover(color)`
   (always drawn on top).

@@ -2,6 +2,7 @@ import { createRenderer, type Decoded, type ImageDecoder, type Node, type NodePr
 import type { Composition, CompositionConfig, Draw } from "../core/composition.ts";
 import type { AudioTrack } from "../core/audio.ts";
 import { sequence as makeSequence, type Sequence, type SequenceTiming } from "../core/sequence.ts";
+import { subpixel } from "@tv-stack/renderer/subpixel";
 
 /** The props of a node on the stage: the renderer's, `wrap` for text, `name` and `allowOverlap` for `reel check`. */
 export interface StageNodeProps extends NodeProps {
@@ -215,6 +216,8 @@ export interface StageDebug {
   failures(): readonly StageFailure[];
   /** Draws again what is posed now (after a check hid some nodes). */
   redraw(): Promise<void>;
+  /** A node's `x` or `y` as the composition set it, before `draw` put a resting node on whole pixels. */
+  posed(node: Node, axis: "x" | "y"): number;
   gl: WebGLRenderingContext | null;
 }
 
@@ -281,6 +284,9 @@ export async function mountStage(
     preloadMargin: 1e5,
     imageBudget: 512 * 1024 * 1024,
     contextAttributes: { preserveDrawingBuffer: true },
+    // Everything at its exact place with antialiased edges, so slow motion moves by even steps.
+    // `draw` puts the nodes that rest on whole pixels (see `snapResting`), so still text stays sharp.
+    subpixel,
     imageDecoder: orderedDecoder((url) => {
       for (const [prefix, load] of sources) if (url.startsWith(prefix)) return load;
       return null;
@@ -635,6 +641,86 @@ export async function mountStage(
     }
   }
 
+  // Resting nodes on whole pixels. With `subpixel` every node is drawn at its exact place, so a text
+  // that comes to rest between pixels would stay a little soft. A node rests at frame N when its box
+  // on the screen (place and size) is the same as at N - 1; on the first frame it is shown (after
+  // being hidden at N - 1, or at frame 0) the frame compared is N + 1. A resting node is moved to
+  // the nearest whole pixel; a moving one stays at its exact place. The boxes of a frame come from
+  // posing it and laying it out, so they depend only on its number: they are kept by frame number
+  // (a render reuses the frame before, which it has just drawn), and frame N is the same reached
+  // by playing or drawn first.
+  type Box = { x: number; y: number; w: number; h: number };
+  type Boxes = Map<Node, Box | null>;
+  const boxCache = new Map<number, Boxes>();
+  // The `x` and `y` the composition set on the nodes moved to whole pixels, put back before posing.
+  const snapped = new Map<Node, { x: number; y: number }>();
+  const REST = 1e-3;
+
+  function unsnap(): void {
+    for (const [n, o] of snapped) {
+      n.x = o.x;
+      n.y = o.y;
+    }
+    snapped.clear();
+  }
+
+  const shown = (n: Node): boolean => {
+    for (let p: Node | null = n; p; p = p.parent) if (p.hidden) return false;
+    return true;
+  };
+
+  /** Poses `frame`, lays it out (the renderer draws it too), and returns every node's box (null: hidden). */
+  function boxesOf(frame: number): Boxes {
+    unsnap();
+    poseFrame(frame);
+    renderer.flush();
+    const boxes: Boxes = new Map();
+    for (const n of nodes) boxes.set(n, shown(n) ? n.screenRect() : null);
+    boxCache.set(frame, boxes);
+    // A render asks for the frame before only: keep a few.
+    if (boxCache.size > 8) boxCache.delete(boxCache.keys().next().value!);
+    return boxes;
+  }
+
+  /** Poses `frame` and puts its resting nodes on whole pixels (the caller draws). */
+  function poseSnapped(frame: number): void {
+    const last = composition.durationInFrames - 1;
+    const before = frame > 0 ? (boxCache.get(frame - 1) ?? boxesOf(frame - 1)) : null;
+    let now = boxesOf(frame);
+    let after: Boxes | null = null;
+    const appears = (n: Node) => now.get(n) && !before?.get(n);
+    if (frame < last && nodes.some(appears)) {
+      after = boxCache.get(frame + 1) ?? boxesOf(frame + 1);
+      now = boxesOf(frame);
+    }
+    const same = (a: Box, b: Box) =>
+      Math.abs(a.x - b.x) <= REST &&
+      Math.abs(a.y - b.y) <= REST &&
+      Math.abs(a.w - b.w) <= REST &&
+      Math.abs(a.h - b.h) <= REST;
+    // Parents first: a parent moved by d moves what it holds by d too.
+    const visit = (n: Node, dx: number, dy: number, scale: number): void => {
+      const box = now.get(n);
+      if (box === null) return;
+      if (box) {
+        const other = before?.get(n) ?? after?.get(n);
+        if (!other || same(box, other)) {
+          const ex = Math.round(box.x + dx) - (box.x + dx);
+          const ey = Math.round(box.y + dy) - (box.y + dy);
+          if (Math.abs(ex) > 1e-6 || Math.abs(ey) > 1e-6) {
+            snapped.set(n, { x: n.x, y: n.y });
+            n.x += ex / scale;
+            n.y += ey / scale;
+            dx += ex;
+            dy += ey;
+          }
+        }
+      }
+      for (const child of n.children) visit(child, dx, dy, n.ws || 1);
+    };
+    visit(renderer.root, 0, 0, 1);
+  }
+
   return {
     ...stage,
     timings,
@@ -647,10 +733,11 @@ export async function mountStage(
         renderer.requestFrame();
         await settle();
       },
+      posed: (n, axis) => snapped.get(n)?.[axis] ?? n[axis],
       gl,
     },
     async draw(frame, o = {}) {
-      poseFrame(frame);
+      poseSnapped(frame);
       await settle();
       checkText();
       if (!o.lenient) throwFailures();

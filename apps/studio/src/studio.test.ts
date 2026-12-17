@@ -521,3 +521,91 @@ test("public files resolve against the composition's player folder; the player's
   expect(s.assetUrl("reel-svg:3")).toBeNull();
   expect(s.assetUrl("")).toBeNull();
 });
+
+test("keyframes: a move writes the call's own frame, add/remove/value/easing write, undo takes each back, and the pick follows", async () => {
+  const p = fakeProject({
+    layers: [
+      { name: "title", x: 10, y: 20, text: "Hello", keys: { alpha: { frames: [0, 10, 30], values: [0, 1, 0.5] } } },
+      { name: "act", run: [30, 90] },
+    ],
+  });
+  await p.studio.start();
+  await p.settle();
+  const s = p.studio;
+  s.selectKeyframe({ key: "0", prop: "alpha", index: 1 });
+  expect(s.selected.now()).toBe("0");
+  s.moveKeyframe({ key: "0", prop: "alpha", index: 1 }, 14);
+  await p.settle();
+  expect(p.patches.at(-1)!.op).toMatchObject({ op: "setKeyframe", prop: "alpha", index: 1, frame: 14 });
+  expect(p.patches.at(-1)!.etags.etag).toMatch(/^e/);
+  expect(s.keyframe.now()).toEqual({ key: "0", prop: "alpha", index: 1 });
+  s.setKeyframeValue({ key: "0", prop: "alpha", index: 1 }, 0.8);
+  s.setEasing("0", "alpha", { kind: "out", curve: "cubic" });
+  await p.settle();
+  const keys = () => (p.source().layers[0]!.keys as { alpha: { frames: number[]; values: number[]; easing?: unknown } }).alpha;
+  expect(keys()).toEqual({ frames: [0, 14, 30], values: [0, 0.8, 0.5], easing: { kind: "out", curve: "cubic" } });
+  expect(p.patches.at(-1)!.op).toMatchObject({ op: "setEasing", fps: 30 });
+  // Added at the playhead with the value the track has there, and picked.
+  s.seek(22);
+  s.addKeyframe("0", "alpha");
+  await p.settle();
+  expect(keys().frames).toEqual([0, 14, 22, 30]);
+  expect(keys().values[2]).toBeGreaterThan(0.5);
+  expect(s.keyframe.now()).toEqual({ key: "0", prop: "alpha", index: 2 });
+  s.removeKeyframe({ key: "0", prop: "alpha", index: 2 });
+  await p.settle();
+  expect(keys().frames).toEqual([0, 14, 30]);
+  expect(s.keyframe.now()).toBeNull();
+  // Each was one step.
+  for (let i = 0; i < 5; i++) {
+    s.undo();
+    await p.settle();
+  }
+  expect(keys()).toEqual({ frames: [0, 10, 30], values: [0, 1, 0.5] });
+  // Another layer picked lets go of the keyframe.
+  s.selectKeyframe({ key: "0", prop: "alpha", index: 0 });
+  s.select("1");
+  expect(s.keyframe.now()).toBeNull();
+  s.toggleExpanded("l:0");
+  expect(s.expanded.now().has("l:0")).toBe(true);
+  s.toggleExpanded("l:0");
+  expect(s.expanded.now().has("l:0")).toBe(false);
+});
+
+test("keyframe edits on a locked track or in the demo write nothing and say why", async () => {
+  const layersWithKeys = [{ name: "title", x: 1, keys: { x: { frames: [0, 10], values: [0, 100] } } }];
+  const demo = fakeProject({ layers: layersWithKeys }, {}, {}, undefined, { local: false });
+  await demo.studio.start();
+  await demo.settle();
+  demo.studio.moveKeyframe({ key: "0", prop: "x", index: 1 }, 12);
+  await demo.settle();
+  expect(demo.patches).toHaveLength(0);
+  expect(demo.studio.notice.now()).toMatchObject({ key: "demo" });
+  // Keyframes are still read and picked in the demo.
+  demo.studio.selectKeyframe({ key: "0", prop: "x", index: 1 });
+  expect(demo.studio.keyframe.now()).toEqual({ key: "0", prop: "x", index: 1 });
+
+  const p = fakeProject({ layers: layersWithKeys });
+  await p.studio.start();
+  await p.settle();
+  p.studio.toggleTrackLock("l:0");
+  p.studio.setEasing("0", "x", { kind: "linear" });
+  await p.settle();
+  expect(p.patches).toHaveLength(0);
+  expect(p.studio.notice.now()).toMatchObject({ key: "trackLocked" });
+});
+
+test("the caret on a line of code selects its layer; a line of no layer leaves the selection", async () => {
+  const p = await opened();
+  const s = p.studio;
+  // Layers are on lines 2, 3 and 4 of the fake source; their poses on 100 and after.
+  s.selectFromCode(FILE, 3);
+  expect(s.selected.now()).toBe("1");
+  expect(s.selection.now()).toEqual(["1"]);
+  s.selectFromCode(FILE, 50);
+  expect(s.selected.now()).toBe("1");
+  s.selectFromCode("other.ts", 2);
+  expect(s.selected.now()).toBe("1");
+  s.selectFromCode(FILE, 2);
+  expect(s.selected.now()).toBe("0");
+});

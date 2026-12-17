@@ -38,6 +38,8 @@ export interface NodeSourceInfo {
   variableName?: string;
   tagName?: string;
   span: { start: number; end: number };
+  /** The 1-based line the node's call or element ends on. */
+  endLine: number;
   props: Record<string, PropBinding>;
   etag: string;
 }
@@ -221,14 +223,15 @@ export function resolveWorkspacePath(root: string, requested: string): string {
 
 // ---- Internal AST types & parser helpers ----
 
-interface AstNode {
+/** An OXC AST node (internal: the keyframe patcher in keyframes.ts reads them too). */
+export interface AstNode {
   type: string;
   start: number;
   end: number;
   [key: string]: unknown;
 }
 
-interface ParsedFile {
+export interface ParsedFile {
   file: string;
   src: string;
   etag: string;
@@ -237,7 +240,7 @@ interface ParsedFile {
   dataBindings: Map<string, { file: string; path: (string | number)[] }>;
 }
 
-interface TextEdit {
+export interface TextEdit {
   start: number;
   end: number;
   text: string;
@@ -256,7 +259,7 @@ function offsetOf(lineStarts: number[], srcLength: number, line: number, column:
   return Math.max(0, Math.min(srcLength, lineStarts[idx]! + Math.max(0, column - 1)));
 }
 
-function walkAst(node: unknown, visit: (n: AstNode, ancestors: AstNode[]) => void, ancestors: AstNode[] = []): void {
+export function walkAst(node: unknown, visit: (n: AstNode, ancestors: AstNode[]) => void, ancestors: AstNode[] = []): void {
   if (!node || typeof node !== "object") return;
   if (Array.isArray(node)) {
     for (const item of node) walkAst(item, visit, ancestors);
@@ -336,7 +339,7 @@ export function parseSourceFile(file: string, source?: string): ParsedFile {
   return { file: abs, src, etag: etagOf(src), program, lineStarts, dataBindings };
 }
 
-function propKeyName(node: AstNode | undefined): string | null {
+export function propKeyName(node: AstNode | undefined): string | null {
   if (!node) return null;
   if (node.type === "Identifier" && typeof node.name === "string") return node.name;
   if (node.type === "Literal" && (typeof node.value === "string" || typeof node.value === "number")) return String(node.value);
@@ -394,7 +397,7 @@ function readJsonInfo(file: string, path: (string | number)[]): { value: unknown
   }
 }
 
-function evalLiteral(node: AstNode | undefined): { ok: true; value: unknown } | { ok: false } {
+export function evalLiteral(node: AstNode | undefined): { ok: true; value: unknown } | { ok: false } {
   if (!node) return { ok: false };
   if (node.type === "Literal") {
     if (typeof node.value === "string" || typeof node.value === "number" || typeof node.value === "boolean" || node.value === null) {
@@ -479,7 +482,7 @@ function classifyExpression(
 
 // ---- Target discovery ----
 
-interface TargetMatch {
+export interface TargetMatch {
   syntax: NodeSourceInfo["syntax"];
   node: AstNode;
   headerStart: number;
@@ -539,7 +542,7 @@ function findCandidates(parsed: ParsedFile): TargetMatch[] {
   return out;
 }
 
-function findTarget(parsed: ParsedFile, line: number, column: number): TargetMatch | null {
+export function findTarget(parsed: ParsedFile, line: number, column: number): TargetMatch | null {
   const targetOffset = offsetOf(parsed.lineStarts, parsed.src.length, line, column);
   const candidates = findCandidates(parsed);
   if (!candidates.length) return null;
@@ -569,7 +572,7 @@ function findTarget(parsed: ParsedFile, line: number, column: number): TargetMat
 }
 
 /** Finds dynamic property assignments (`varName.prop = ...`) inside the enclosing function scope. */
-function findDynamicAssignments(match: TargetMatch): Map<string, AstNode> {
+export function findDynamicAssignments(match: TargetMatch): Map<string, AstNode> {
   const out = new Map<string, AstNode>();
   if (!match.variableName) return out;
   const scope = match.ancestors
@@ -732,6 +735,7 @@ export function inspectNodeSource(
     ...(match.variableName ? { variableName: match.variableName } : {}),
     ...(match.tagName ? { tagName: match.tagName } : {}),
     span: { start: match.node.start, end: match.node.end },
+    endLine: lineColOf(parsed.lineStarts, match.node.end).line,
     props: inspectMatchProps(match, parsed),
     etag: parsed.etag,
   };
@@ -739,7 +743,7 @@ export function inspectNodeSource(
 
 // ---- Exact byte-offset editing helpers ----
 
-function applyEdits(src: string, edits: TextEdit[]): string {
+export function applyEdits(src: string, edits: TextEdit[]): string {
   const sorted = edits.toSorted((a, b) => b.start - a.start || b.end - a.end);
   let out = src;
   for (const e of sorted) out = out.slice(0, e.start) + e.text + out.slice(e.end);
@@ -768,8 +772,16 @@ function formatKey(key: string): string {
   return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) ? key : JSON.stringify(key);
 }
 
+const RAW = Symbol("raw");
+
+/** Source text written as is where a value goes (an easing call such as `Easing.out(Easing.cubic)`). */
+export function rawCode(code: string): unknown {
+  return { [RAW]: code };
+}
+
 function formatJsValue(value: unknown): string {
   if (value === null) return "null";
+  if (typeof value === "object" && RAW in value) return (value as { [RAW]: string })[RAW];
   if (typeof value === "string") return JSON.stringify(value);
   if (typeof value === "number") return Number.isFinite(value) ? String(value) : "0";
   if (typeof value === "boolean") return value ? "true" : "false";
@@ -793,7 +805,7 @@ function needsJsxExpression(text: string): boolean {
   return /[{}<>&\r\n]|^\s|\s$|^$/.test(text);
 }
 
-function patchObjectProp(
+export function patchObjectProp(
   obj: AstNode,
   src: string,
   key: string,
@@ -1035,7 +1047,7 @@ function patchJsonFile(
   return { ok: true, file: abs, etag: etagOf(next), previousEtag: prevEtag, sourceEtag, changed, text: next };
 }
 
-function findCompositionConfigObject(parsed: ParsedFile): AstNode | null {
+export function findCompositionConfigObject(parsed: ParsedFile): AstNode | null {
   let found: AstNode | null = null;
   walkAst(parsed.program, (n) => {
     if (found || n.type !== "CallExpression") return;
@@ -1548,7 +1560,7 @@ export function applyPatch(
   return finalizePatch(parsed, next, options.dryRun === true);
 }
 
-function finalizePatch(parsed: ParsedFile, next: string, dryRun: boolean): PatchResult {
+export function finalizePatch(parsed: ParsedFile, next: string, dryRun: boolean): PatchResult {
   const verify = parseSync(parsed.file, next, { lang: langOf(parsed.file) });
   if (verify.errors.length) {
     throw new StudioError("syntax-error", `patch produced invalid syntax: ${verify.errors[0]!.message}`, 500);

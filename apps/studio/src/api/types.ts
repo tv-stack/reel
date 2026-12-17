@@ -56,11 +56,49 @@ export interface PropBinding {
   column: number;
 }
 
+/** The curves `Easing.in`, `Easing.out` and `Easing.inOut` take (packages/reel/src/node/studio/keyframes.ts). */
+export type EasingCurve = "quad" | "cubic" | "sin" | "exp" | "circle";
+
+/** The easing of a keyframe track, as the curve editor shows and writes it. */
+export type EasingSpec =
+  | { kind: "linear" }
+  | { kind: "in" | "out" | "inOut"; curve: EasingCurve }
+  | { kind: "bezier"; points: [number, number, number, number] }
+  | { kind: "spring"; damping?: number; stiffness?: number; mass?: number }
+  | { kind: "custom"; raw: string };
+
+export interface Keyframe {
+  /** In the frames its call counts: see `keyframeFrame` in model/keyframes.ts. */
+  frame: number;
+  value: number | null;
+  frameEditable: boolean;
+  valueEditable: boolean;
+}
+
+/** One animated prop of a node: an `interpolate` or a `spring` in the code that poses it. */
+export interface KeyframeTrack {
+  prop: string;
+  kind: "interpolate" | "spring";
+  line: number;
+  column: number;
+  scope: "local" | "composition";
+  offset: number;
+  keyframes: Keyframe[];
+  easing: EasingSpec;
+  wrapped: boolean;
+  editable: boolean;
+  settle?: number;
+}
+
 export interface NodeSource {
   file: string;
   absFile: string;
   line: number;
   column: number;
+  /** The line its call or element ends on. */
+  endLine?: number;
+  /** Its props animated with `interpolate` or `spring`. */
+  keyframes?: KeyframeTrack[];
   calledFrom?: string[];
   syntax?: "stage-call" | "stage-sequence" | "jsx" | "jsx-sequence";
   variableName?: string;
@@ -101,7 +139,11 @@ export type PatchOp =
   | { op: "setAudio"; file: string; index: number; props: Record<string, unknown> }
   | { op: "addAudio"; file: string; props: Record<string, unknown> }
   | { op: "deleteAudio"; file: string; index: number }
-  | { op: "splitSequence"; target: SourceTarget; from: number; firstDuration: number; secondDuration: number };
+  | { op: "splitSequence"; target: SourceTarget; from: number; firstDuration: number; secondDuration: number }
+  | { op: "setKeyframe"; target: SourceTarget; prop: string; index: number; frame?: number; value?: number }
+  | { op: "addKeyframe"; target: SourceTarget; prop: string; frame: number; value: number }
+  | { op: "removeKeyframe"; target: SourceTarget; prop: string; index: number }
+  | { op: "setEasing"; target: SourceTarget; prop: string; easing: EasingSpec; fps?: number };
 
 export interface PatchResult {
   /** The file written, relative to the composition's folder: the source, or a data file. */

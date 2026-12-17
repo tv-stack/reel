@@ -47,9 +47,17 @@ describe.skipIf(!ready)("the studio app", { timeout: 90_000 }, () => {
   const mouse = (type: string, x: number, y: number, buttons = 0) => page.call("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" && !buttons ? "none" : "left", buttons, clickCount: 1 });
   const click = async (label: string) => {
     await inPage(`"${label}" on the screen`, `__studioPlace(${JSON.stringify(label)})`);
-    // A dialog or a panel may still be on its way to its place.
+    // A dialog or a panel may still be on its way to its place: wait until two reads agree.
+    const place = () => page.evaluate<{ x: number; y: number; width: number; height: number } | null>(`__studioPlace(${JSON.stringify(label)})`);
     await wait(350);
-    const r = await page.evaluate<{ x: number; y: number; width: number; height: number }>(`__studioPlace(${JSON.stringify(label)})`);
+    let r = await place();
+    for (let i = 0; i < 40; i++) {
+      await wait(100);
+      const again = await place();
+      if (again && r && JSON.stringify(again) === JSON.stringify(r)) break;
+      r = again;
+    }
+    if (!r) throw new Error(`"${label}" left the screen`);
     const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
     await mouse("mouseMoved", x, y);
     await mouse("mousePressed", x, y, 1);
@@ -106,8 +114,13 @@ describe.skipIf(!ready)("the studio app", { timeout: 90_000 }, () => {
       await wait(300);
       const before = Buffer.from(await page.screenshot(1440, 900));
       await page.call("Input.dispatchMouseEvent", { type: "mouseWheel", ...at, deltaX: 0, deltaY, modifiers });
-      await wait(300);
-      expect(before.equals(Buffer.from(await page.screenshot(1440, 900))), `the wheel over "${label}" changes nothing`).toBe(false);
+      // Software drawing can take a while to show the next picture, so look again for a few seconds.
+      let same = true;
+      for (let i = 0; i < 10 && same; i++) {
+        await wait(300);
+        same = before.equals(Buffer.from(await page.screenshot(1440, 900)));
+      }
+      expect(same, `the wheel over "${label}" changes nothing`).toBe(false);
     };
     await wheel("Preview: click", -60, CONTROL);
     await wheel("Preview: click", 600, CONTROL);
@@ -167,6 +180,72 @@ describe.skipIf(!ready)("the studio app", { timeout: 90_000 }, () => {
     await inPage("no write going on", "!__studio.busy()");
     writeFileSync(file, source().replace("//e2e", "//outside"));
     await inPage("the outside change", "__studio.code().text.includes('//outside')");
+  });
+
+  it("the caret moving in the code selects the layer of its line, and the code keeps the focus", async () => {
+    await inPage("no write going on", "!__studio.busy() && !__studio.loading()");
+    await page.evaluate("__studio.select(null)");
+    await click("Code of scene.ts");
+    await inPage("the caret", "document.activeElement?.tagName === 'TEXTAREA'");
+    const text = await page.evaluate<string>("__studio.code().text");
+    const title = await page.evaluate<string>('__studio.index().all.find((i) => i.node.label === "big" || i.node.label === "title").key');
+    // Up, line by line, until the caret is in the title's call.
+    for (let i = 0; i < 120 && (await page.evaluate<string | null>("__studio.selected()")) !== title; i++) await key("ArrowUp");
+    expect(await page.evaluate<string | null>("__studio.selected()")).toBe(title);
+    expect(await page.evaluate<boolean>("document.activeElement?.tagName === 'TEXTAREA'")).toBe(true);
+    // Down past the title's call: the next layer's line selects it.
+    for (let i = 0; i < 60 && (await page.evaluate<string | null>("__studio.selected()")) === title; i++) await key("ArrowDown");
+    const next = await page.evaluate<string | null>("__studio.selected()");
+    expect(next).not.toBe(title);
+    expect(next).not.toBeNull();
+    expect(await page.evaluate<boolean>("document.activeElement?.tagName === 'TEXTAREA'")).toBe(true);
+    expect(await page.evaluate<string>("__studio.code().text")).toBe(text);
+    await key("Escape");
+  });
+
+  it("a layer's keyframes open on the timeline: a diamond dragged and an easing picked are written, and undo takes them back", async () => {
+    await inPage("no write going on", "!__studio.busy() && !__studio.loading()");
+    const before = source();
+    expect(before).toContain("title.alpha = interpolate(frame, [8, 22], [0, 1]);");
+    const title = await page.evaluate<string>('__studio.index().all.find((i) => i.node.source?.variableName === "title").key');
+    const name = await page.evaluate<string>(`__studio.index().byKey.get(${JSON.stringify(title)}).node.label`);
+    await click(`Show keyframes of ${name}`);
+    await inPage("the row open", `__studio.expanded().size > 0`);
+    await inPage("the keyframe rows drawn", `!!__studioPlace("Hide keyframes of ${name}")`);
+    await wait(400);
+    const tl = await page.evaluate<{ x: number; y: number; width: number; height: number }>('__studioPlace("Timeline")');
+    const chevron = await page.evaluate<{ x: number; y: number; width: number; height: number }>(`__studioPlace("Hide keyframes of ${name}")`);
+    const labels = Math.min(180, Math.round(tl.width * 0.25));
+    const duration = await page.evaluate<number>("__studio.config().durationInFrames");
+    const zoom = Math.max(40, tl.width - labels - 16) / duration;
+    // Under the title's row: its x (a spring), then its alpha.
+    const x = tl.x + labels + 22 * zoom;
+    const y = chevron.y + chevron.height / 2 + 2 * 26;
+    await mouse("mouseMoved", x, y);
+    await mouse("mousePressed", x, y, 1);
+    await inPage("the keyframe picked", `__studio.keyframe()?.prop === "alpha" && __studio.keyframe()?.index === 1`);
+    for (let i = 1; i <= 10; i++) await mouse("mouseMoved", x + i * zoom, y, 1);
+    expect(source()).toBe(before);
+    await mouse("mouseReleased", x + 10 * zoom, y);
+    await until("the keyframe moved in the source", () => source().includes("title.alpha = interpolate(frame, [8, 32], [0, 1]);"));
+    await inPage("no write going on", "!__studio.busy()");
+    // The scene read again has it, and the keyframe is still picked: the inspector shows its easing.
+    await inPage("the moved keyframe in the scene", `__studio.index().byKey.get(${JSON.stringify(title)}).node.source.keyframes.find((k) => k.prop === "alpha").keyframes[1].frame === 32 && __studio.keyframe()?.prop === "alpha"`);
+    // The easing preset in the inspector.
+    await click("Preset");
+    await click("Ease Out");
+    await until("the easing in the source", () => source().includes("title.alpha = interpolate(frame, [8, 32], [0, 1], { easing: Easing.out(Easing.cubic) });"));
+    await inPage("no write going on", "!__studio.busy()");
+    const steps = await page.evaluate<number>("__studio.history().past.length");
+    await page.evaluate("__studio.undo()");
+    await page.evaluate("__studio.undo()");
+    await until("the source back", () => source() === before);
+    // The file is written before the app hears back, so wait for its history to follow.
+    await inPage("two steps undone", `!__studio.busy() && __studio.history().past.length === ${steps - 2}`);
+    // Leave the app as the next tests expect it: rows closed and no keyframe picked.
+    await page.evaluate("__studio.selectKeyframe(null); for (const k of [...__studio.expanded()]) __studio.toggleExpanded(k, false)");
+    await inPage("the rows closed", "__studio.expanded().size === 0 && !__studio.keyframe()");
+    expect(errors).toEqual([]);
   });
 
   it("exports a still and a video from the dialog", async () => {

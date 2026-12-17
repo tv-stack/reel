@@ -2,12 +2,14 @@
 // project's scene.ts is JSON (each layer's props), so a patch is a real edit of its text with a real
 // etag, and data.json holds the props a layer takes from data.
 import { ApiError, type StudioApi } from "./api/client.ts";
-import type { CompositionInfo, CreateCompositionRequest, PatchOp, PatchResult, PropBinding, RenderJob, RenderRequest, Scene, SceneSnapshot, StudioEvent } from "./api/types.ts";
+import type { CompositionInfo, CreateCompositionRequest, EasingSpec, KeyframeTrack, PatchOp, PatchResult, PropBinding, RenderJob, RenderRequest, Scene, SceneSnapshot, StudioEvent } from "./api/types.ts";
 import { data, literal, node, scene } from "./model/testing.ts";
 import type { AudioEngine } from "./player/audio.ts";
 import type { openPlayer as OpenPlayer, Player } from "./player/bridge.ts";
 import { createStudio } from "./studio.ts";
 
+/** A layer's animated props, as the fake source writes them: the frames and values of one call each. */
+export type FakeKeys = Record<string, { frames: number[]; values: number[]; easing?: EasingSpec; kind?: "interpolate" | "spring"; scope?: "local" | "composition" }>;
 type Source = { config?: Record<string, unknown>; audio?: { src: string; from?: number; duration?: number }[]; layers: ({ name: string; fromData?: string[]; run?: [number, number] } & Record<string, unknown>)[] };
 export const FILE = "scene.ts";
 export const DATA = "data.json";
@@ -19,7 +21,7 @@ const etagOf = (text: string) => {
 };
 const pack = (v: unknown) => JSON.stringify(v, null, 1);
 
-export function fakeProject(source: Source, dataFile: Record<string, unknown> = {}, extraFiles: Record<string, string> = {}, audio?: AudioEngine) {
+export function fakeProject(source: Source, dataFile: Record<string, unknown> = {}, extraFiles: Record<string, string> = {}, audio?: AudioEngine, options: { local?: boolean } = {}) {
   const files = new Map<string, string>([
     [FILE, pack(source)],
     [DATA, pack(dataFile)],
@@ -58,12 +60,25 @@ export function fakeProject(source: Source, dataFile: Record<string, unknown> = 
     const values = JSON.parse(files.get(DATA)!) as Record<string, unknown>;
     const etag = etagOf(files.get(FILE)!);
     const layers = s.layers.map((l, i) => {
-      const { name, fromData = [], run, ...props } = l;
+      const { name, fromData = [], run, keys, ...props } = l as typeof l & { keys?: FakeKeys };
       const bindings: Record<string, PropBinding> = Object.fromEntries(Object.entries(props).map(([k, v]) => [k, literal(k, v)]));
       for (const k of fromData) bindings[k] = { ...data(k, values[k], `/p/${DATA}`), dataEtag: etagOf(files.get(DATA)!) };
       if (run) Object.assign(bindings, { from: literal("from", run[0]), durationInFrames: literal("durationInFrames", run[1] - run[0]) });
       const n = node(name, { props: { ...props, ...Object.fromEntries(fromData.map((k) => [k, values[k]])) }, bindings, ...(run ? { run } : {}) });
-      return { ...n, source: { ...n.source!, line: i + 2, etag } };
+      // Each layer is on its own line; its pose (its keyframe calls) is on line 100 and after.
+      const keyframes: KeyframeTrack[] = Object.entries(keys ?? {}).map(([prop, k]) => ({
+        prop,
+        kind: k.kind ?? "interpolate",
+        line: 100 + i,
+        column: 7,
+        scope: k.scope ?? "composition",
+        offset: 0,
+        keyframes: k.frames.map((frame, j) => ({ frame, value: k.values[j] ?? null, frameEditable: k.kind !== "spring" || j === 0, valueEditable: true })),
+        easing: k.easing ?? { kind: "linear" },
+        wrapped: false,
+        editable: k.kind !== "spring",
+      }));
+      return { ...n, source: { ...n.source!, line: i + 2, endLine: i + 2, etag, ...(keyframes.length ? { keyframes } : {}) } };
     });
     const tracks = (s.audio ?? []).map((a, index) => ({ ...a, src: a.src, from: a.from ?? 0, source: { file: FILE, index, etag, props: {} } }));
     const made = scene(layers, tracks as unknown as Scene["audioTracks"]);
@@ -143,6 +158,21 @@ export function fakeProject(source: Source, dataFile: Record<string, unknown> = 
       } else if (op.op === "setConfig") {
         s.config = { ...s.config, ...op.config };
         text = pack(s);
+      } else if (op.op === "setKeyframe" || op.op === "addKeyframe" || op.op === "removeKeyframe" || op.op === "setEasing") {
+        const k = (s.layers[op.target.line - 2]!.keys as FakeKeys)[op.prop]!;
+        if (op.op === "setKeyframe") {
+          if (op.frame !== undefined) k.frames[op.index] = op.frame;
+          if (op.value !== undefined) k.values[op.index] = op.value;
+        } else if (op.op === "addKeyframe") {
+          const at = k.frames.findIndex((f) => f > op.frame);
+          const i = at < 0 ? k.frames.length : at;
+          k.frames.splice(i, 0, op.frame);
+          k.values.splice(i, 0, op.value);
+        } else if (op.op === "removeKeyframe") {
+          k.frames.splice(op.index, 1);
+          k.values.splice(op.index, 1);
+        } else k.easing = op.easing;
+        text = pack(s);
       }
       patches.push({ op, etags });
       const before = files.get(path)!;
@@ -193,7 +223,7 @@ export function fakeProject(source: Source, dataFile: Record<string, unknown> = 
   };
   let clock = 0;
   const pending: (() => void)[] = [];
-  const studio = createStudio({ api, openPlayer, show: () => {}, audio, now: () => clock, nextFrame: (f) => void pending.push(f) });
+  const studio = createStudio({ api, openPlayer, show: () => {}, audio, now: () => clock, nextFrame: (f) => void pending.push(f), ...(options.local === false ? { local: false } : {}) });
   return {
     studio,
     patches,

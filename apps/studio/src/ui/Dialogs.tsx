@@ -751,6 +751,7 @@ const SHORTCUTS: [string, MessageKey][] = [
   ["Alt+Shift+← →", "key_trim"],
   ["B", "key_split"],
   ["M", "key_marker"],
+  ["K", "key_keyframe"],
   ["G", "key_safeArea"],
   ["Esc", "key_escape"],
 ];

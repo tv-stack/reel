@@ -21,7 +21,8 @@ import { listAssets, MAX_UPLOAD_BYTES, uploadAsset } from "./studio/assets.ts";
 import { prepareProject, type CreateProjectRequest } from "./studio/create.ts";
 import { ExportManager, type RenderJobRequest } from "./studio/export.ts";
 import { resolveInspect, resolveStack } from "./studio/inspect.ts";
-import { applyPatch, etagOf, resolveWorkspacePath, StudioError, type PatchOperation } from "./studio/patch.ts";
+import { applyStudioPatch, type KeyframeOperation } from "./studio/keyframes.ts";
+import { etagOf, resolveWorkspacePath, StudioError, type PatchOperation } from "./studio/patch.ts";
 
 export interface PreviewOptions {
   /** Composition files, or folders to look in (default the current folder). */
@@ -697,12 +698,12 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
         const expectedEtag = typeof raw.etag === "string" ? raw.etag : undefined;
         const expectedDataEtag = typeof raw.dataEtag === "string" ? raw.dataEtag : undefined;
         const suppressReload = raw.suppressReload === true;
-        const opInput = (raw.patch && typeof raw.patch === "object" ? raw.patch : raw) as PatchOperation;
+        const opInput = (raw.patch && typeof raw.patch === "object" ? raw.patch : raw) as PatchOperation | KeyframeOperation;
         // Resolve relative file paths against projectRoot and validate boundaries before touching disk.
-        let op: PatchOperation;
+        let op: PatchOperation | KeyframeOperation;
         if ("target" in opInput && opInput.target) {
           const absTarget = resolveProjectFile(e, opInput.target.file);
-          op = { ...opInput, target: { ...opInput.target, file: absTarget } } as PatchOperation;
+          op = { ...opInput, target: { ...opInput.target, file: absTarget } } as PatchOperation | KeyframeOperation;
         } else if ("file" in opInput && typeof opInput.file === "string") {
           const absFile = resolveProjectFile(e, opInput.file);
           const anchor =
@@ -713,7 +714,7 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
         } else {
           return reply(res, 400, { ok: false, error: { code: "usage", message: "invalid patch operation" } }, cors);
         }
-        const result = applyPatch(op, { expectedEtag, expectedDataEtag, dryRun: true });
+        const result = applyStudioPatch(op, { expectedEtag, expectedDataEtag, dryRun: true });
         // Ensure the actual written file (which may be an imported JSON data file) is also inside projectRoot.
         const safeOut = resolveProjectFile(e, relative(e.projectRoot, result.file));
         if (result.changed) {

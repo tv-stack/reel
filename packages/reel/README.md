@@ -131,7 +131,11 @@ preview to drag them on, a timeline to move and trim sequences and sounds, an in
 pane, and an export dialog (MP4, WebM with alpha, animated GIF, PNG frames, still, sheet, each
 with a quality preset). Assets and image or video clips on the timeline show thumbnails, and the
 preview's quality (full, 1/2, 1/4) draws fewer pixels on heavy compositions while every coordinate
-stays the video's. Plain values and values from imported JSON files are
+stays the video's. A layer animated with `interpolate` or `spring` opens on the timeline into one
+row per prop with a diamond at each keyframe: drag one to move it, add or remove keyframes, edit a
+value, and pick the call's easing (linear, ease in/out/in-out, a Bézier dragged on its curve, a
+spring) in the inspector; each is an exact edit of the call. The caret in the code pane selects the
+layer of its line. Plain values and values from imported JSON files are
 edited in place; computed ones are read-only and say why. A drag writes the source once, when it
 ends. Undo goes through edits and saved code alike. A file changed by another program is never
 overwritten without asking. English and Vietnamese, dark and light. The guide, with every key, is
@@ -176,7 +180,9 @@ Both run until ctrl-c, and need no daemon. The page is in
 `src/studio/` (`protocol.ts`, the types it shares with the studio app; `ui.ts`, the page; `frame.ts`, the player frame with
 `inspect`, transient prop `override`, and canvas `capture`); `window.__studio` holds its state
 for tests and scripts. Its server (`src/node/preview.ts` and `src/node/studio/`) also exposes
-`/api/inspect`, `/api/file`, `/api/patch`, `/api/assets`, and `/api/render` (MP4, WebM, GIF,
+`/api/inspect` (each node's place in the source and its keyframe tracks), `/api/file`, `/api/patch`
+(props, timing, layers, audio, and keyframes: `setKeyframe`, `addKeyframe`, `removeKeyframe`,
+`setEasing`), `/api/assets`, and `/api/render` (MP4, WebM, GIF,
 PNG frames, still and sheet exports with SSE progress and cancel). What a client of them must know:
 
 - **Only this machine.** A request whose `Host` is not `localhost`, `127.0.0.1` or `[::1]`, or

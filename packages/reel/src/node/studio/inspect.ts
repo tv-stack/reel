@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import type { AudioTrackSnapshot, NodeSnapshot, SceneSnapshot, StudioConfig } from "../../studio/protocol.ts";
 import { isUserFile, parseLoc, type SourceMap, type SourcePlace } from "../sourcemap.ts";
+import { inspectKeyframes, type KeyframeTrack } from "./keyframes.ts";
 import { inspectAudio, inspectNodeSource, parseSourceFile, type NodeSourceInfo, type PropBinding } from "./patch.ts";
 
 /** Resolved source location + AST prop editability metadata for one scene node. */
@@ -13,6 +14,10 @@ export interface ResolvedNodeSource {
   absFile: string;
   line: number;
   column: number;
+  /** The line its call or element ends on: the lines between belong to it in the code pane. */
+  endLine?: number;
+  /** Its props animated with `interpolate` or `spring`: the timeline's keyframes. */
+  keyframes?: KeyframeTrack[];
   /** Call sites when the node was made inside a helper function (outermost last). */
   calledFrom?: string[];
   syntax?: NodeSourceInfo["syntax"];
@@ -98,11 +103,14 @@ export function resolveInspect(
     const callers = trace.slice(1, 3).map((t) => `${relTo(root, t.file)}:${t.line}`);
     const parsed = getParsed(place.file);
     const ast = parsed ? inspectNodeSource(place.file, place.line, place.column, parsed) : null;
+    const keyframes = parsed && ast ? inspectKeyframes(parsed, ast.line, ast.column) : [];
     return {
       file: relTo(root, place.file),
       absFile: place.file,
       line: ast?.line ?? place.line,
       column: ast?.column ?? place.column,
+      ...(ast ? { endLine: ast.endLine } : {}),
+      ...(keyframes.length ? { keyframes } : {}),
       ...(callers.length ? { calledFrom: callers } : {}),
       ...(ast?.syntax ? { syntax: ast.syntax } : {}),
       ...(ast?.variableName ? { variableName: ast.variableName } : {}),

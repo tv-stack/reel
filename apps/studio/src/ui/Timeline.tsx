@@ -6,12 +6,13 @@
 import { createEffect, createMemo, createSignal, For, Show, untrack, type Element } from "solid-js";
 import { Box, Focusable, HostList, type Color, type HostKeyEvent, type HostNode, type HostPointerEvent } from "@tv-ui/base";
 import { createLiveSource, Icon, Image, Input, LiveTexture, useTheme, type IconData } from "@tv-ui/component";
-import { clapperboard, eye, eyeOff, film, image, layoutGrid, list, lock, lockOpen, music, square, tag, trash2, volume2, volumeX, x as closeIcon } from "@tv-ui/component/icons";
+import { chevronDown, chevronRight, clapperboard, eye, eyeOff, film, image, layoutGrid, list, lock, lockOpen, music, square, tag, trash2, volume2, volumeX, x as closeIcon } from "@tv-ui/component/icons";
 import { t } from "../i18n/index.ts";
 import { cell, isBoolean, stored, type Cell } from "../lib/cell.ts";
+import { keyframeFrame, keyframeFrames, keyframeRange, sameKeyframe, timelineRows, trackKeyOf, type KeyframeRef, type KeyframeRow, type TimelineRow } from "../model/keyframes.ts";
 import { clipLocks } from "../model/props.ts";
 import { buildTracks, snapPoints, type Clip, type Item, type Track } from "../model/scene.ts";
-import { clampScroll, fitZoom, follow, moveSpan, tickLabel, ticks, trimEnd, trimStart, zoomAt, type Edit, type MarkerColor, type Span, type TimelineMarker } from "../model/time.ts";
+import { clamp, clampScroll, fitZoom, follow, moveSpan, nearest, tickLabel, ticks, trimEnd, trimStart, zoomAt, type Edit, type MarkerColor, type Span, type TimelineMarker } from "../model/time.ts";
 import { sampleWaveform, type WaveformData } from "../player/audio.ts";
 import { createThumbnail } from "../lib/thumbnails.ts";
 import type { Studio } from "../studio.ts";
@@ -30,6 +31,15 @@ const CATCH = 8;
 const CONTROLS_W = 46;
 /** Horizontal hit tolerance for clicking a marker pin on the ruler, in pixels. */
 const MARKER_HIT = 7;
+/** How near a keyframe diamond a press picks it, in pixels. */
+const KEY_HIT = 6;
+/** A keyframe diamond's size, in pixels. */
+const DIAMOND = 11;
+/** Where a row's open/close chevron starts, and how wide it is. */
+const CHEVRON_X = 2;
+const CHEVRON_W = 18;
+/** A keyframe: a square on its corner, as a vector icon so it stays sharp at every pixel ratio. */
+export const DIAMOND_ICON: IconData = { body: '<path d="M12 2.5 21.5 12 12 21.5 2.5 12Z"/>' };
 
 const MARKER_COLORS: readonly MarkerColor[] = ["accent", "warning", "destructive", "success"];
 
@@ -67,7 +77,9 @@ type Press =
   | { on: "marker"; marker: TimelineMarker }
   | { on: "nothing" }
   | { on: "controls" }
-  | { on: "clip"; clip: Clip; trackKey: string; part: "body" | "start" | "end" };
+  | { on: "clip"; clip: Clip; trackKey: string; part: "body" | "start" | "end" }
+  | { on: "keys"; row: KeyframeRow }
+  | { on: "keyframe"; row: KeyframeRow; index: number; from: number };
 
 export function Timeline(props: { studio: Studio; view: TimelineView; width: number; height: number; ref?: (node: HostNode) => void }): Element {
   const theme = useTheme();
@@ -89,8 +101,10 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
     const index = s.index();
     return index ? buildTracks(index) : [];
   });
+  /** The rows drawn: the tracks, and under each open one its keyframe tracks. */
+  const rows = createMemo<TimelineRow[]>(() => timelineRows(tracks(), s.expanded()));
   const bodyHeight = () => Math.max(0, props.height - RULER);
-  const maxY = () => Math.max(0, tracks().length * TRACK + 8 - bodyHeight());
+  const maxY = () => Math.max(0, rows().length * TRACK + 8 - bodyHeight());
   const top = () => Math.min(scrollY(), maxY());
 
   const editingMarker = createMemo(() => {
@@ -109,6 +123,15 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
   // ---- What is dragged ----
 
   const moving = cell<{ key: string; from: Span; edit: Edit } | null>(null);
+  /** A keyframe being dragged: where it is now (a video frame), and the point it caught on. */
+  const keyMoving = cell<{ ref: KeyframeRef; frame: number; snapped: number | null } | null>(null);
+  const refOf = (row: KeyframeRow, index: number): KeyframeRef => ({ key: row.item.key, prop: row.track.prop, index });
+  /** A keyframe's frame now: where the drag has it, or its own. */
+  const keyFrameOf = (row: KeyframeRow, index: number): number => {
+    const m = keyMoving();
+    if (m && sameKeyframe(m.ref, refOf(row, index))) return m.frame;
+    return keyframeFrame(row.item, row.track, row.track.keyframes[index]!);
+  };
   /** A clip's place now: its own, or where the drag has it. What is inside a moved sequence moves with it. */
   const spanOf = (clip: Clip): Span => {
     const m = moving();
@@ -149,8 +172,24 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
       if (hit) return { on: "marker", marker: hit };
       return { on: "ruler" };
     }
-    const track = tracks()[Math.floor((y - RULER + top()) / TRACK)];
-    if (!track) return { on: "nothing" };
+    const row = rows()[Math.floor((y - RULER + top()) / TRACK)];
+    if (!row) return { on: "nothing" };
+    if (row.kind === "keys") {
+      if (x < labels()) return { on: "keys", row: row.row };
+      // The nearest diamond under the pointer, the picked one first when two are on each other.
+      let hit: { index: number; d: number } | null = null;
+      row.row.track.keyframes.forEach((_, index) => {
+        const d = Math.abs(labels() + keyFrameOf(row.row, index) * zoom() - scroll() - x);
+        const picked = sameKeyframe(s.keyframe.now(), refOf(row.row, index));
+        if (d <= KEY_HIT && (!hit || d < hit.d || (picked && d <= hit.d))) hit = { index, d };
+      });
+      const found = hit as { index: number; d: number } | null;
+      if (found) return { on: "keyframe", row: row.row, index: found.index, from: keyFrameOf(row.row, found.index) };
+      return { on: "keys", row: row.row };
+    }
+    const { track } = row;
+    const indent = track.depth * 12;
+    if (row.keys && x >= CHEVRON_X + indent && x < CHEVRON_X + indent + CHEVRON_W) return { on: "controls" };
     if (x < labels()) {
       if (x >= labels() - CONTROLS_W) return { on: "controls" };
       return { on: "clip", clip: track.clips[0]!, trackKey: track.key, part: "body" };
@@ -180,8 +219,8 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
   const onHover = (e: HostPointerEvent | null) => {
     if (!e) return;
     const p = at(e.x, e.y);
-    if (p.on === "controls") return void setCursor(cursors.action);
-    if (p.on === "marker") return void setCursor(cursors.action);
+    if (p.on === "controls" || p.on === "marker" || p.on === "keys") return void setCursor(cursors.action);
+    if (p.on === "keyframe") return void setCursor(p.row.track.keyframes[p.index]!.frameEditable ? cursors.scrub : cursors.action);
     // The ruler scrubs and a clip's ends trim; a clip's body (or its track's label) selects and moves it.
     setCursor(p.on === "ruler" || (p.on === "clip" && p.part !== "body") ? cursors.scrub : p.on === "clip" ? cursors.action : cursors.idle);
   };
@@ -206,6 +245,20 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
       } else if (p.on === "nothing") {
         s.select(null);
         if (e.x >= labels()) s.seek(frameAt(e.x), { scrub: true });
+      } else if (p.on === "keyframe") {
+        s.selectKeyframe(refOf(p.row, p.index));
+        if (e.clicks === 2) {
+          const source = p.row.item.node.source;
+          if (source) void s.openFile(source.file, { line: p.row.track.line, column: p.row.track.column });
+        }
+      } else if (p.on === "keys") {
+        s.select(p.row.item.key);
+        if (e.x >= labels()) {
+          const pressed = Math.round(frameAt(e.x));
+          // A double press on a keyframe track adds a keyframe there.
+          if (e.clicks === 2) s.addKeyframe(p.row.item.key, p.row.track.prop, pressed);
+          else s.seek(pressed, { scrub: true });
+        }
       } else {
         s.select(p.clip.key, e.shift ? { toggle: true } : undefined);
         const source = p.clip.item?.node.source;
@@ -214,8 +267,22 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
       return p;
     },
     move(p, dx, _dy, e) {
-      if (p.on === "ruler") {
+      if (p.on === "ruler" || (p.on === "keys" && e.x >= labels())) {
         s.seek(frameAt(e.x), { scrub: true });
+        return;
+      }
+      if (p.on === "keyframe") {
+        const kf = p.row.track.keyframes[p.index]!;
+        const index = s.index.now();
+        if (!kf.frameEditable || !index || s.isItemLocked(p.row.item.key)) return;
+        const ref = refOf(p.row, p.index);
+        const range = keyframeRange(p.row.item, p.row.track, p.index);
+        const wanted = p.from + dx / zoom();
+        // It catches on other keyframes, the playhead, markers and the clips' ends; Alt lets go.
+        const reach = view.snap.now() && !e.alt ? CATCH / zoom() : 0;
+        const point = reach > 0 ? nearest(wanted, [...keyframeFrames(index, ref), ...snapPoints(tracks(), "", s.frame.now(), duration(), s.markers.now())], reach) : null;
+        const frame = clamp(Math.round(point ?? wanted), Math.max(0, range.min), Math.min(duration() - 1, range.max));
+        keyMoving.set({ ref, frame, snapped: point !== null && frame === point ? point : null });
         return;
       }
       if (p.on !== "clip") return;
@@ -233,6 +300,13 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
       moving.set({ key: p.clip.key, from: p.clip.span, edit });
     },
     end(p, _moved, canceled) {
+      if (p.on === "keyframe") {
+        const k = keyMoving.now();
+        if (!k || canceled || k.frame === p.from) return keyMoving.set(null);
+        s.moveKeyframe(k.ref, k.frame);
+        void s.idle().then(() => keyMoving.set(null));
+        return;
+      }
       const m = moving.now();
       if (p.on !== "clip" || !m || canceled) return moving.set(null);
       write(p.clip, m.edit, p.part === "body" ? "edit_move" : "edit_trim");
@@ -247,6 +321,25 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
   // ---- Keys ----
 
   const onKeyDown = (e: HostKeyEvent): boolean => {
+    // Alt+arrows move a picked keyframe by a frame (Shift: a second).
+    const picked = s.keyframe.now();
+    if (picked && e.alt && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      const row = rows().find((r): r is Extract<TimelineRow, { kind: "keys" }> => r.kind === "keys" && r.row.item.key === picked.key && r.row.track.prop === picked.prop)?.row;
+      const kf = row?.track.keyframes[picked.index];
+      if (!row || !kf?.frameEditable || s.isItemLocked(picked.key)) return true;
+      const range = keyframeRange(row.item, row.track, picked.index);
+      const held = keyMoving.now();
+      const now = held && sameKeyframe(held.ref, picked) ? held.frame : keyframeFrame(row.item, row.track, kf);
+      const step = (e.key === "ArrowLeft" ? -1 : 1) * (e.shift ? Math.round(fps()) : 1);
+      const frame = clamp(now + step, Math.max(0, range.min), Math.min(duration() - 1, range.max));
+      keyMoving.set({ ref: picked, frame, snapped: null });
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        s.moveKeyframe(picked, frame);
+        void s.idle().then(() => keyMoving.set(null));
+      }, 400);
+      return true;
+    }
     const all = tracks().flatMap((x) => x.clips);
     const i = all.findIndex((x) => x.key === s.selected.now());
     if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.alt) {
@@ -273,15 +366,30 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  // The selected clip's row stays in view.
+  // The selected clip's row (or the picked keyframe's) stays in view.
   createEffect(
     () => {
       const key = s.selected();
-      return key ? tracks().findIndex((x) => x.clips.some((y) => y.key === key)) : -1;
+      const picked = s.keyframe();
+      if (picked) {
+        const row = rows().findIndex((r) => r.kind === "keys" && r.row.item.key === picked.key && r.row.track.prop === picked.prop);
+        if (row >= 0) return row;
+      }
+      return key ? rows().findIndex((r) => r.kind === "track" && r.track.clips.some((y) => y.key === key)) : -1;
     },
     (row) => {
       if (row < 0) return;
       setScrollY((y) => Math.max(0, Math.min(Math.max(y, (row + 1) * TRACK - bodyHeight() + 4), row * TRACK)));
+    },
+  );
+
+  // A keyframe picked elsewhere (the inspector, the keys) opens its row.
+  createEffect(
+    () => s.keyframe(),
+    (picked) => {
+      if (!picked) return;
+      const key = untrack(() => trackKeyOf(tracks(), picked.key));
+      if (key && !untrack(() => s.expanded().has(key))) s.toggleExpanded(key, true);
     },
   );
 
@@ -311,6 +419,52 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
     return sel.length ? sel.includes(key) : s.selected() === key;
   };
 
+  /** A keyframe track under an open row: its prop's name, and a diamond at each keyframe. */
+  function KeysRow(p: { row: () => KeyframeRow; y: number }): Element {
+    const r = p.row;
+    const own = createMemo(() => s.selected() === r().item.key);
+    const depth = createMemo(() => (tracks().find((x) => x.key === r().trackKey)?.depth ?? 0) + 1);
+    const name = () => (r().inner ? `${r().item.node.label} · ${r().track.prop}` : r().track.prop);
+    const ends = createMemo(() => {
+      const n = r().track.keyframes.length;
+      return { from: keyFrameOf(r(), 0) * zoom() - scroll(), to: keyFrameOf(r(), n - 1) * zoom() - scroll() };
+    });
+    const mid = Math.floor((TRACK - 1) / 2);
+    return (
+      <Box y={p.y} width={props.width} height={TRACK} hidden={p.y < -TRACK || p.y > bodyHeight()}>
+        <Box width={labels()} height={TRACK - 1} color={own() ? c.muted : c.surface} direction="row" align="center" gap={6} padding={[0, 2, 0, CHEVRON_X + CHEVRON_W + depth() * 12]}>
+          <Icon icon={DIAMOND_ICON} size={9} fill color={own() ? c.foreground : c.mutedForeground} />
+          <Label width={Math.max(20, labels() - CHEVRON_X - CHEVRON_W - depth() * 12 - 24)} mono color={own() ? c.foreground : c.mutedForeground}>
+            {name()}
+          </Label>
+        </Box>
+        <Box y={TRACK - 1} width={props.width} height={1} color={look.hairline} />
+        <Box x={labels()} width={props.width - labels()} height={TRACK - 1} clip>
+          <Box x={Math.round(ends().from)} y={mid} width={Math.max(1, Math.round(ends().to - ends().from))} height={LINE} color={own() ? look.accent : look.frame} />
+          <For each={r().track.keyframes} keyed={false}>
+            {(kf, j) => {
+              const ref = () => refOf(r(), j);
+              const picked = createMemo(() => sameKeyframe(s.keyframe(), ref()));
+              const x = () => Math.round(keyFrameOf(r(), j) * zoom() - scroll() - DIAMOND / 2);
+              return (
+                <Icon
+                  icon={DIAMOND_ICON}
+                  size={DIAMOND}
+                  x={x()}
+                  y={mid - Math.floor(DIAMOND / 2)}
+                  fill={kf().frameEditable}
+                  strokeWidth={2.5}
+                  color={picked() ? look.accent : own() ? c.foreground : c.mutedForeground}
+                  label={t("keyframeAt", { prop: r().track.prop, frame: keyFrameOf(r(), j) })}
+                />
+              );
+            }}
+          </For>
+        </Box>
+      </Box>
+    );
+  }
+
   return (
     <Focusable
       ref={(n: HostNode) => {
@@ -328,19 +482,34 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
     >
       <WheelArea width={props.width} height={props.height} onWheel={onWheel} />
       <Box y={RULER} width={props.width} height={bodyHeight()} clip>
-        <For each={tracks()} keyed={(track) => track.key}>
-          {(track, i) => {
-            const trackKey = untrack(track).key;
+        <For each={rows()} keyed={(row) => row.key}>
+          {(row, i) => {
             const y = () => i() * TRACK - top();
+            // A row's key says its kind for as long as it lives: `k:` rows are keyframe tracks.
+            const first = untrack(row);
+            if (first.kind === "keys") return <KeysRow row={() => (row() as Extract<TimelineRow, { kind: "keys" }>).row} y={y()} />;
+            const track = () => (row() as Extract<TimelineRow, { kind: "track" }>).track;
+            const keys = () => (row() as Extract<TimelineRow, { kind: "track" }>).keys;
+            const trackKey = first.key;
+            const open = createMemo(() => s.expanded().has(trackKey));
             const own = createMemo(() => track().clips.some((x) => isClipSelected(x.key)));
             const locked = createMemo(() => s.lockedTracks().has(trackKey));
             const muted = createMemo(() => s.mutedTracks().has(trackKey));
             const isAudioTrack = () => track().kind === "audio";
-            const labelW = () => Math.max(20, labels() - 32 - CONTROLS_W - track().depth * 12);
+            const labelW = () => Math.max(20, labels() - 32 - CHEVRON_W - CONTROLS_W - track().depth * 12);
             return (
               <Box y={y()} width={props.width} height={TRACK} hidden={y() < -TRACK || y() > bodyHeight()}>
-                <Box width={labels()} height={TRACK - 1} color={own() ? c.muted : c.surface} direction="row" align="center" justify="space-between" padding={[0, 2, 0, 10 + track().depth * 12]}>
+                <Box width={labels()} height={TRACK - 1} color={own() ? c.muted : c.surface} direction="row" align="center" justify="space-between" padding={[0, 2, 0, CHEVRON_X + track().depth * 12]}>
                   <Box direction="row" align="center" gap={6}>
+                    <Show when={keys() > 0} fallback={<Box width={CHEVRON_W - 6} height={CHEVRON_W} />}>
+                      <IconButton
+                        size={CHEVRON_W}
+                        icon={open() ? chevronDown : chevronRight}
+                        active={open()}
+                        label={t(open() ? "hideKeyframes" : "showKeyframes", { name: track().clips[0]!.label })}
+                        onPress={() => s.toggleExpanded(trackKey)}
+                      />
+                    </Show>
                     <Icon icon={iconOf(track().clips[0]!.kind)} size={12} color={muted() ? c.mutedForeground : kindColor(track().clips[0]!)} />
                     <Label width={labelW()} color={muted() ? look.faint : own() ? c.foreground : c.mutedForeground}>
                       {track()
@@ -471,6 +640,9 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
         </For>
         <Show when={moving()?.edit.snapped != null}>
           <Box x={moving()!.edit.snapped! * zoom() - scroll() - 1} width={1} height={props.height} color={look.accent} />
+        </Show>
+        <Show when={keyMoving()?.snapped != null}>
+          <Box x={keyMoving()!.snapped! * zoom() - scroll() - 1} width={1} height={props.height} color={look.accent} />
         </Show>
         <Box x={Math.round(duration() * zoom() - scroll()) - 1} width={1} y={RULER} height={bodyHeight()} color={c.border} />
         <Box x={Math.round(playX()) - 1} width={1} height={props.height} color={look.accent}>

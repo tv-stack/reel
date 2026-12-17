@@ -41,7 +41,9 @@ is no project file. For a plain player without the editor, use [`reel preview`](
   colored **markers** (click a marker to seek, double-click to edit or remove). Select a sequence or
   audio clip and press `B` (or click the **Split** button) to split it cleanly at the playhead in one
   undo step. Drag a sequence or a sound to move it, or its edge to trim it; edges catch the playhead,
-  markers, and other clips (the magnet turns snapping off).
+  markers, and other clips (the magnet turns snapping off). A layer animated with `interpolate` or
+  `spring` has a chevron: open it to see one row per animated prop (`x`, `y`, `alpha`, `scale`...)
+  with a diamond at each keyframe (see [Keyframes and easing](#keyframes-and-easing)).
 - **The inspector** has **Quick Align** buttons (Left, Center H, Right, Top, Middle V, Bottom — against
   the stage for one layer or against the combined selection bounds for multiple layers) and the selected
   layer's props. With nothing selected it has the video's own: size, frames, frame rate, background.
@@ -50,7 +52,10 @@ is no project file. For a plain player without the editor, use [`reel preview`](
   button (for `.ts`, `.tsx`, and `.json`), a docked file list toggle, and the problems `reel check`
   found. Files with unsaved edits carry a marker on their tab, and closed tabs can be reopened from
   **Files** or the docked file list. It is one caret and no completion: for long work keep your own
-  editor open next to the studio. A file saved there is read again here.
+  editor open next to the studio. A file saved there is read again here. Moving the caret onto a
+  layer's line (its `stage.node(...)` call, its JSX element, or a line of its pose such as
+  `title.x = ...`) selects that layer in the preview, the layers and the timeline, while the code
+  keeps the focus so you can go on typing.
 
 Drag the lines between panes to resize them. The studio keeps the sizes, the theme (dark or light)
 and the language (English or Vietnamese).
@@ -69,6 +74,33 @@ for timecodes, frame numbers, numbers in fields and the code.
 | A prop the frame function sets | Read-only, or marked as animated. |
 
 While you drag, only the preview changes. The source is written once, when you let go.
+
+## Keyframes and easing
+
+The studio reads the keyframes your frame function already writes: a prop set to
+`interpolate(frame, [0, 30, 60], [-200, 160, 200], { easing: Easing.out(Easing.cubic) })` has three
+keyframes and an Ease Out curve, and one set to `spring({ frame, fps, delay: 8 })` (bare, or mapped
+with `interpolate(spring, [0, 1], [a, b])`) has a start and an end where it settles. Frames count
+from the video's start, or from the sequence's for a pose inside `stage.sequence` and for JSX, and
+`frame - 30` moves them by 30. A call named once and used by several props (`const out =
+interpolate(...)`, then `title.alpha = out`) is the same keyframes for each of them.
+
+- **On the timeline**, open a layer's row with its chevron. Press a diamond to pick it; drag it to
+  move it (it stays between its neighbors and catches on other keyframes, the playhead and markers;
+  `Alt` lets go). Double-press an empty part of a row to add a keyframe there, or a diamond to go to
+  its code. With a keyframe picked, `Alt` with an arrow moves it, `K` adds one at the playhead and
+  `delete` removes it.
+- **In the inspector**, the picked keyframe's **Frame** and **Value**, and its call's **Easing**:
+  Linear, Ease In, Ease Out, Ease In-Out (each with a curve: quad, cubic, sine, exponential,
+  circle), Bézier (drag its two handles on the curve, or type `x1 y1 x2 y2`) and Spring (damping,
+  stiffness, mass). One easing applies to every keyframe of a call.
+
+Each change is a small exact edit of the call, written once, with the `Easing`, `interpolate` or
+`spring` import added when it is new, and is one step of undo. What the code computes stays as it
+is: a frame written as `durationInFrames - 30` is shown (an outline diamond) but not dragged, a
+spring's end follows its stiffness, and an interpolate with more than two keyframes becomes a
+spring only after the ones between are removed. In the online demo keyframes are shown and picked,
+and writing them needs `reel studio`.
 
 ## Undo, and files that change elsewhere
 
@@ -122,7 +154,8 @@ frames); see [Rendering](rendering.md).
 | `ctrl` or `⌘` + `Z` | Undo; with `shift`, redo |
 | `ctrl` or `⌘` + `S` | Save the code |
 | `ctrl` or `⌘` + `E` | Export |
-| `delete` | Delete the selected layer |
+| `delete` | Delete the picked keyframe, or the selected layer |
+| `K` | Add a keyframe at the playhead to the picked keyframe's track |
 | `+` `-` `F` | Zoom the timeline in, out, or to fit |
 | `S` | Snapping |
 | `B` / `ctrl` or `⌘` + `B` | Split the selected sequence or audio clip at the playhead |
@@ -133,7 +166,7 @@ frames); see [Rendering](rendering.md).
 | `Alt` + drag | Temporarily bypass stage/timeline snapping |
 | `tab` | Next pane; with `shift`, the one before |
 | Arrows, on the preview | Move the layer by 1 px; with `shift`, 10 px |
-| `alt` + `←` `→`, on the timeline | Move the clip by a frame; with `shift`, trim its end |
+| `alt` + `←` `→`, on the timeline | Move the clip by a frame; with `shift`, trim its end. With a keyframe picked, move it by a frame (`shift`: a second) |
 | `esc` | Let go of the selection |
 
 While you type in the code, `tab` indents. Press `esc` first to leave the text.

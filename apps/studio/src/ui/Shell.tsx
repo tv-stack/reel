@@ -154,9 +154,18 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
         zoomTimeline(timeline, s, 1 / 1.5);
         return true;
       case "Delete":
-      case "Backspace":
-        removeSelected(s);
+      case "Backspace": {
+        // A picked keyframe goes first; then the layer it is on.
+        const picked = s.keyframe.now();
+        if (picked) s.removeKeyframe(picked);
+        else removeSelected(s);
         return true;
+      }
+      case "k": {
+        const picked = s.keyframe.now();
+        if (picked) s.addKeyframe(picked.key, picked.prop);
+        return true;
+      }
       case "Escape":
         s.cancelDraft();
         s.select(null);

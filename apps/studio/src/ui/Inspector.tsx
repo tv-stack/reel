@@ -13,6 +13,7 @@ import type { AlignOp } from "../model/stage.ts";
 import type { Studio } from "../studio.ts";
 import { useLook } from "../theme.ts";
 import { Field, rowsOf, type FieldProps } from "./fields.tsx";
+import { KeyframePanel } from "./Keyframes.tsx";
 import { HEADER, Header, IconButton, Label } from "./parts.tsx";
 import { inLayout } from "./Preview.tsx";
 
@@ -241,6 +242,9 @@ export function Inspector(props: { studio: Studio; width: number; height: number
                       </HostList>
                       <Show when={shared() > 1}>
                         <Label width={inner()} maxLines={2} color={c.warning}>{t("sharedNote", { count: shared() })}</Label>
+                      </Show>
+                      <Show when={s.keyframe()?.key === i().key ? s.keyframe() : null}>
+                        {(picked) => <KeyframePanel studio={s} item={i()} picked={picked()} width={inner()} />}
                       </Show>
                       <Show when={i().kind !== "sequence" && i().kind !== "cover"}>
                         <AlignRow />

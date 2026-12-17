@@ -47,9 +47,17 @@ describe.skipIf(!ready)("the studio app", { timeout: 90_000 }, () => {
   const mouse = (type: string, x: number, y: number, buttons = 0) => page.call("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" && !buttons ? "none" : "left", buttons, clickCount: 1 });
   const click = async (label: string) => {
     await inPage(`"${label}" on the screen`, `__studioPlace(${JSON.stringify(label)})`);
-    // A dialog or a panel may still be on its way to its place.
+    // A dialog or a panel may still be on its way to its place: wait until two reads agree.
+    const place = () => page.evaluate<{ x: number; y: number; width: number; height: number } | null>(`__studioPlace(${JSON.stringify(label)})`);
     await wait(350);
-    const r = await page.evaluate<{ x: number; y: number; width: number; height: number }>(`__studioPlace(${JSON.stringify(label)})`);
+    let r = await place();
+    for (let i = 0; i < 40; i++) {
+      await wait(100);
+      const again = await place();
+      if (again && r && JSON.stringify(again) === JSON.stringify(r)) break;
+      r = again;
+    }
+    if (!r) throw new Error(`"${label}" left the screen`);
     const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
     await mouse("mouseMoved", x, y);
     await mouse("mousePressed", x, y, 1);
@@ -106,8 +114,13 @@ describe.skipIf(!ready)("the studio app", { timeout: 90_000 }, () => {
       await wait(300);
       const before = Buffer.from(await page.screenshot(1440, 900));
       await page.call("Input.dispatchMouseEvent", { type: "mouseWheel", ...at, deltaX: 0, deltaY, modifiers });
-      await wait(300);
-      expect(before.equals(Buffer.from(await page.screenshot(1440, 900))), `the wheel over "${label}" changes nothing`).toBe(false);
+      // Software drawing can take a while to show the next picture, so look again for a few seconds.
+      let same = true;
+      for (let i = 0; i < 10 && same; i++) {
+        await wait(300);
+        same = before.equals(Buffer.from(await page.screenshot(1440, 900)));
+      }
+      expect(same, `the wheel over "${label}" changes nothing`).toBe(false);
     };
     await wheel("Preview: click", -60, CONTROL);
     await wheel("Preview: click", 600, CONTROL);
@@ -229,6 +242,9 @@ describe.skipIf(!ready)("the studio app", { timeout: 90_000 }, () => {
     await until("the source back", () => source() === before);
     // The file is written before the app hears back, so wait for its history to follow.
     await inPage("two steps undone", `!__studio.busy() && __studio.history().past.length === ${steps - 2}`);
+    // Leave the app as the next tests expect it: rows closed and no keyframe picked.
+    await page.evaluate("__studio.selectKeyframe(null); for (const k of [...__studio.expanded()]) __studio.toggleExpanded(k, false)");
+    await inPage("the rows closed", "__studio.expanded().size === 0 && !__studio.keyframe()");
     expect(errors).toEqual([]);
   });
 

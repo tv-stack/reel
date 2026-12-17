@@ -221,6 +221,57 @@ waveforms (`look.waveform` / `look.waveformActive`) in one live texture per clip
 sit on the ruler in semantic theme colors (`accent`, `warning`, `destructive`, `success`) with
 click-to-seek and inline rename/recolor/delete.
 
+### Keyframe tracks
+
+A layer whose code animates a prop with `interpolate` or `spring` has a chevron (`chevronRight` /
+`chevronDown`, an 18×18 `IconButton`, `active` while open) at the start of its track header. Open,
+the track is followed by one 26px row per animated prop (its own and those of plain layers inside
+its clip; an inner sequence keeps its own track), labelled with the prop in `MONO` (an inner layer's
+name first: `title · alpha`), indented one step further than the track.
+
+- **Diamonds:** each keyframe is an 11×11 vector diamond (`DIAMOND_ICON` in `Timeline.tsx`, a
+  square on its corner), centered on its frame. A keyframe whose frame is a number in the code is
+  filled; one written as an expression (or a spring's end, which follows its stiffness) is an
+  outline. Colors: `look.accent` for the picked one, `foreground` on the selected layer's rows,
+  `mutedForeground` otherwise.
+- **The span** from the first keyframe to the last is a 1px line through the row's middle in
+  `look.frame` (`look.accent` on the selected layer's rows).
+- **Pointer:** a press picks a keyframe (its layer is selected, the inspector shows it); a filled
+  diamond drags with `ew-resize` (`cursors.scrub`), keeps between its neighbors, and catches on
+  other keyframes, the playhead, markers and the clips' ends (a 1px `look.accent` guide; `Alt` lets
+  go). A double press on a diamond goes to its call in the code; on an empty part of the row it adds
+  a keyframe there. `Alt` with an arrow moves the picked keyframe by a frame (`Shift`: a second),
+  `Delete` removes it, `K` adds one at the playhead.
+
+## The keyframe panel
+
+When a keyframe is picked, the inspector shows, under the layer's name, a **Keyframe · prop** title
+with two 20×20 `IconButton`s (`plus`: add at the playhead; `trash2`: delete, disabled while the
+track has two), then **Frame** and **Value** as half-width `MONO` number fields (disabled for what
+the code writes as an expression, with the reason under them), then **Easing**:
+
+- a **Preset** `Select`: Linear, Ease In, Ease Out, Ease In-Out, Bézier, Spring (and "Custom code"
+  for an easing the studio cannot draw), with a half-width **Curve** `Select` (Quad, Cubic, Sine,
+  Exponential, Circle) beside it for the three eases;
+- the **curve**: a square box up to 180px with a 1px `look.frame` border on `surface`, the 0 and 1
+  levels and both ends as 1px `look.hairline` lines, and the curve itself as a 1px `look.accent`
+  line drawn in one live texture at the screen's pixel ratio (the y range grows when it overshoots);
+- for a Bézier, its two control points as 7×7 square handles (`surface` fill, 1px `look.accent`
+  border, `look.selection` on hover, `ring` on focus, `grabbing` cursor) joined to the ends by 1px
+  `look.frame` lines, and `x1 y1 x2 y2` as number fields; for a spring, **Damping**, **Stiffness**
+  and **Mass** in a row of three.
+
+One easing applies to every segment of a call, and the panel says so. A change is written once it
+rests; a dragged handle redraws the curve as it moves and writes on release.
+
+## The code and the layers
+
+The caret in the code pane selects the layer of its line: a line of the layer's pose
+(`title.x = ...`) first, else the innermost call or element around it; nodes one call makes give
+the first of them (or the selected one, when it is among them). Only the selection moves: the code
+keeps the focus and the caret, and the code does not scroll to the selected layer while it is being
+edited.
+
 ## Rules
 
 - Colors, radii and line widths come from the theme, `useLook()` or `LINE`. A literal color is

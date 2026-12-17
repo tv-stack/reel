@@ -515,6 +515,16 @@ function Editor(props: CodePaneProps & { path: string; top: number; onRegisterFo
       if (caret) untrack(() => goTo({ x: 0, y: revealIn(at.y, caret.y, caret.y + LINE, height(), LINE) }));
     },
   );
+  // Code to layer: the caret on a line of a layer (its call, its element, a line of its pose) selects
+  // that layer on the stage, in the layers and on the timeline. Only the selection changes: the focus
+  // and the caret stay here, so typing and moving go on.
+  const caretLine = createMemo(() => (field.editing() ? (visual().rows[Math.floor(caretRect().y / LINE)]?.line ?? null) : null));
+  createEffect(
+    () => caretLine(),
+    (line) => {
+      if (line !== null) untrack(() => s.selectFromCode(path, line));
+    },
+  );
   const rowOfLine = (line: number) => visual().firstRowOfLine[line - 1] ?? Math.max(0, line - 1);
   const centerOn = (line: number) => untrack(() => goTo({ x: 0, y: rowOfLine(line) * LINE - height() / 2 + LINE }));
 

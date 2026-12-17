@@ -899,3 +899,119 @@ test("the export dialog has MP4, WebM, GIF, PNG frames, still and sheet, each wi
   await settle(p);
   expect(p.renderRequests.at(-1)).toEqual({ kind: "gif", output: "out/scene.gif", quality: "high", fps: 15, scale: 0.5 });
 });
+
+async function animated() {
+  const p = fakeProject({
+    layers: [
+      { name: "title", x: 100, y: 100, w: 200, h: 100, text: "Hello", keys: { x: { frames: [0, 30], values: [0, 100] }, alpha: { frames: [0, 60, 120], values: [0, 1, 0.5] } } },
+      { name: "act", run: [30, 90] },
+    ],
+  });
+  await p.studio.start();
+  await p.settle();
+  return p;
+}
+
+test("a timeline row opens into keyframe tracks: a press picks a diamond, a drag moves it with snapping, a double press adds one", async () => {
+  const p = await animated();
+  const view = createTimelineView();
+  view.snap.set(false);
+  const { root } = await show(() => <Timeline studio={p.studio} view={view} width={796} height={260} />);
+  expect(texts(root)).not.toContain("alpha");
+  labeled(root, "Show keyframes of title").click();
+  flush();
+  expect(p.studio.expanded.now().has("l:0")).toBe(true);
+  expect(texts(root)).toEqual(expect.arrayContaining(["x", "alpha"]));
+  expect(labeled(root, "Hide keyframes of title")).toBeTruthy();
+  // Rows: the ruler (24), act (26), title (26), then x and alpha (26 each).
+  const zoom = view.width.now() / 300;
+  const alphaY = 24 + 26 * 3 + 13;
+  const at = (frame: number) => 180 + frame * zoom;
+  root.pointerDown(at(60), alphaY);
+  root.pointerUp(at(60), alphaY);
+  flush();
+  expect(p.studio.keyframe.now()).toEqual({ key: "0", prop: "alpha", index: 1 });
+  expect(p.studio.selected.now()).toBe("0");
+  root.pointerDown(at(60), alphaY);
+  root.pointerMove(at(60) + 10, alphaY);
+  root.pointerMove(at(75), alphaY);
+  root.pointerUp(at(75), alphaY);
+  await settle(p);
+  expect(p.patches.at(-1)!.op).toMatchObject({ op: "setKeyframe", prop: "alpha", index: 1, frame: 75 });
+  // A keyframe cannot pass its neighbor.
+  root.pointerDown(at(75), alphaY);
+  root.pointerMove(at(75) + 10, alphaY);
+  root.pointerMove(at(200), alphaY);
+  root.pointerUp(at(200), alphaY);
+  await settle(p);
+  expect(p.patches.at(-1)!.op).toMatchObject({ op: "setKeyframe", frame: 119 });
+  root.pointerDown(at(90), alphaY, { clicks: 2 });
+  root.pointerUp(at(90), alphaY);
+  await settle(p);
+  expect(p.patches.at(-1)!.op).toMatchObject({ op: "addKeyframe", prop: "alpha", frame: 90 });
+});
+
+test("the inspector shows the picked keyframe, its easing with presets and a curve, and edits them", async () => {
+  for (const mode of ["dark", "light"] as const) {
+    const p = await animated();
+    const { root } = await show(() => <Inspector studio={p.studio} width={320} height={900} />, mode);
+    p.studio.selectKeyframe({ key: "0", prop: "alpha", index: 1 });
+    flush();
+    expect(texts(root)).toEqual(expect.arrayContaining(["Keyframe · alpha", "Easing", "One easing for every keyframe of this call"]));
+    expect(labeled(root, "Frame")).toBeTruthy();
+    expect(labeled(root, "Value")).toBeTruthy();
+    // The playhead is on a keyframe: nothing to add; at frame 90 there is.
+    labeled(root, "Add keyframe at the playhead").click();
+    await settle(p);
+    expect(p.patches).toHaveLength(0);
+    p.studio.seek(90);
+    p.studio.selectKeyframe({ key: "0", prop: "alpha", index: 1 });
+    flush();
+    labeled(root, "Add keyframe at the playhead").click();
+    await settle(p);
+    expect(p.patches.at(-1)!.op).toMatchObject({ op: "addKeyframe", frame: 90 });
+    // A Bézier has its points as fields and two handles on the curve; a dragged handle writes once.
+    p.studio.setEasing("0", "alpha", { kind: "bezier", points: [0.25, 0.1, 0.25, 1] });
+    await settle(p);
+    p.studio.selectKeyframe({ key: "0", prop: "alpha", index: 0 });
+    flush();
+    expect(labeled(root, "x1")).toBeTruthy();
+    const handle = labeled(root, "Control point 2");
+    const count = p.patches.length;
+    handle.pointerDown(0, 0);
+    handle.pointerMove(-10, 0);
+    handle.pointerMove(-20, 10);
+    expect(p.patches.length).toBe(count);
+    handle.pointerUp(-20, 10);
+    await settle(p);
+    expect(p.patches.length).toBe(count + 1);
+    const written = p.patches.at(-1)!.op as { op: string; easing: { kind: string; points: number[] } };
+    expect(written).toMatchObject({ op: "setEasing", easing: { kind: "bezier" } });
+    expect(written.easing.points[2]).toBeLessThan(0.25);
+    // Delete is offered while the track keeps two.
+    labeled(root, "Delete keyframe").click();
+    await settle(p);
+    expect(p.patches.at(-1)!.op).toMatchObject({ op: "removeKeyframe", index: 0 });
+  }
+  themeName.set("dark");
+});
+
+test("the caret moving in the code pane selects the layer of its line, and the focus stays in the code", async () => {
+  const p = await opened();
+  const { root, host } = await show(() => <CodePane studio={p.studio} width={400} height={300} />);
+  const editor = labeled(root, `Code of ${FILE}`);
+  editor.focus();
+  editor.press();
+  flush();
+  // The fake source has layer 0 on line 2 and layer 1 on line 3; the caret starts at the end.
+  const seen = new Set<string | null>();
+  for (let i = 0; i < 60 && p.studio.selected.now() !== "0"; i++) {
+    host.keyDown("ArrowUp");
+    flush();
+    seen.add(p.studio.selected.now());
+  }
+  expect(seen.has("1")).toBe(true);
+  expect(p.studio.selected.now()).toBe("0");
+  expect(host.focused()).toBe(editor);
+  expect(p.studio.code.now()!.text).toBe(p.files.get(FILE));
+});

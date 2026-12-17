@@ -72,3 +72,35 @@ test("edits, undo and redo agree with the text, and what needs a server says so"
   await expect(api.api.createComposition({ name: "new-proj", template: "title" })).rejects.toMatchObject({ code: "demo" });
   await expect(api.api.render("0", { kind: "video" })).rejects.toMatchObject({ code: "demo" });
 });
+
+test("keyframe tracks and the lines of a node come through the demo's scene; keyframe writes need the server", async () => {
+  const keyframes = [
+    {
+      prop: "alpha",
+      kind: "interpolate" as const,
+      line: 3,
+      column: 15,
+      scope: "composition" as const,
+      offset: 0,
+      keyframes: [
+        { frame: 0, value: 0, frameEditable: true, valueEditable: true },
+        { frame: 30, value: 1, frameEditable: true, valueEditable: true },
+      ],
+      easing: { kind: "out" as const, curve: "cubic" as const },
+      wrapped: false,
+      editable: true,
+    },
+  ];
+  const withKeys = { ...composition(), sources: { ...sources, a: { ...sources.a!, endLine: 1, keyframes } } };
+  const api = createStaticApi("x", async () => ({ compositions: [withKeys] }));
+  const snapshot = {
+    frame: 0,
+    config: { width: 100, height: 100, fps: 30, durationInFrames: 60 },
+    audioTracks: [],
+    nodes: [{ id: 1, parentId: null, label: "title", path: "title", screenRect: { x: 0, y: 0, w: 1, h: 1 }, worldAlpha: 1, worldScale: 1, visible: true, props: {}, meta: { kind: "node", at: "a" }, children: [] }],
+  } as unknown as Parameters<typeof api.api.inspect>[1];
+  const scene = await api.api.inspect("0", snapshot);
+  expect(scene.nodes[0]!.source).toMatchObject({ endLine: 1, keyframes });
+  await expect(api.api.patch("0", { op: "setKeyframe", target: target("a"), prop: "alpha", index: 1, frame: 20 }, {})).rejects.toMatchObject({ code: "demo" });
+  await expect(api.api.patch("0", { op: "setEasing", target: target("a"), prop: "alpha", easing: { kind: "linear" } }, {})).rejects.toMatchObject({ code: "demo" });
+});

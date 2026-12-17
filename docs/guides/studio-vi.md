@@ -42,6 +42,9 @@ ngay ở khung xem trước. Không có file dự án riêng. Nếu chỉ cần 
   khung đó, bấm đúp để sửa tên/màu hoặc xóa). Chọn một sequence hoặc âm thanh rồi bấm `B` (hoặc nút
   **Cắt đôi**) để tách đoạn tại đầu phát trong một bước hoàn tác. Kéo một sequence hoặc âm thanh để
   dời, kéo mép để cắt; mép tự bắt vào đầu phát, dấu mốc và các đoạn khác (nút nam châm tắt việc đó).
+  Lớp có chuyển động bằng `interpolate` hoặc `spring` có một mũi tên: mở ra để thấy mỗi thuộc tính
+  chuyển động (`x`, `y`, `alpha`, `scale`...) một hàng, với hình thoi ở mỗi khung hình chính (xem
+  [Khung hình chính và gia tốc](#khung-hình-chính-và-gia-tốc)).
 - **Thuộc tính** có hàng nút **Căn chỉnh nhanh** (Trái, Giữa ngang, Phải, Trên, Giữa dọc, Dưới — căn
   theo khung hình khi chọn 1 lớp, hoặc theo khung bao chung khi chọn nhiều lớp) cùng các thuộc tính
   của lớp đang chọn. Khi không chọn gì, đây là thuộc tính của chính video: kích thước, số khung, tốc
@@ -51,7 +54,10 @@ ngay ở khung xem trước. Không có file dự án riêng. Nếu chỉ cần 
   nút **Định dạng mã** (cho `.ts`, `.tsx` và `.json`), nút bật danh sách tệp bên phải và các vấn đề
   `reel check` tìm thấy. File có chỉnh sửa chưa lưu sẽ hiện dấu báo trên tab, và tab đã đóng có thể
   mở lại từ mục **Tệp** hoặc danh sách tệp bên phải. Chỉ có một con trỏ và không có gợi ý mã: khi
-  viết nhiều, hãy mở trình soạn mã của bạn bên cạnh. File lưu ở đó được đọc lại ở đây.
+  viết nhiều, hãy mở trình soạn mã của bạn bên cạnh. File lưu ở đó được đọc lại ở đây. Đưa con trỏ
+  tới dòng của một lớp (lệnh `stage.node(...)`, phần tử JSX, hoặc một dòng đặt tư thế như
+  `title.x = ...`) sẽ chọn lớp đó trên khung xem trước, danh sách lớp và dòng thời gian, trong khi
+  khung mã vẫn giữ con trỏ để bạn gõ tiếp.
 
 Kéo đường ngăn giữa các khung để đổi kích thước. Studio nhớ kích thước, giao diện (tối hoặc sáng) và
 ngôn ngữ (tiếng Anh hoặc tiếng Việt).
@@ -70,6 +76,31 @@ gian, số khung hình, số trong các ô và mã nguồn.
 | Thuộc tính do hàm khung hình đặt | Chỉ đọc, hoặc được ghi chú là có chuyển động. |
 
 Trong lúc kéo, chỉ khung xem trước thay đổi. Mã nguồn được ghi một lần, khi bạn thả ra.
+
+## Khung hình chính và gia tốc
+
+Studio đọc các khung hình chính mà hàm khung hình của bạn đã viết: một thuộc tính đặt bằng
+`interpolate(frame, [0, 30, 60], [-200, 160, 200], { easing: Easing.out(Easing.cubic) })` có ba khung
+hình chính và đường cong Chậm dần, còn một thuộc tính đặt bằng `spring({ frame, fps, delay: 8 })`
+(đứng riêng, hoặc qua `interpolate(spring, [0, 1], [a, b])`) có điểm đầu và điểm cuối nơi nó dừng
+lại. Khung tính từ đầu video, hoặc từ đầu sequence với tư thế trong `stage.sequence` và với JSX; viết
+`frame - 30` thì dời đi 30 khung. Một lệnh đặt tên một lần rồi dùng cho nhiều thuộc tính (`const out =
+interpolate(...)`, rồi `title.alpha = out`) là cùng một bộ khung hình chính cho tất cả.
+
+- **Trên dòng thời gian**, mở hàng của lớp bằng mũi tên. Bấm một hình thoi để chọn; kéo để dời (nó
+  luôn nằm giữa hai khung bên cạnh và tự bắt vào khung khác, đầu phát và dấu mốc; giữ `Alt` để bỏ).
+  Bấm đúp chỗ trống của hàng để thêm khung hình chính tại đó, hoặc bấm đúp hình thoi để tới mã của
+  nó. Khi đang chọn một khung, `Alt` cùng mũi tên để dời, `K` thêm khung tại đầu phát và `delete` xóa.
+- **Ở bảng thuộc tính**, **Khung** và **Giá trị** của khung đang chọn, cùng **Gia tốc** của lệnh: Đều,
+  Nhanh dần, Chậm dần, Nhanh rồi chậm (mỗi kiểu có đường cong: bậc hai, bậc ba, sin, mũ, tròn),
+  Bézier (kéo hai tay nắm trên đường cong, hoặc gõ `x1 y1 x2 y2`) và Lò xo (giảm chấn, độ cứng, khối
+  lượng). Một kiểu gia tốc áp cho mọi khung hình chính của một lệnh.
+
+Mỗi thay đổi là một chỉnh sửa nhỏ và chính xác trên lệnh, ghi một lần, tự thêm import `Easing`,
+`interpolate` hoặc `spring` khi cần, và là một bước hoàn tác. Những gì mã tính ra được giữ nguyên:
+khung viết là `durationInFrames - 30` được hiện (hình thoi rỗng) nhưng không kéo được, điểm cuối của
+lò xo theo độ cứng của nó, và một interpolate có hơn hai khung chỉ thành lò xo sau khi bỏ các khung ở
+giữa. Ở bản demo trực tuyến, khung hình chính hiện và chọn được, còn việc ghi cần `reel studio`.
 
 ## Hoàn tác, và file bị sửa ở nơi khác
 
@@ -122,7 +153,8 @@ vậy: `reel render scene.ts -o out/video.webm` (hoặc `.gif`, hoặc một th�
 | `ctrl` hoặc `⌘` + `Z` | Hoàn tác; thêm `shift` là làm lại |
 | `ctrl` hoặc `⌘` + `S` | Lưu mã |
 | `ctrl` hoặc `⌘` + `E` | Xuất |
-| `delete` | Xóa lớp đang chọn |
+| `delete` | Xóa khung hình chính đang chọn, hoặc lớp đang chọn |
+| `K` | Thêm khung hình chính tại đầu phát vào rãnh của khung đang chọn |
 | `+` `-` `F` | Phóng to, thu nhỏ, hoặc vừa khít dòng thời gian |
 | `S` | Bắt dính |
 | `B` / `ctrl` hoặc `⌘` + `B` | Cắt đôi phân đoạn hoặc âm thanh đang chọn tại đầu phát |
@@ -133,7 +165,7 @@ vậy: `reel render scene.ts -o out/video.webm` (hoặc `.gif`, hoặc một th�
 | `Alt` + kéo | Tạm bỏ bắt dính trên khung xem hoặc dòng thời gian |
 | `tab` | Khung kế tiếp; thêm `shift` là khung trước |
 | Mũi tên, ở khung xem trước | Dời lớp 1 px; thêm `shift` là 10 px |
-| `alt` + `←` `→`, ở dòng thời gian | Dời đoạn một khung; thêm `shift` là cắt cuối đoạn |
+| `alt` + `←` `→`, ở dòng thời gian | Dời đoạn một khung; thêm `shift` là cắt cuối đoạn. Khi đang chọn một khung hình chính: dời nó một khung (`shift`: một giây) |
 | `esc` | Bỏ chọn |
 
 Khi đang gõ mã, `tab` thụt dòng. Bấm `esc` trước để rời phần chữ.

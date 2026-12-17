@@ -11,7 +11,9 @@ pages joined without re-encoding, `--hw`, the React adapter, deterministic image
 docs site, examples, the benchmark page). Phase 5: agents faster (`reel check --sheet`, the
 `@js-stack/reel/layout` helpers and the `off-center` check, the `film` template, a shorter
 task-shaped skill). Studio phase 2: WebM (VP9 with alpha), GIF and PNG-sequence renders with
-quality presets, asset and timeline thumbnails, the preview quality. Numbers: `bench/RESULTS.md`. Full API reference:
+quality presets, asset and timeline thumbnails, the preview quality. Studio phase 3: keyframe
+tracks and the easing curve editor (read from and written into `interpolate`/`spring` calls), and
+the code pane's caret selecting its layer. Numbers: `bench/RESULTS.md`. Full API reference:
 `packages/reel/README.md`.
 
 ## Layout
@@ -41,6 +43,7 @@ quality presets, asset and timeline thumbnails, the preview quality. Numbers: `b
 | `packages/reel/src/node/bundle.ts` | rolldown bundle of the entry, cached in `.reel/cache`; Solid JSX compile |
 | `packages/reel/src/node/formats.ts`, `gif.ts` | What a render writes (from `-o` or `--format`: mp4, webm, gif, png folder), quality presets (bitrate, GIF colors, still quality), GIF frame timing; the GIF writer (median cut per frame, LZW, no dependency) |
 | `packages/reel/src/node/daemon.ts`, `client.js`, `cli.ts` | The daemon (still, sheet, check, render), its client (plain JS: the warm path loads no TypeScript), the CLI |
+| `packages/reel/src/node/studio/keyframes.ts` | The studio's keyframes: reads each node's `interpolate`/`spring` tracks (frames, values, scope, offset, easing) and patches them (`setKeyframe`, `addKeyframe`, `removeKeyframe`, `setEasing`); `applyStudioPatch` sends the rest to `patch.ts` |
 | `packages/reel/src/node/preview.ts`, `src/node/studio/` | `reel preview` / `reel studio`: serves the studio, hot reloads on save with self-write suppression, runs `reel check`, and exposes `/api/compositions` (list + create from template or pasted/imported code), `/api/inspect`, `/api/file`, `/api/patch` (AST source patcher), `/api/assets`, and `/api/render` (export with SSE progress and cancel) |
 | `packages/reel/src/node/errors.js` | `ReelError` and the error codes (plain JS, like client.js); printed as text or `--json` |
 | `packages/reel/src/node/check.ts`, `sourcemap.ts` | `reel check`: static checks, merging the page's problems into frame ranges, mapping stacks to `file:line` |
@@ -151,7 +154,9 @@ pnpm bench:reel                                                        # reel's 
   (Full, 1/2, 1/4: the player page reads `?scale=` and draws at that renderer ratio; coordinates
   stay the video's), an export dialog with Video, WebM, GIF, PNG frames, Still and Sheet tabs,
   one blue accent for the selection, a dotted backdrop behind the preview (one live texture), and
-  `MONO` for timecodes, numbers and code; tv-ui's tokens are in `themes`, the studio's own (`canvas`,
+  `MONO` for timecodes, numbers and code, keyframe tracks under a layer's timeline row (diamonds
+  that drag, a curve editor in the inspector; `model/keyframes.ts`, `ui/Keyframes.tsx`), and the
+  code pane's caret selecting the layer of its line without taking the focus (`itemAtLine`); tv-ui's tokens are in `themes`, the studio's own (`canvas`,
   `frame`, `hairline`, `accent`, `selection`, ...) in `looks`, read with `useLook()`, and the sizes, cursors and bordered field (`metrics`, `cursors`, `fieldStyle`) all in `src/theme.ts`; `apps/studio/DESIGN.md` is the design system's specification. Rules of
   the app: tv-ui components only (no DOM layer), no scale on focus, colors from the theme, every
   string through `t()` in both languages, and no signal written while a component is set up.
@@ -165,8 +170,9 @@ pnpm bench:reel                                                        # reel's 
   report, and each node's place in the source by its creation stack). Paths of the build machine
   are taken out. A composition with missing assets or a failing player is left out. The app then
   answers its API in memory (`src/api/static.ts`): a prop edit is a player override and is written
-  into the text the code pane shows, so undo and redo work; creating projects, saving code, uploads, exports and
-  adding or removing layers say they need `reel studio` (`studio.local` is false).
+  into the text the code pane shows, so undo and redo work; creating projects, saving code, uploads, exports,
+  adding or removing layers and writing keyframes say they need `reel studio` (`studio.local` is false);
+  keyframes are still shown and picked, and the caret still selects layers.
 - **Preview.** `reel preview [paths]` serves a player for every composition
   it finds: timeline, keys (space, arrows, shift for 1 s, `l` loop), problems from `reel check`
   on the timeline, an editor for imported JSON files, and the studio backend APIs (`/api/inspect`,

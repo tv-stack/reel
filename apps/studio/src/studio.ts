@@ -2,10 +2,11 @@
 // selection, edits (shown live in the player, then written to the source once), undo and redo, the
 // code pane's text, exports. The panels read the cells and call the methods; nothing here draws.
 import { ApiError, isConflict, type Etags, type StudioApi } from "./api/client.ts";
-import type { Asset, CheckReport, CompositionInfo, CreateCompositionRequest, PatchOp, PatchResult, PropBinding, ReelProblem, RenderJob, RenderRequest, SceneNode, SourceTarget, StudioConfig, StudioEvent } from "./api/types.ts";
+import type { Asset, CheckReport, CompositionInfo, CreateCompositionRequest, EasingSpec, KeyframeTrack, PatchOp, PatchResult, PropBinding, ReelProblem, RenderJob, RenderRequest, SceneNode, SourceTarget, StudioConfig, StudioEvent } from "./api/types.ts";
 import { cell, isBoolean, isNumber, stored, type Cell } from "./lib/cell.ts";
 import { emptyHistory, forget, record, redone, redoPlan, undone, undoPlan, type FileChange, type History } from "./model/history.ts";
 import { clipLocks, dragLocks, groupWrites } from "./model/props.ts";
+import { callFrame, itemAtLine, valueAt, type KeyframeRef } from "./model/keyframes.ts";
 import { buildTracks, indexScene, matchItems, mergeSnapshot, type Clip, type Item, type SceneIndex } from "./model/scene.ts";
 import { alignRects, type AlignOp } from "./model/stage.ts";
 import { audioProps, clamp, splitAudioProps, splitSpan, stepFrame, type MarkerColor, type Span, type TimelineMarker } from "./model/time.ts";
@@ -128,6 +129,10 @@ export function createStudio(o: StudioOptions) {
   const question = cell<Question | null>(null);
   const notice = cell<Notice | null>(null);
   const fps = cell(0);
+  /** Timeline rows open to show their keyframe tracks, by track key. */
+  const expanded = cell<ReadonlySet<string>>(new Set());
+  /** The keyframe picked on the timeline: the inspector edits its frame, its value and its track's easing. */
+  const keyframe = cell<KeyframeRef | null>(null);
 
   const histories = new Map<string, History>();
   const codes = new Map<string, CodeFile>();
@@ -353,6 +358,10 @@ export function createStudio(o: StudioOptions) {
       const nextPrimary = key ? (remapKey(key) ?? nextSel.at(-1) ?? null) : null;
       selected.set(nextPrimary);
       selection.set(nextSel.length ? nextSel : nextPrimary ? [nextPrimary] : []);
+      const picked = keyframe.now();
+      const pickedKey = picked ? remapKey(picked.key) : null;
+      const still = picked && pickedKey ? after.byKey.get(pickedKey)?.node.source?.keyframes?.find((k) => k.prop === picked.prop)?.keyframes[picked.index] : undefined;
+      keyframe.set(picked && pickedKey && still && pickedKey === nextPrimary ? { ...picked, key: pickedKey } : null);
       if (draft) {
         const remappedItems = new Map<string, Record<string, unknown>>();
         for (const [k, props] of draft.items) {
@@ -1526,6 +1535,8 @@ export function createStudio(o: StudioOptions) {
     history.set(histories.get(id) ?? emptyHistory);
     selected.set(null);
     selection.set([]);
+    keyframe.set(null);
+    expanded.set(new Set());
     live.set(new Map());
     hiddenOverrides.set(new Map());
     lockedTracks.set(lockedTracksById.get(id) ?? new Set());
@@ -1598,6 +1609,7 @@ export function createStudio(o: StudioOptions) {
   }
 
   function select(key: string | null, opts?: { toggle?: boolean }): void {
+    if (keyframe.now()?.key !== key || opts?.toggle) keyframe.set(null);
     if (opts?.toggle) {
       if (!key) return;
       if (draft) commit();
@@ -1615,10 +1627,123 @@ export function createStudio(o: StudioOptions) {
   }
 
   function selectMany(keys: readonly string[]): void {
+    keyframe.set(null);
     if (draft) commit();
     const unique = [...new Set(keys)];
     selection.set(unique);
     selected.set(unique.at(-1) ?? null);
+  }
+
+  // ---- Keyframes ----
+
+  /** Picks a keyframe: its layer is selected, and the inspector shows the keyframe. */
+  function selectKeyframe(ref: KeyframeRef | null): void {
+    if (!ref) return keyframe.set(null);
+    select(ref.key);
+    keyframe.set(ref);
+  }
+
+  /** Opens or closes a timeline row's keyframe tracks. */
+  function toggleExpanded(trackKey: string, force?: boolean): void {
+    const next = new Set(expanded.now());
+    if (force ?? !next.has(trackKey)) next.add(trackKey);
+    else next.delete(trackKey);
+    expanded.set(next);
+  }
+
+  /** The keyframe track of `prop` on the item with `key`. */
+  const keyframeTrack = (key: string, prop: string, scene: SceneIndex | null = index.now()): { item: Item; track: KeyframeTrack } | null => {
+    const item = scene?.byKey.get(key);
+    const track = item?.node.source?.keyframes?.find((k) => k.prop === prop);
+    return item && track ? { item, track } : null;
+  };
+
+  /** Writes a keyframe patch of a track: `plan` makes it from the track as its turn finds it. */
+  function keyframeEdit(label: string, key: string, prop: string, plan: (item: Item, track: KeyframeTrack, target: SourceTarget) => PatchOp | null, after?: () => void): void {
+    // The demo has no server to rewrite the code with, and the player draws only what was built.
+    if (!local) return say("demo", "info", translate("demoOnly", { what: translate("demoKeyframes") }));
+    if (isItemLocked(key)) return say("trackLocked", "info");
+    edit(
+      label,
+      key,
+      (item) => {
+        const t = item && targetOf(item.node);
+        const track = item?.node.source?.keyframes?.find((k) => k.prop === prop);
+        const op = item && t && track ? plan(item, track, t.target) : null;
+        return op && t ? [{ op, etags: t.etags, file: t.file }] : [];
+      },
+      after,
+    );
+  }
+
+  /** Moves a keyframe to a frame of the video. */
+  function moveKeyframe(ref: KeyframeRef, at: number): void {
+    const found = keyframeTrack(ref.key, ref.prop);
+    if (!found) return;
+    keyframeEdit(translate("edit_keyframe", { prop: ref.prop, name: found.item.node.label }), ref.key, ref.prop, (item, track, target) => {
+      const to = callFrame(item, track, at);
+      return track.keyframes[ref.index] && to !== track.keyframes[ref.index]!.frame ? { op: "setKeyframe", target, prop: ref.prop, index: ref.index, frame: to } : null;
+    });
+  }
+
+  /** Sets a keyframe's value. */
+  function setKeyframeValue(ref: KeyframeRef, value: number): void {
+    const found = keyframeTrack(ref.key, ref.prop);
+    if (!found) return;
+    keyframeEdit(translate("edit_keyframe", { prop: ref.prop, name: found.item.node.label }), ref.key, ref.prop, (_, track, target) =>
+      track.keyframes[ref.index] && value !== track.keyframes[ref.index]!.value ? { op: "setKeyframe", target, prop: ref.prop, index: ref.index, value } : null,
+    );
+  }
+
+  /** Adds a keyframe at a frame of the video (the playhead by default), with the value the track has there. */
+  function addKeyframe(key: string, prop: string, at: number = frame.now(), value?: number): void {
+    const found = keyframeTrack(key, prop);
+    if (!found) return;
+    const c = config.now();
+    const own = callFrame(found.item, found.track, at);
+    const v = value ?? valueAt(found.track, own, c?.fps ?? 30);
+    if (v === null || found.track.keyframes.some((k) => k.frame === own)) return;
+    keyframeEdit(
+      translate("edit_keyframeAdd", { prop, name: found.item.node.label }),
+      key,
+      prop,
+      (item, track, target) => ({ op: "addKeyframe", target, prop, frame: callFrame(item, track, at), value: Math.round(v * 1000) / 1000 }),
+      () => {
+        const added = keyframeTrack(key, prop);
+        const i = added?.track.keyframes.findIndex((k) => k.frame === own) ?? -1;
+        if (i >= 0) selectKeyframe({ key, prop, index: i });
+      },
+    );
+  }
+
+  /** Removes a keyframe (a track keeps two at least). */
+  function removeKeyframe(ref: KeyframeRef): void {
+    const found = keyframeTrack(ref.key, ref.prop);
+    if (!found) return;
+    keyframeEdit(
+      translate("edit_keyframeRemove", { prop: ref.prop, name: found.item.node.label }),
+      ref.key,
+      ref.prop,
+      (_, track, target) => (track.keyframes.length > 2 ? { op: "removeKeyframe", target, prop: ref.prop, index: ref.index } : null),
+      () => keyframe.set(null),
+    );
+  }
+
+  /** Sets the easing of a track (every segment of its call). */
+  function setEasing(key: string, prop: string, easing: EasingSpec): void {
+    const found = keyframeTrack(key, prop);
+    if (!found) return;
+    const at = config.now()?.fps;
+    keyframeEdit(translate("edit_easing", { prop, name: found.item.node.label }), key, prop, (_, __, target) => ({ op: "setEasing", target, prop, easing, ...(at ? { fps: at } : {}) }));
+  }
+
+  /** Selects the layer a line of the code belongs to, as the caret moves there: the code keeps the focus. */
+  function selectFromCode(path: string, line: number): void {
+    const scene = index.now();
+    if (!scene || playing.now()) return;
+    const key = itemAtLine(scene, path, line, selected.now());
+    if (!key || key === selected.now()) return;
+    select(key);
   }
 
   return {
@@ -1661,6 +1786,8 @@ export function createStudio(o: StudioOptions) {
     question,
     notice,
     fps,
+    expanded: expanded as Cell<ReadonlySet<string>>,
+    keyframe,
     start,
     stop,
     open,
@@ -1700,6 +1827,14 @@ export function createStudio(o: StudioOptions) {
     updateMarker,
     removeMarker,
     toggleMarker,
+    selectKeyframe,
+    toggleExpanded,
+    moveKeyframe,
+    setKeyframeValue,
+    addKeyframe,
+    removeKeyframe,
+    setEasing,
+    selectFromCode,
     undo: () => travel(true),
     redo: () => travel(false),
     openFile,

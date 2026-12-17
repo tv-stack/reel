@@ -1,16 +1,17 @@
 // The code pane: the open file's text with syntax colors, line numbers and problems. It edits with
 // tv-ui's text field behavior (caret, selection, clipboard, input methods) and keeps a scroll of its
 // own, so a long file draws only the lines in view.
-import { createEffect, createMemo, createSignal, For, Show, untrack, type Element } from "solid-js";
-import { Box, createTextField, Focusable, HostList, Text, useFocusVisible, useMeasureText, type Color, type HostKeyEvent, type HostNode, type HostPointerEvent } from "@tv-ui/base";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack, type Element } from "solid-js";
+import { Box, createTextField, Focusable, HostList, Text, useFocus, useFocusVisible, useMeasureText, type Color, type HostKeyEvent, type HostNode, type HostPointerEvent } from "@tv-ui/base";
 import { Button, Icon, useTheme, type IconData } from "@tv-ui/component";
 import { x as closeIcon } from "@tv-ui/component/icons";
 import { scrollBar } from "@tv-ui/component/scroll-bar";
-import { caretX, indexAtX, lineOf, selectionRange, wordAt } from "@tv-ui/core";
+import { caretX, lineOf, selectionRange, wordAt } from "@tv-ui/core";
 import { t } from "../i18n/index.ts";
 import { isNumber, stored } from "../lib/cell.ts";
-import { indentAfter, reveal as revealIn, sliceTokens, wrapCodeLines } from "../model/editor.ts";
+import { indentAfter, indexAtVisualRow, reveal as revealIn, sliceTokens, wrapCodeLines } from "../model/editor.ts";
 import { fileIconKind, projectFiles } from "../model/files.ts";
+import { canFormatFile, formatCode } from "../model/format.ts";
 import { createHighlighter, type Token, type TokenKind } from "../model/tokens.ts";
 import type { CodeFile, Studio } from "../studio.ts";
 import { codeColors, cursors, LINE as STROKE, metrics, MONO, themeName, useLook } from "../theme.ts";
@@ -30,6 +31,7 @@ const DIRTY_DOT = 6;
 const DIRTY_GAP = 6;
 const PICKER_SIZE = 24;
 const ACTIONS_GAP = 4;
+const FORMAT_ICON: IconData = { body: '<path d="M4 6h16"/><path d="M8 10h12"/><path d="M8 14h12"/><path d="M4 18h16"/>' };
 const PANEL_RIGHT: IconData = { body: '<rect width="18" height="18" x="3" y="3"/><path d="M15 3v18"/>' };
 
 export interface CodePaneProps {
@@ -64,8 +66,26 @@ export function CodePane(props: CodePaneProps): Element {
   const minList = () => Math.min(110, Math.max(60, Math.floor((props.width - BAR) * 0.3)));
   const listWidth = () => clampSize(fileListSize(), minList(), props.width - BAR - minEditor());
   const editorWidth = () => Math.max(0, props.width - BAR - listWidth());
-  const actionsWidth = createMemo(() => Math.max(60, Math.ceil(measureTab(t("saveFile"))) + 32) + PICKER_SIZE + ACTIONS_GAP);
+  const actionsWidth = createMemo(() => PICKER_SIZE + ACTIONS_GAP + Math.max(60, Math.ceil(measureTab(t("saveFile"))) + 32) + PICKER_SIZE + ACTIONS_GAP);
   const stripWidth = () => Math.max(0, props.width - actionsWidth());
+  const canFormat = () => canFormatFile(activePath());
+  let applyFormatted: ((next: string) => void) | null = null;
+  const registerFormat = (fn: ((next: string) => void) | null, prev?: (next: string) => void) => {
+    if (fn) applyFormatted = fn;
+    else if (!prev || applyFormatted === prev) applyFormatted = null;
+  };
+  const onFormat = () => {
+    const open = s.code.now();
+    if (!open || !canFormatFile(open.path)) return;
+    const res = formatCode(open.text, open.path);
+    if (!res.ok) {
+      s.say("formatFailed", "error", res.error);
+      return;
+    }
+    if (res.text === open.text) return;
+    if (applyFormatted) applyFormatted(res.text);
+    else s.typed(res.text);
+  };
   const tabLayouts = createMemo(() => {
     const maxTab = Math.max(88, Math.min(TAB_MAX, stripWidth() || TAB_MAX));
     const dirtySet = s.dirtyFiles();
@@ -126,7 +146,17 @@ export function CodePane(props: CodePaneProps): Element {
         keyed
         fallback={<Note y={12} text={!s.loading() && !files().length ? t("noOpenFile") : t("loading")} width={paneWidth()} />}
       >
-        {(path) => <Editor studio={s} width={paneWidth()} height={bodyHeight()} ref={(n: HostNode) => props.ref?.(n)} path={path} top={outside() ? STRIP : 0} />}
+        {(path) => (
+          <Editor
+            studio={s}
+            width={paneWidth()}
+            height={bodyHeight()}
+            ref={(n: HostNode) => props.ref?.(n)}
+            path={path}
+            top={outside() ? STRIP : 0}
+            onRegisterFormat={registerFormat}
+          />
+        )}
       </Show>
     </Box>
   );
@@ -158,6 +188,13 @@ export function CodePane(props: CodePaneProps): Element {
             <Box x={0} y={0} width={STROKE} height={HEADER - STROKE} color={look.hairline} />
           </Show>
           <Box width={actionsWidth()} height={HEADER - STROKE} direction="row" align="center" justify="end" gap={ACTIONS_GAP} padding={[0, 6, 0, 8]}>
+            <IconButton
+              size={PICKER_SIZE}
+              icon={FORMAT_ICON}
+              label={t("formatCode")}
+              disabled={!canFormat()}
+              onPress={onFormat}
+            />
             <Button size="sm" variant={dirty() ? "primary" : "secondary"} disabled={!dirty()} onPress={() => void s.save()}>
               {t("saveFile")}
             </Button>
@@ -375,14 +412,16 @@ function FileTab(props: FileTabProps): Element {
   );
 }
 
-function Editor(props: CodePaneProps & { path: string; top: number }): Element {
+function Editor(props: CodePaneProps & { path: string; top: number; onRegisterFormat?: (fn: ((next: string) => void) | null, prev?: (next: string) => void) => void }): Element {
   const theme = useTheme();
   const c = theme.colors;
   const look = useLook();
   const { studio: s } = props;
   const { path } = props;
+  const focusNode = useFocus();
   const visible = useFocusVisible();
   const measureText = useMeasureText();
+  let editorNode: HostNode | undefined;
   // Spaces at the ends measure as nothing: in a fixed-width font any digit stands for one.
   const measure = (text: string) => measureText(text.replace(/\s/g, "0"), { fontFamily: MONO, fontSize: SIZE });
   const [focused, setFocused] = createSignal(false);
@@ -539,21 +578,32 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
   const indexAt = (x: number, y: number): number => {
     const rows = visual().rows;
     const idx = Math.max(0, Math.min(rows.length - 1, Math.floor(y / LINE)));
-    const row = rows[idx]!;
-    return indexAtX(row, Math.max(0, x - row.indentPx), measure);
+    return indexAtVisualRow(rows, idx, x, measure);
   };
   let goalX: number | null = null;
   const moveVisualLine = (step: -1 | 1, extend: boolean): boolean => {
     const rows = visual().rows;
     const cur = field.selection();
     const idx = lineOf(rows, cur.focus);
-    const target = rows[idx + step];
-    if (!target) return false;
+    const targetIdx = idx + step;
+    if (targetIdx < 0 || targetIdx >= rows.length) return false;
     goalX ??= rows[idx]!.indentPx + caretX(rows[idx]!, cur.focus, measure);
-    const focus = indexAtX(target, Math.max(0, goalX - target.indentPx), measure);
+    const focus = indexAtVisualRow(rows, targetIdx, goalX, measure);
     field.select(extend ? { anchor: cur.anchor, focus } : { anchor: focus, focus });
     return true;
   };
+  const applyFormat = (next: string) => {
+    const wasEditing = field.editing();
+    const prevPos = wasEditing ? field.selection().focus : 0;
+    const prevScroll = at.y;
+    field.setValue(next);
+    const pos = Math.min(prevPos, next.length);
+    if (editorNode) focusNode(editorNode);
+    field.startEditing({ anchor: pos, focus: pos });
+    if (!wasEditing) queueMicrotask(() => goTo({ x: 0, y: prevScroll }));
+  };
+  props.onRegisterFormat?.(applyFormat);
+  onCleanup(() => props.onRegisterFormat?.(null, applyFormat));
   let press: { from: [number, number]; clicks: number } | null = null;
   const selectionFor = (index: number, clicks: number) => {
     const val = text();
@@ -662,6 +712,7 @@ function Editor(props: CodePaneProps & { path: string; top: number }): Element {
     <Box y={props.top} width={props.width} height={props.height - props.top} onLayout={(l) => setLaidOutWidth(l.width)}>
       <Focusable
         ref={(n: HostNode) => {
+          editorNode = n;
           props.ref?.(n);
         }}
         width={paneWidth()}

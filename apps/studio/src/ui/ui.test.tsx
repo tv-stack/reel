@@ -2,10 +2,12 @@
 import { flush, type Element } from "solid-js";
 import { expect, test } from "vitest";
 import { createTestHost, mount, type TestNode } from "@tv-ui/adapter-test";
+import { Box } from "@tv-ui/base";
 import { ThemeProvider } from "@tv-ui/component";
 import { ApiError } from "../api/client.ts";
 import { cell } from "../lib/cell.ts";
 import { indexScene } from "../model/scene.ts";
+import { node, scene as makeScene } from "../model/testing.ts";
 import { FIT, type View } from "../model/view.ts";
 import { createScreen } from "../player/screen.ts";
 import { DATA, fakeProject, FILE } from "../testing.ts";
@@ -37,6 +39,7 @@ const settle = async (p: Awaited<ReturnType<typeof opened>>) => {
   await p.settle();
   flush();
 };
+const waitMs = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 test("layers list the front-most first, highlight the full row width on hover and selection, and a press selects one everywhere", async () => {
   const p = await opened();
@@ -72,6 +75,44 @@ test("layers list the front-most first, highlight the full row width on hover an
   flush();
   expect(p.studio.selected.now()).toBe("0");
   expect(titleRowBox.get("color")).toBe(themes.dark.colors.focus);
+});
+
+test("toggling one layer's eye button hides only that node for multi-node helpers and never remounts sibling eye icons", async () => {
+  const p = await opened();
+  const sharedSource = { file: FILE, absFile: `/p/${FILE}`, line: 16, column: 5, syntax: "stage-call" as const, etag: "e1", props: {} };
+  const barAmericas = { ...node("regions bar Americas", { id: 11 }), source: sharedSource };
+  const barOceania = { ...node("regions bar Oceania", { id: 12 }), source: sharedSource };
+  const regionsGroup = { ...node("regions", { id: 10, children: [barAmericas, barOceania] }), source: sharedSource };
+  const heading = { ...node("heading", { id: 1, props: { text: "Title" } }), source: { file: FILE, absFile: `/p/${FILE}`, line: 2, column: 1, syntax: "stage-call" as const, etag: "e1", props: {} } };
+  p.studio.index.set(indexScene(makeScene([heading, regionsGroup])));
+
+  const { root } = await show(() => <Layers studio={p.studio} width={240} height={300} />);
+  // Expand `regions` so both child rows and `heading` are visible simultaneously.
+  const regionsRow = labeled(root, "regions");
+  regionsRow.pointerDown(10, 12);
+  flush();
+
+  const rowsList = root.children[1]!.children[0]!;
+  const rowByName = (name: string) => rowsList.children.find((r) => texts(r).includes(name))!;
+  const oceaniaRow = rowByName("regions bar Oceania");
+  const americasRow = rowByName("regions bar Americas");
+  const headingRow = rowByName("heading");
+  const oceaniaEye = labeled(oceaniaRow, "Hide");
+  const americasEye = labeled(americasRow, "Hide");
+  const headingEye = labeled(headingRow, "Hide");
+  const americasIcon = americasEye.children[0]!;
+  const headingIcon = headingEye.children[0]!;
+
+  // Click eye on `regions bar Oceania` -> only Oceania switches to "Show", siblings & parent stay "Hide",
+  // zero patches sent to scene.ts, and sibling IconButton + Icon host nodes keep exact object identity (no flicker).
+  oceaniaEye.click();
+  flush();
+  expect(p.patches).toHaveLength(0);
+  expect(labeled(oceaniaRow, "Show")).toBe(oceaniaEye);
+  expect(labeled(americasRow, "Hide")).toBe(americasEye);
+  expect(labeled(headingRow, "Hide")).toBe(headingEye);
+  expect(americasEye.children[0]).toBe(americasIcon);
+  expect(headingEye.children[0]).toBe(headingIcon);
 });
 
 test("the inspector edits a literal, and says why an expression is read-only", async () => {
@@ -254,12 +295,23 @@ test("closing all code tabs shows empty state, and the Files tree panel reopens 
   expect(labeled(codeRoot, "Code of components/Title.tsx")).toBeTruthy();
 });
 
-test("a conflict shows its choices, and Escape overwrites nothing", async () => {
+test("a conflict shows its choices, and Escape plays the exit animation before cancelling", async () => {
   const done: string[] = [];
-  const { roots, host } = await show(() => <QuestionDialog question={{ kind: "save-conflict", file: "scene.ts", useDisk: () => done.push("disk"), overwrite: () => done.push("mine"), cancel: () => done.push("cancel") }} />);
+  const { roots, host } = await show(() => (
+    <Box>
+      <QuestionDialog question={{ kind: "save-conflict", file: "scene.ts", useDisk: () => done.push("disk"), overwrite: () => done.push("mine"), cancel: () => done.push("cancel") }} />
+    </Box>
+  ));
+  await waitMs(30);
+  flush();
   const all = [...roots, ...(host as unknown as { overlays?: TestNode[] }).overlays ?? []].flatMap(texts);
   expect(all).toEqual(expect.arrayContaining(["Cancel", "Use the file on disk", "Replace it with mine"]));
   host.keyDown("Escape");
+  flush();
+  // Stays mounted while tv-ui plays the exit animation; callback fires once the exit finishes.
+  expect(done).toEqual([]);
+  expect((host as unknown as { overlays?: TestNode[] }).overlays ?? []).toHaveLength(2);
+  await waitMs(200);
   flush();
   expect(done).toEqual(["cancel"]);
 });
@@ -276,7 +328,11 @@ test("top bar includes New project button and opens the new-project dialog", asy
 test("new project dialog validates, creates from template, and displays compile errors on invalid imported code", async () => {
   const p = await opened();
   const closed: boolean[] = [];
-  const { roots, host } = await show(() => <NewProjectDialog studio={p.studio} onClose={() => closed.push(true)} />);
+  const { roots, host } = await show(() => (
+    <Box>
+      <NewProjectDialog studio={p.studio} onClose={() => closed.push(true)} />
+    </Box>
+  ));
   const allNodes = () => [...roots, ...((host as unknown as { overlays?: TestNode[] }).overlays ?? [])];
   const findLabeled = (start: string) => allNodes().map((n) => n.find((x) => String(x.get("label") ?? "").startsWith(start))).find(Boolean)!;
   const allTexts = () => allNodes().flatMap(texts);
@@ -290,13 +346,19 @@ test("new project dialog validates, creates from template, and displays compile 
   findLabeled("Create project").click();
   await settle(p);
   expect(p.createdRequests[0]).toMatchObject({ name: "demo-card", template: "title", width: 1920, height: 1080, fps: 30, durationInFrames: 150 });
+  await waitMs(200);
+  flush();
   expect(closed).toEqual([true]);
 
   // Test Import code tab with a backend compile error: dialog stays open and displays error + line/column.
   const p2 = await opened();
   p2.failCreate(new ApiError("syntax-error", "Unexpected token", 400, { line: 3, column: 7 }));
   const closed2: boolean[] = [];
-  const m2 = await show(() => <NewProjectDialog studio={p2.studio} onClose={() => closed2.push(true)} />);
+  const m2 = await show(() => (
+    <Box>
+      <NewProjectDialog studio={p2.studio} onClose={() => closed2.push(true)} />
+    </Box>
+  ));
   const nodes2 = () => [...m2.roots, ...((m2.host as unknown as { overlays?: TestNode[] }).overlays ?? [])];
   const find2 = (start: string) => nodes2().map((n) => n.find((x) => String(x.get("label") ?? "").startsWith(start))).find(Boolean)!;
   const texts2 = () => nodes2().flatMap(texts);
@@ -319,7 +381,7 @@ test("new project dialog validates, creates from template, and displays compile 
   void allTexts;
 });
 
-test("every studio dialog centers its title and closes when its drag pill is pulled down", async () => {
+test("every studio dialog centers its title, plays slide-in enter animation, and plays slide-down animation when dragged to close", async () => {
   const p = await opened();
   const cases: { name: string; title: string; render: (onClose: () => void) => Element }[] = [
     { name: "NewProjectDialog", title: "New project", render: (onClose) => <NewProjectDialog studio={p.studio} onClose={onClose} /> },
@@ -338,8 +400,19 @@ test("every studio dialog centers its title and closes when its drag pill is pul
   ];
   for (const c of cases) {
     let closed = 0;
-    const { roots, host } = await show(() => c.render(() => closed++));
-    const all = [...roots, ...((host as unknown as { overlays?: TestNode[] }).overlays ?? [])];
+    const { roots, host } = await show(() => <Box>{c.render(() => closed++)}</Box>);
+    flush();
+    const overlays = () => (host as unknown as { overlays?: TestNode[] }).overlays ?? [];
+    // Starts in enter state (`alpha: 0`, `y: -40` slide-in), then settles to `alpha: 1, y: 0`.
+    const surface = () => overlays()[1]!.children[0]!;
+    expect(surface().get("alpha"), `${c.name} should start faded out for slide-in`).toBe(0);
+    expect(surface().get("y"), `${c.name} should start above center for slide-in`).toBe(-40);
+    await waitMs(30);
+    flush();
+    expect(surface().get("alpha"), `${c.name} should fade in`).toBe(1);
+    expect(surface().get("y"), `${c.name} should slide to center`).toBe(0);
+
+    const all = [...roots, ...overlays()];
     // Title sits inside a centered column (`titleAlign="center"`).
     const titleParent = all.map((n) => n.find((x) => x.children.some((ch) => ch.text === c.title))).find(Boolean);
     expect(titleParent?.get("align"), `${c.name} title container should be centered`).toBe("center");
@@ -350,7 +423,15 @@ test("every studio dialog centers its title and closes when its drag pill is pul
     pill!.pointerMove(100, 300);
     pill!.pointerUp(100, 300);
     flush();
-    expect(closed, `${c.name} should close when dragged down`).toBe(1);
+    // Stays mounted while tv-ui plays the 220ms slide-down exit fall, then invokes `onClose`.
+    expect(closed, `${c.name} should not unmount synchronously before slide-down completes`).toBe(0);
+    expect(overlays()).toHaveLength(2);
+    expect(surface().get("y") as number, `${c.name} should slide down past release offset`).toBeGreaterThan(288);
+    expect(surface().get("alpha"), `${c.name} should fade out during slide-down`).toBe(0);
+    expect((surface().props.transition as { y?: { duration?: number } } | undefined)?.y?.duration).toBe(220);
+    await waitMs(260);
+    flush();
+    expect(closed, `${c.name} should close after slide-down finishes`).toBe(1);
   }
 });
 
@@ -360,10 +441,10 @@ test("code pane docked right-side file list toggles, resizes via SplitPane, high
     const width = 440;
     const { root, host } = await show(() => <CodePane studio={p.studio} width={width} height={240} />, mode);
 
-    // Header actions order: Save is inside (left) and file-list toggle button is outside (far right).
+    // Header actions order: Format is left of Save, and file-list toggle button stays outside (far right).
     const actionsRow = root.children[0]!.children[2]!.children.at(-1)!;
     const actionLabels = actionsRow.children.map((ch) => ch.get("label") ?? ch.find((x) => typeof x.get("label") === "string")?.get("label"));
-    expect(actionLabels).toEqual(["Save", "Show file list"]);
+    expect(actionLabels).toEqual(["Format code", "Save", "Show file list"]);
 
     // Make an unsaved edit in data.json, then close its tab so only scene.ts remains open.
     await p.studio.openFile(DATA);
@@ -501,4 +582,64 @@ test("code pane soft-wraps long lines with blank continuation gutters, accurate 
     color: themes.dark.scrollBar!.thumb,
     $hover: { color: themes.dark.scrollBar!.thumbActive },
   });
+});
+
+test("code pane Format button formats .ts and .json buffers, pushes to undo stack, marks dirty, and reports invalid JSON", async () => {
+  const p = await opened();
+  const unformattedTs = [
+    'import { defineComposition } from "@js-stack/reel";',
+    "export default defineComposition({",
+    "  setup(stage) {",
+    '    const heading = stage.node({ name: "heading", x: 192, y: 70, w: 1536, text: "Hello", fontSize: 64, fontWeight: 800, color: "#ffffff" });',
+    "    return () => {};",
+    "  },",
+    "});",
+  ].join("\n");
+  // Start with unformatted text already matching disk so Save is initially disabled.
+  p.files.set(FILE, unformattedTs);
+  p.studio.code.set({ path: FILE, text: unformattedTs, disk: unformattedTs, etag: "e1", outside: null });
+  flush();
+
+  const { root, host } = await show(() => <CodePane studio={p.studio} width={440} height={240} />);
+  const formatBtn = labeled(root, "Format code");
+  expect(formatBtn.get("cursor")).toBe("pointer");
+  expect((formatBtn.get("style") as { radius?: number }).radius).toBe(0);
+  expect(formatBtn.get("disabled")).toBeFalsy();
+  expect(labeled(root, "Save").get("disabled")).toBe(true);
+
+  // Clicking Format expands the long object literal into multi-line 2-space indented properties and marks dirty.
+  formatBtn.click();
+  flush();
+  const formattedTs = p.studio.code.now()!.text;
+  expect(formattedTs).not.toBe(unformattedTs);
+  expect(formattedTs).toContain('      name: "heading",\n      x: 192,');
+  expect(labeled(root, "Save").get("disabled")).toBe(false);
+  expect(labeled(root, FILE).get("label")).toBe(`${FILE} (Unsaved)`);
+
+  // Ctrl+Z immediately undoes the format back to the original buffer, and Shift+Ctrl+Z redoes it.
+  host.keyDown("z", { ctrl: true });
+  flush();
+  expect(p.studio.code.now()!.text).toBe(unformattedTs);
+  expect(labeled(root, "Save").get("disabled")).toBe(true);
+  host.keyDown("z", { ctrl: true, shift: true });
+  flush();
+  expect(p.studio.code.now()!.text).toBe(formattedTs);
+  expect(labeled(root, "Save").get("disabled")).toBe(false);
+
+  // Switch to data.json: valid JSON formats with 2-space indent; invalid JSON shows an error toast without modifying buffer.
+  await p.studio.openFile(DATA);
+  await settle(p);
+  p.studio.typed('{"title":"Compact","count":3}');
+  flush();
+  labeled(root, "Format code").click();
+  flush();
+  expect(p.studio.code.now()!.text).toBe('{\n  "title": "Compact",\n  "count": 3\n}\n');
+
+  const brokenJson = '{"title": broken}';
+  p.studio.typed(brokenJson);
+  flush();
+  labeled(root, "Format code").click();
+  flush();
+  expect(p.studio.code.now()!.text).toBe(brokenJson);
+  expect(p.studio.notice.now()).toMatchObject({ key: "formatFailed", tone: "error" });
 });

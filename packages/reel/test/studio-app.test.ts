@@ -255,17 +255,50 @@ describe.skipIf(!ready)("the studio app", { timeout: 90_000 }, () => {
     await click("Close data.json");
     await inPage("scene.ts active after closing data.json", "__studio.code()?.path === 'scene.ts' && !__studioPlace('Close data.json')");
     const headerBefore = await page.evaluate<{
+      format: { x: number; y: number; width: number; height: number };
       save: { x: number; y: number; width: number; height: number };
       toggle: { x: number; y: number; width: number; height: number };
       code: { x: number; y: number; width: number; height: number };
     }>(`({
+      format: __studioPlace("Format code"),
       save: __studioPlace("Save"),
       toggle: __studioPlace("Show file list"),
       code: __studioPlace("Code of scene.ts"),
     })`);
-    // Save stays inside (left), toggle button stays outside (far right).
+    // Format sits left of Save, and the file-list toggle button stays outside (far right).
+    expect(headerBefore.format.x + headerBefore.format.width).toBeLessThanOrEqual(headerBefore.save.x);
     expect(headerBefore.save.x + headerBefore.save.width).toBeLessThanOrEqual(headerBefore.toggle.x);
     expect(headerBefore.toggle.x + headerBefore.toggle.width).toBeLessThanOrEqual(headerBefore.code.x + headerBefore.code.width);
+
+    // Click Format code on charts/scene.ts -> expands long object literals into multi-line indented code, marks dirty, and Ctrl+Z undoes it.
+    const unformattedScene = await page.evaluate<string>("__studio.code().text");
+    await click("Format code");
+    await inPage("charts scene.ts formatted and dirty", "__studio.code().text.includes('      name: \"heading\",\\n      x: 192,') && !!__studioPlace('scene.ts (Unsaved)')");
+    await key("z", CONTROL);
+    await inPage("format undone with Ctrl+Z", `__studio.code().text === ${JSON.stringify(unformattedScene)} && !__studioPlace('scene.ts (Unsaved)')`);
+
+    // Hiding a single multi-node chart child (`regions bar Oceania`) hides only that child via per-node override,
+    // without hiding siblings or writing `hidden` into `barChart(...)` in charts/scene.ts.
+    const chartsSceneBeforeHide = readFileSync(chartsFile, "utf8");
+    await page.evaluate("__studio.seek(120)");
+    await inPage("charts grown in at frame 120", '__studio.index().all.find((i) => i.node.label === "regions bar Oceania")?.node.props.hidden === false');
+    const oceaniaKey = await page.evaluate<string>(`__studio.index().all.find((i) => i.node.label === "regions bar Oceania").key`);
+    await page.evaluate(`__studio.select(${JSON.stringify(oceaniaKey)})`);
+    await inPage("Oceania layer expanded and visible", "!!__studioPlace('regions bar Oceania')");
+    await wait(200);
+    const oceaniaRowPlace = await page.evaluate<{ x: number; y: number; width: number; height: number }>(`__studioPlace("regions bar Oceania")`);
+    // The trailing eye button sits immediately to the right of the row's main focusable.
+    const [eyeX, eyeY] = [oceaniaRowPlace.x + oceaniaRowPlace.width + 14, oceaniaRowPlace.y + oceaniaRowPlace.height / 2];
+    await mouse("mouseMoved", eyeX, eyeY);
+    await mouse("mousePressed", eyeX, eyeY, 1);
+    await mouse("mouseReleased", eyeX, eyeY);
+    await inPage("only Oceania hidden override active", `__studio.hiddenOverrides().get(${JSON.stringify(oceaniaKey)}) === true && __studio.hiddenOverrides().size === 1`);
+    expect(readFileSync(chartsFile, "utf8")).toBe(chartsSceneBeforeHide);
+    // Toggle back to visible cleanly.
+    await mouse("mousePressed", eyeX, eyeY, 1);
+    await mouse("mouseReleased", eyeX, eyeY);
+    await inPage("Oceania override cleared", "__studio.hiddenOverrides().size === 0");
+    await page.evaluate("__studio.select(null)");
 
     await click("Show file list");
     await inPage("docked file list open with splitter and data.json", "!!__studioPlace('Hide file list') && !!__studioPlace('Resize file list') && !!__studioPlace('data.json')");
@@ -396,14 +429,20 @@ export default defineComposition({
     await mouse("mouseReleased", pillX, pillY + 60);
     await wait(500);
     expect(await page.evaluate<boolean>(dialogOpenExpr)).toBe(true);
-    // Dragging past the threshold (280px) closes the dialog cleanly.
+    // Dragging past the threshold (280px) plays the slide-down exit animation before unmounting.
     await mouse("mouseMoved", pillX, pillY);
     await mouse("mousePressed", pillX, pillY, 1);
     for (let i = 1; i <= 14; i++) {
       await mouse("mouseMoved", pillX, pillY + i * 20, 1);
       await wait(16);
     }
+    const beforeRelease = await page.evaluate<{ y: number }>('__studioPlace("Close")');
     await mouse("mouseReleased", pillX, pillY + 280);
+    // Mid-flight (60ms into the 220ms fall): dialog is still mounted and visibly sliding further down.
+    await wait(60);
+    const midFall = await page.evaluate<{ y: number } | null>('__studioPlace("Close")');
+    expect(midFall, "dialog should stay mounted during the slide-down close animation").not.toBeNull();
+    expect(midFall!.y).toBeGreaterThan(beforeRelease.y);
     await inPage("shortcuts dialog closed by drag", `!(${dialogOpenExpr})`);
   });
 

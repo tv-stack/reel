@@ -136,6 +136,7 @@ export const en = {
   cannotMove: "Cannot be moved here. {{why}}.",
 
   unsaved: "Unsaved",
+  formatCode: "Format code",
   saveFile: "Save",
   fileChanged: "This file changed on disk.",
   useDisk: "Use the file on disk",
@@ -246,6 +247,7 @@ export const en = {
   notice_fixErrorFirst: "Fix the error in the code first",
   notice_copied: "Copied",
   notice_demo: "This is the online demo",
+  notice_formatFailed: "Could not format file",
 
   demoBadge: "Demo: edits stay in this tab",
   demoOnly: "{{what}} needs reel studio running on your computer (npx reel studio)",

@@ -138,6 +138,7 @@ export const vi: Record<MessageKey, string> = {
   cannotMove: "Không dời được ở đây. {{why}}.",
 
   unsaved: "Chưa lưu",
+  formatCode: "Định dạng mã",
   saveFile: "Lưu",
   fileChanged: "Tệp này đã đổi trên đĩa.",
   useDisk: "Dùng tệp trên đĩa",
@@ -248,6 +249,7 @@ export const vi: Record<MessageKey, string> = {
   notice_fixErrorFirst: "Hãy sửa lỗi trong mã trước",
   notice_copied: "Đã chép",
   notice_demo: "Đây là bản demo trực tuyến",
+  notice_formatFailed: "Không định dạng được tệp",
 
   demoBadge: "Demo: sửa đổi chỉ ở trong tab này",
   demoOnly: "{{what}} cần chạy reel studio trên máy của bạn (npx reel studio)",

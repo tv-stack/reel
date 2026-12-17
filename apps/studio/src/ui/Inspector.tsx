@@ -101,7 +101,8 @@ export function Inspector(props: { studio: Studio; width: number; height: number
       };
       const timing = prop === "from" || prop === "durationInFrames";
       const change = (v: unknown) => s.nudge(of.key, { [prop]: v }, label());
-      const shown: FieldState = live && prop in live ? { ...state, value: live[prop], animated: false } : state;
+      const hiddenOverride = prop === "hidden" ? s.hiddenOverrides().get(of.key) : undefined;
+      const shown: FieldState = hiddenOverride !== undefined ? { ...state, value: hiddenOverride, animated: false } : live && prop in live ? { ...state, value: live[prop], animated: false } : state;
       if (timing)
         return {
           state: rest().has(prop) ? { ...state, value: rest().get(prop) } : state,

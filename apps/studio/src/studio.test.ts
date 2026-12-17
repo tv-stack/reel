@@ -1,4 +1,6 @@
 import { expect, test } from "vitest";
+import { indexScene } from "./model/scene.ts";
+import { node, scene } from "./model/testing.ts";
 import { DATA, fakeProject, FILE } from "./testing.ts";
 
 const layers = () => [
@@ -269,4 +271,52 @@ test("createComposition creates a project, refreshes the list, opens it, and han
     composition: { id: "2", name: "other/scene.ts", entry: "scene.ts", url: "http://127.0.0.1:9/", version: 1, error: null, data: [], problems: null },
   });
   expect(s.compositions.now().map((c) => c.id)).toEqual(["0", "1", "2"]);
+});
+
+test("toggling hidden on a multi-node helper child hides only that one node without patching the shared call", async () => {
+  const p = await opened();
+  const s = p.studio;
+  // Build a scene with a single-node heading (line 15) and a multi-node barChart call (line 16)
+  // producing a parent group + sibling children sharing the same source call site (`count > 1`).
+  const etag = s.index.now()!.all[0]!.node.source!.etag!;
+  const sharedSource = { file: FILE, absFile: `/p/${FILE}`, line: 16, column: 5, syntax: "stage-call" as const, etag, props: {} };
+  const barAmericas = { ...node("regions bar Americas", { id: 11 }), source: sharedSource };
+  const barOceania = { ...node("regions bar Oceania", { id: 12 }), source: sharedSource };
+  const regionsGroup = { ...node("regions", { id: 10, children: [barAmericas, barOceania] }), source: sharedSource };
+  const heading = { ...node("heading", { id: 1, props: { text: "Title" } }), source: { file: FILE, absFile: `/p/${FILE}`, line: 2, column: 1, syntax: "stage-call" as const, etag, props: {} } };
+  s.index.set(indexScene(scene([heading, regionsGroup])));
+
+  const oceaniaItem = s.index.now()!.all.find((i) => i.node.label === "regions bar Oceania")!;
+  const americasItem = s.index.now()!.all.find((i) => i.node.label === "regions bar Americas")!;
+  const regionsItem = s.index.now()!.all.find((i) => i.node.label === "regions")!;
+  const patchesBefore = p.patches.length;
+  const overridesBefore = p.overrides.length;
+
+  // Hide only `regions bar Oceania`: applies a per-node preview override for node 12 only, zero patches written.
+  s.setProps(oceaniaItem.key, { hidden: true }, "Hidden of regions bar Oceania");
+  await p.settle();
+  expect(p.patches).toHaveLength(patchesBefore);
+  expect(p.overrides.slice(overridesBefore)).toEqual([[{ nodeId: 12, props: { hidden: true } }]]);
+  expect(s.hiddenOverrides.now().get(oceaniaItem.key)).toBe(true);
+  expect(s.hiddenOverrides.now().has(americasItem.key)).toBe(false);
+  expect(s.hiddenOverrides.now().has(regionsItem.key)).toBe(false);
+
+  // Canceling an unrelated draft clears transient drag overrides but re-applies active per-node hidden overrides.
+  s.preview("0", { x: 42 }, "Move heading");
+  s.cancelDraft();
+  expect(p.overrides.at(-1)).toEqual([{ nodeId: 12, props: { hidden: true } }]);
+
+  // Show `regions bar Oceania` again: clears override and sends hidden: false for node 12 only, still zero patches.
+  s.setProps(oceaniaItem.key, { hidden: false }, "Hidden of regions bar Oceania");
+  await p.settle();
+  expect(p.patches).toHaveLength(patchesBefore);
+  expect(p.overrides.at(-1)).toEqual([{ nodeId: 12, props: { hidden: false } }]);
+  expect(s.hiddenOverrides.now().size).toBe(0);
+
+  // Single-node layer (`source.count === 1`) still patches scene.ts normally.
+  const headingItem = s.index.now()!.all.find((i) => i.node.label === "heading")!;
+  s.setProps(headingItem.key, { hidden: true }, "Hidden of heading");
+  await p.settle();
+  expect(p.patches).toHaveLength(patchesBefore + 1);
+  expect(p.patches.at(-1)!.op).toMatchObject({ op: "setProps", props: { hidden: true } });
 });

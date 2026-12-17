@@ -21,8 +21,8 @@ import { ReelError, printError, rel } from "./errors.js";
 
 const usage = `reel: video as code, drawn on the GPU, encoded with WebCodecs.
 
-  reel render <entry.ts> [-o out.mp4] [--hw | --sw] [--bitrate 8M] [--concurrency auto] [--deterministic] [--content detail] [--frames 0:90]
-  reel still  <entry.ts> [--frame N] [-o out.png] [--watch]
+  reel render <entry.ts> [-o out.mp4|.webm|.gif|frames/] [--quality high] [--hw | --sw] [--bitrate 8M] [--concurrency auto] [--deterministic] [--content detail] [--frames 0:90]
+  reel still  <entry.ts> [--frame N] [-o out.png] [--quality high] [--watch]
   reel sheet  <entry.ts> [--count 12 | --every N | --frames 0,30,90 | --frames a:b] [--columns 4] [--guides] [-o sheet.jpg] [--watch]
   reel check  <entry.ts> [--sheet [-o sheet.jpg]] [--step N] [--frames a:b] [--title-safe 90] [--min-font-size 24] [--min-contrast 4.5] [--strict] [--watch]
   reel preview [entry.ts | dir ...] [--port 3700] [--no-check] [--open]  A light player page that reloads on save
@@ -34,10 +34,19 @@ const usage = `reel: video as code, drawn on the GPU, encoded with WebCodecs.
 
 Options:
   -o, --output    Output file (default out/<entry>.mp4, out/<entry>-<N>.png, out/<entry>-sheet.jpg;
-                  with check, the sheet's)
+                  with check, the sheet's). render: .mp4 (H.264), .webm (VP9 and Opus, with alpha
+                  when the background is transparent), .gif, or a folder (one PNG per frame)
+  --format        render: mp4, webm, gif or png, when -o does not say (png: out/<entry>-frames/)
+  --quality       render: low, medium, high or max: the bitrate from the picture's size (MP4,
+                  WebM; high is about 8M at 1080p30) or the colors of a GIF (32 to 256; default
+                  high). still: a JPEG or WebP's quality
+  --scale         render: GIF or PNG sequence size, 0.05 to 1 or 50% (GIF default: 640 px wide)
+  --fps           render: GIF frames per second (default 15, at most the video's)
+  --alpha         render: WebM keeps transparency (the default when the background has any);
+                  --no-alpha drops it
   --hw            Hardware H.264 encoder (VideoToolbox on macOS; not deterministic)
   --sw            Software H.264 encoder (the default: the fastest)
-  --bitrate       Video bits per second, with k or M (default 8M)
+  --bitrate       Video bits per second, with k or M (default 8M, or from --quality)
   --audio-bitrate Audio bits per second (default 192k)
   --concurrency   Runs of frames encoded at the same time, joined without encoding again
                   (default auto: from the cores, the memory and the length)

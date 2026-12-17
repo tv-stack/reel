@@ -19,7 +19,8 @@ import { Files } from "./Files.tsx";
 import { Inspector } from "./Inspector.tsx";
 import { Layers } from "./Layers.tsx";
 import { Preview } from "./Preview.tsx";
-import { createTimelineView, Timeline } from "./Timeline.tsx";
+import { Assets } from "./Assets.tsx";
+import { clipPicture, createTimelineView, thumbWidth, Timeline } from "./Timeline.tsx";
 
 async function opened() {
   const p = fakeProject({ layers: [{ name: "title", x: 100, y: 100, w: 200, h: 100, text: "Hello" }, { name: "act", run: [30, 90] }] });
@@ -785,4 +786,116 @@ test("timeline Lock, Mute, Markers, Split button, and audio waveform fallback wo
   flush();
   expect(p.studio.safeArea.now()).toBe(true);
   p.studio.safeArea.set(false);
+});
+
+const pictures = (host: { images: TestNode[] }) => host.images.filter((n) => typeof n.get("src") === "string" && !n.get("svg"));
+
+test("assets show crisp image thumbnails from the player's folder, and an icon for a sound", async () => {
+  const p = await opened();
+  await settle(p);
+  const { root, host } = await show(() => <Assets studio={p.studio} width={260} height={300} header={<Box />} />);
+  flush();
+  const thumbs = pictures(host);
+  expect(thumbs.map((n) => n.get("src"))).toEqual(["http://127.0.0.1:1/a.png"]);
+  expect(thumbs[0]!.get("fit")).toBe("cover");
+  expect(thumbs[0]!.get("radius")).toBe(0);
+  expect([thumbs[0]!.get("width"), thumbs[0]!.get("height")]).toEqual([28, 28]);
+  expect(texts(root)).toContain("a.png");
+});
+
+test("image clips on the timeline carry a strip of their picture when the clip is wide enough", async () => {
+  const p = fakeProject({ layers: [{ name: "poster", x: 0, y: 0, w: 400, h: 200, src: "/poster.jpg" }, { name: "title", x: 10, y: 10, text: "Hi" }] });
+  await p.studio.start();
+  await p.settle();
+  const view = createTimelineView();
+  const { host } = await show(() => <Timeline studio={p.studio} view={view} width={900} height={200} />);
+  flush();
+  const strip = pictures(host);
+  expect(strip.length).toBeGreaterThan(3);
+  expect(new Set(strip.map((n) => n.get("src")))).toEqual(new Set(["http://127.0.0.1:1/poster.jpg"]));
+  // The first is crisp, the rest a faint strip, each 2:1 at the clip's height.
+  const alphaOf = (n: TestNode) => {
+    for (let at: TestNode | null = n.parent; at; at = at.parent) if (typeof at.get("alpha") === "number") return at.get("alpha");
+    return 1;
+  };
+  expect(alphaOf(strip[0]!)).toBe(1);
+  expect(alphaOf(strip[1]!)).toBeLessThan(0.5);
+  expect(strip[0]!.get("height")).toBe(19);
+});
+
+test("clipPicture: images and videos by their file, sequences by the first picture inside, player-only pictures none", () => {
+  const url = (src: string) => (src.startsWith("/") ? `http://h${src}` : null);
+  const index = indexScene(
+    makeScene([
+      node("poster", { props: { src: "/p.jpg", w: 300, h: 450 } }),
+      node("clip", { props: { src: "reel-video:1", w: 1920, h: 1080 }, meta: { kind: "video", wrap: false, video: { src: "/clip.mp4", end: 90 } } }),
+      node("blur", { props: { src: "blob:http://x/1" } }),
+      node("act", { run: [0, 30], children: [node("caption", { props: { text: "Hi" } }), node("inner", { props: { src: "/in.png", w: 100, h: 100 } })] }),
+    ]),
+  );
+  const clipOf = (key: string) => ({ key, kind: index.byKey.get(key)!.kind, label: key, span: { from: 0, duration: 10 }, origin: 0, item: index.byKey.get(key)!, audio: null, audioIndex: -1 });
+  expect(clipPicture(clipOf("0"), url)).toEqual({ kind: "image", url: "http://h/p.jpg", aspect: 300 / 450 });
+  expect(clipPicture(clipOf("1"), url)).toEqual({ kind: "video", url: "http://h/clip.mp4", aspect: 16 / 9 });
+  expect(clipPicture(clipOf("2"), url)).toBeNull();
+  expect(clipPicture(clipOf("3"), url)).toMatchObject({ kind: "image", url: "http://h/in.png" });
+  expect([thumbWidth(2), thumbWidth(0.2), thumbWidth(10)]).toEqual([38, 14, 46]);
+});
+
+test("the transport bar picks the preview quality: Full, 1/2 or 1/4", async () => {
+  const p = await opened();
+  const view = cell<View>(FIT);
+  const { root } = await show(() => <TransportBar studio={p.studio} width={1200} view={view} timeline={createTimelineView()} pane={() => ({ width: 800, height: 450 })} />);
+  flush();
+  expect(texts(root)).toContain("Full");
+  p.studio.setPreviewQuality(0.25);
+  await settle(p);
+  expect(texts(root)).toContain("1/4");
+  expect(p.playerOptions.at(-1)).toEqual({ scale: 0.25 });
+  p.studio.setPreviewQuality(1);
+  await settle(p);
+});
+
+test("the export dialog has MP4, WebM, GIF, PNG frames, still and sheet, each with its own options", async () => {
+  const p = await opened();
+  const { roots, host } = await show(() => <Box><ExportDialog studio={p.studio} onClose={() => {}} /></Box>);
+  flush();
+  await waitMs(30);
+  flush();
+  const all = () => [...roots, ...((host as unknown as { overlays?: TestNode[] }).overlays ?? [])];
+  const allTexts = () => all().flatMap(texts);
+  const byText = (text: string) => all().map((n) => n.find((x) => x.children.some((c) => c.text === text) && !!x.get("onPress"))).find(Boolean) ?? all().map((n) => n.find((x) => x.text === text)).find(Boolean);
+  const press = (text: string) => {
+    let n: TestNode | null = all().map((r) => r.find((x) => x.text === text)).find(Boolean) ?? null;
+    while (n && typeof n.get("onPress") !== "function") n = n.parent;
+    n!.click();
+    flush();
+  };
+  for (const tab of ["Video", "WebM", "GIF", "PNG frames", "Still", "Sheet"]) expect(byText(tab), tab).toBeTruthy();
+  press("GIF");
+  expect(allTexts()).toEqual(expect.arrayContaining(["Frames per second", "Size", "Quality", "15 fps", "Half size", "High"]));
+  expect(allTexts()).toContain("out/scene.gif");
+  press("WebM");
+  expect(allTexts()).toEqual(expect.arrayContaining(["Background", "Keep transparency"]));
+  expect(allTexts()).toContain("out/scene.webm");
+  press("PNG frames");
+  expect(allTexts()).toEqual(expect.arrayContaining(["Folder", "Size", "Full size"]));
+  expect(allTexts()).toContain("out/scene-frames/");
+  press("GIF");
+  // The footer's Export button (the title says Export too, and is not pressable).
+  const buttons = all().flatMap((r) => {
+    const found: TestNode[] = [];
+    const visit = (n: TestNode) => {
+      if (n.text === "Export") {
+        let at: TestNode | null = n;
+        while (at && typeof at.get("onPress") !== "function") at = at.parent;
+        if (at) found.push(at);
+      }
+      n.children.forEach(visit);
+    };
+    visit(r);
+    return found;
+  });
+  buttons.at(-1)!.click();
+  await settle(p);
+  expect(p.renderRequests.at(-1)).toEqual({ kind: "gif", output: "out/scene.gif", quality: "high", fps: 15, scale: 0.5 });
 });

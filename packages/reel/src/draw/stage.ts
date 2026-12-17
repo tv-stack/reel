@@ -1,4 +1,5 @@
 import { createRenderer, type Decoded, type ImageDecoder, type Node, type NodeProps, type Renderer, type TextLayout } from "@tv-stack/renderer";
+import { isTransparent } from "../shared/color.ts";
 import type { Composition, CompositionConfig, Draw } from "../core/composition.ts";
 import type { AudioTrack } from "../core/audio.ts";
 import { sequence as makeSequence, type Sequence, type SequenceTiming } from "../core/sequence.ts";
@@ -206,6 +207,8 @@ export interface MountedStage extends Stage {
   readonly timings: { setup: number; load: number };
   /** The composition's audio tracks and the ones added with {@link Stage.audio}, `from` absolute. */
   readonly audioTracks: readonly StageAudioTrack[];
+  /** The background has transparency, so the canvas keeps an alpha channel (WebM with alpha, PNG, GIF). */
+  readonly transparent: boolean;
 }
 
 /** The inside of a mounted stage, for `reel check`. */
@@ -265,14 +268,18 @@ function run(scope: Scope, frame: number, after: { fn: () => void; late: boolean
 export async function mountStage(
   composition: Composition<Stage>,
   canvas: HTMLCanvasElement | OffscreenCanvas,
-  options?: { studio?: boolean },
+  options?: { studio?: boolean; ratio?: number },
 ): Promise<MountedStage> {
   const studio = options?.studio === true;
   const { width, height, background } = composition;
+  // An opaque background keeps the opaque canvas every render had before: the same pixels and bytes.
+  const transparent = isTransparent(background);
   const renderer = createRenderer({
     canvas: canvas as HTMLCanvasElement,
     width,
     height,
+    // The studio's preview quality draws fewer pixels; renders always draw at the video's size.
+    ...(options?.ratio && options.ratio !== 1 ? { ratio: options.ratio } : {}),
     clearColor: background ?? 0x000000ff,
     // Offline: every image is uploaded at once, at the file's size (no re-decode when a node
     // scales), and every image loads wherever it is.
@@ -280,7 +287,7 @@ export async function mountStage(
     resizeImages: false,
     preloadMargin: 1e5,
     imageBudget: 512 * 1024 * 1024,
-    contextAttributes: { preserveDrawingBuffer: true },
+    contextAttributes: { preserveDrawingBuffer: true, ...(transparent ? { alpha: true } : {}) },
     imageDecoder: orderedDecoder((url) => {
       for (const [prefix, load] of sources) if (url.startsWith(prefix)) return load;
       return null;
@@ -639,6 +646,7 @@ export async function mountStage(
     ...stage,
     timings,
     audioTracks: [...(composition.audio ?? []), ...extraAudio],
+    transparent,
     debug: {
       nodes,
       meta: (n) => metas.get(n),

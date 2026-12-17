@@ -8,7 +8,7 @@ import { lang, problems, setLang, t } from "../i18n/index.ts";
 import type { Cell } from "../lib/cell.ts";
 import { timecode } from "../model/time.ts";
 import { FIT, placeOf, zoomView, type View } from "../model/view.ts";
-import type { Studio } from "../studio.ts";
+import { PREVIEW_QUALITIES, type PreviewQuality, type Studio } from "../studio.ts";
 import { cursors, fieldStyle, LINE, metrics, setTheme, themeName, useLook } from "../theme.ts";
 import { createDrag, IconButton, Label } from "./parts.tsx";
 import { zoomTimeline, type TimelineView } from "./Timeline.tsx";
@@ -153,6 +153,15 @@ export function TransportBar(props: { studio: Studio; width: number; view: Cell<
         <Show when={wide()}>
           <Label color={c.mutedForeground}>{t("preview")}</Label>
         </Show>
+        <Select
+          size="sm"
+          width={64}
+          menuWidth={96}
+          items={PREVIEW_QUALITIES.map((q) => ({ value: String(q), label: t(q === 1 ? "previewQualityFull" : q === 0.5 ? "previewQualityHalf" : "previewQualityQuarter") }))}
+          value={String(s.previewQuality())}
+          placeholder={t("previewQuality")}
+          onValueChange={(v) => v !== null && s.setPreviewQuality(Number(v) as PreviewQuality)}
+        />
         <IconButton side="top" icon={SAFE_AREA} active={s.safeArea()} label={t(s.safeArea() ? "safeAreaOn" : "safeAreaOff")} shortcut="G" onPress={() => s.safeArea.update((on) => !on)} />
         <IconButton side="top" icon={minus} label={`${t("preview")}: ${t("zoomOut")}`} onPress={() => zoom(1 / 1.25)} />
         <Button size="sm" variant="ghost" width={48} label={t("fitPreview")} onPress={() => props.view.set(FIT)}>

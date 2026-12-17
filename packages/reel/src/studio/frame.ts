@@ -148,8 +148,10 @@ function findNode(root: Node, id: number): Node | null {
 export async function mountPlayer(
   composition: Composition<Stage>,
   canvas: HTMLCanvasElement | OffscreenCanvas,
+  options: { scale?: number } = {},
 ): Promise<PlayerHandle> {
-  const stage = await mountStage(composition, canvas, { studio: true });
+  // A preview scale below 1 draws fewer pixels; nodes, inspect and overrides stay in video pixels.
+  const stage = await mountStage(composition, canvas, { studio: true, ratio: previewScale(options.scale) });
   const { width, height, fps, durationInFrames, background } = stage.config;
   const config: StudioConfig = {
     width,
@@ -258,6 +260,9 @@ export async function mountPlayer(
     if (format === "rgba") {
       const gl = stage.debug.gl;
       if (!gl) throw new Error("reel: WebGL context is not available for RGBA capture");
+      // The canvas may be smaller than the video (a preview scale): read what it holds.
+      const width = canvas.width;
+      const height = canvas.height;
       const raw = new Uint8Array(width * height * 4);
       gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, raw);
       // Flip WebGL bottom-up rows in place to standard top-down RGBA layout using one row scratch buffer.
@@ -321,6 +326,12 @@ export async function mountPlayer(
   };
 }
 
+/** A preview scale the player accepts: 1, 0.5 or 0.25 (anything else draws at full size). */
+export function previewScale(scale: unknown): number {
+  const n = typeof scale === "string" ? Number(scale) : scale;
+  return n === 0.5 || n === 0.25 ? n : 1;
+}
+
 /** Loads the composition (`load` imports it), mounts it and serves studio commands over postMessage. */
 export async function play(load: () => Promise<{ default: Composition<Stage> }>): Promise<void> {
   const t0 = performance.now();
@@ -334,7 +345,8 @@ export async function play(load: () => Promise<{ default: Composition<Stage> }>)
   let player: PlayerHandle;
   try {
     const composition = (await load()).default;
-    player = await mountPlayer(composition, canvas);
+    // `?scale=0.5` (the studio's preview quality) draws the frames at half the video's size.
+    player = await mountPlayer(composition, canvas, { scale: previewScale(new URLSearchParams(location.search).get("scale")) });
     window.__reelPlayer = player;
   } catch (e) {
     const error = pageError(e, "setup-failed");

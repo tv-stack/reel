@@ -5,9 +5,9 @@ import { Box, Focusable, HostList, useActiveNode, useFocus, type Color, type Hos
 import { Button, ColorPicker, Dialog, Input, NumberInput, Popover, Progress, Select, Tabs, ThemeProvider, useTheme } from "@tv-ui/component";
 import { dragToClose } from "@tv-ui/component/dialog/drag";
 import { ApiError } from "../api/client.ts";
-import type { ExportKind, ProjectTemplate, RenderJob, RenderRequest } from "../api/types.ts";
+import type { ExportKind, ExportQuality, ProjectTemplate, RenderJob, RenderRequest } from "../api/types.ts";
 import { t, type MessageKey } from "../i18n/index.ts";
-import { baseName, exportRequest, outputName } from "../model/export.ts";
+import { baseName, EXPORT_KINDS, EXPORT_QUALITIES, EXPORT_SCALES, exportRequest, GIF_FPS, hasQuality, isRange, outputName, retarget } from "../model/export.ts";
 import {
   buildCreateRequest,
   FPS_OPTIONS,
@@ -466,6 +466,7 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
   const { studio: s } = props;
   const name = untrack(() => baseName(s.current()?.name ?? ""));
   const last = untrack(() => (s.config()?.durationInFrames ?? 1) - 1);
+  const videoFps = untrack(() => s.config()?.fps ?? 30);
   const [kind, setKind] = createSignal<ExportKind>("video");
   const [output, setOutput] = createSignal(outputName(name, "video"));
   const [range, setRange] = createSignal<"all" | "part">("all");
@@ -474,6 +475,11 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
   const [frame, setFrame] = createSignal(untrack(() => s.frame()));
   const [count, setCount] = createSignal(12);
   const [content, setContent] = createSignal<"default" | "detail">("default");
+  const [quality, setQuality] = createSignal<ExportQuality>("high");
+  const [gifFps, setGifFps] = createSignal(Math.min(15, videoFps));
+  const [gifScale, setGifScale] = createSignal(0.5);
+  const [seqScale, setSeqScale] = createSignal(1);
+  const [alpha, setAlpha] = createSignal(true);
   const half = (INNER - 12) / 2;
   const running = createMemo(() => s.jobs().some((j) => j.status === "running"));
   // Stop goes away when the export ends. If it had the focus, Close takes it, so the keys stay in the dialog.
@@ -485,13 +491,43 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
   });
   const pick = (next: ExportKind) => {
     // A name of one's own stays, with the ending of the new kind.
-    setOutput((was) => (was === outputName(name, untrack(kind)) ? outputName(name, next) : was.replace(/\.[^.]*$/, outputName("", next).slice(outputName("", next).lastIndexOf(".")))));
+    setOutput((was) => retarget(was, name, untrack(kind), next));
     setKind(next);
   };
   const start = () => {
-    const request: RenderRequest = exportRequest({ kind: kind(), output: output(), range: range(), from: from(), to: to(), frame: frame(), count: count(), content: content() }, last);
+    const k = kind();
+    const request: RenderRequest = exportRequest(
+      {
+        kind: k,
+        output: output(),
+        range: range(),
+        from: from(),
+        to: to(),
+        frame: frame(),
+        count: count(),
+        content: content(),
+        quality: quality(),
+        fps: gifFps(),
+        scale: k === "gif" ? gifScale() : seqScale(),
+        alpha: alpha(),
+      },
+      last,
+    );
     void s.startExport(request);
   };
+  const NOTE: Record<ExportKind, MessageKey> = {
+    video: "exportVideoNote",
+    webm: "exportWebmNote",
+    gif: "exportGifNote",
+    sequence: "exportSequenceNote",
+    still: "exportStillNote",
+    sheet: "exportSheetNote",
+  };
+  const qualityItems = () => EXPORT_QUALITIES.map((q) => ({ value: q, label: t(`preset_${q}` as MessageKey) }));
+  const scaleItems = () => EXPORT_SCALES.map((v) => ({ value: String(v), label: t(v === 1 ? "scaleFull" : v === 0.5 ? "scaleHalf" : "scaleQuarter") }));
+  const QualitySelect = () => (
+    <Select size="sm" width={half} label={t("preset")} items={qualityItems()} value={quality()} onValueChange={(v) => v && setQuality(v as ExportQuality)} />
+  );
   const presence = useDialogPresence(() => props.onClose());
   return (
     <Dialog
@@ -519,17 +555,13 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
         <Tabs
           size="sm"
           variant="pill"
-          items={[
-            { value: "video", label: t("exportVideo") },
-            { value: "still", label: t("exportStill") },
-            { value: "sheet", label: t("exportSheet") },
-          ]}
+          items={EXPORT_KINDS.map((k) => ({ value: k, label: t(TAB[k]) }))}
           value={kind()}
           onValueChange={(v) => pick(v as ExportKind)}
         />
-        <Label width={INNER} color={c.mutedForeground}>{t(kind() === "video" ? "exportVideoNote" : kind() === "still" ? "exportStillNote" : "exportSheetNote")}</Label>
-        <Input size="sm" label={t("output")} width={INNER} value={output()} onValueChange={setOutput} />
-        <Show when={kind() === "video"}>
+        <Label width={INNER} maxLines={2} color={c.mutedForeground}>{t(NOTE[kind()])}</Label>
+        <Input size="sm" label={t(kind() === "sequence" ? "outputFolder" : "output")} width={INNER} value={output()} onValueChange={setOutput} />
+        <Show when={isRange(kind())}>
           <HostList orientation="horizontal" scroll="none" gap={12}>
             <Select
               size="sm"
@@ -542,17 +574,9 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
               value={range()}
               onValueChange={(v) => v && setRange(v as "all" | "part")}
             />
-            <Select
-              size="sm"
-              width={half}
-              label={t("quality")}
-              items={[
-                { value: "default", label: t("qualityDefault") },
-                { value: "detail", label: t("qualityDetail") },
-              ]}
-              value={content()}
-              onValueChange={(v) => v && setContent(v as "default" | "detail")}
-            />
+            <Show when={hasQuality(kind())} fallback={<Select size="sm" width={half} label={t("exportScale")} items={scaleItems()} value={String(seqScale())} onValueChange={(v) => v && setSeqScale(Number(v))} />}>
+              <QualitySelect />
+            </Show>
           </HostList>
           <Show when={range() === "part"}>
             <HostList orientation="horizontal" scroll="none" gap={12}>
@@ -561,8 +585,50 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
             </HostList>
           </Show>
         </Show>
+        <Show when={kind() === "video"}>
+          <Select
+            size="sm"
+            width={half}
+            label={t("quality")}
+            items={[
+              { value: "default", label: t("qualityDefault") },
+              { value: "detail", label: t("qualityDetail") },
+            ]}
+            value={content()}
+            onValueChange={(v) => v && setContent(v as "default" | "detail")}
+          />
+        </Show>
+        <Show when={kind() === "webm"}>
+          <Select
+            size="sm"
+            width={half}
+            label={t("alphaLabel")}
+            items={[
+              { value: "keep", label: t("alphaKeep") },
+              { value: "drop", label: t("alphaDrop") },
+            ]}
+            value={alpha() ? "keep" : "drop"}
+            onValueChange={(v) => v && setAlpha(v === "keep")}
+          />
+        </Show>
+        <Show when={kind() === "gif"}>
+          <HostList orientation="horizontal" scroll="none" gap={12}>
+            <Select
+              size="sm"
+              width={half}
+              label={t("gifFps")}
+              items={GIF_FPS.filter((f) => f <= videoFps).map((f) => ({ value: String(f), label: t("fpsValue", { fps: f }) }))}
+              value={String(gifFps())}
+              onValueChange={(v) => v && setGifFps(Number(v))}
+            />
+            <Select size="sm" width={half} label={t("exportScale")} items={scaleItems()} value={String(gifScale())} onValueChange={(v) => v && setGifScale(Number(v))} />
+          </HostList>
+        </Show>
         <Show when={kind() === "still"}>
-          <NumberInput size="sm" width={half} label={t("frameNumber")} min={0} max={last} decimals={0} value={frame()} onValueChange={(v) => v !== null && setFrame(v)} />
+          <HostList orientation="horizontal" scroll="none" gap={12}>
+            <NumberInput size="sm" width={half} label={t("frameNumber")} min={0} max={last} decimals={0} value={frame()} onValueChange={(v) => v !== null && setFrame(v)} />
+            <QualitySelect />
+          </HostList>
         </Show>
         <Show when={kind() === "sheet"}>
           <NumberInput size="sm" width={half} label={t("sheetCount")} min={1} max={60} decimals={0} value={count()} onValueChange={(v) => v !== null && setCount(v)} />
@@ -574,6 +640,16 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
     </Dialog>
   );
 }
+
+/** The label of each kind's tab. */
+const TAB: Record<ExportKind, MessageKey> = {
+  video: "exportVideo",
+  webm: "exportWebm",
+  gif: "exportGif",
+  sequence: "exportSequence",
+  still: "exportStill",
+  sheet: "exportSheet",
+};
 
 function Job(props: { studio: Studio; job: RenderJob }): Element {
   const c = useTheme().colors;

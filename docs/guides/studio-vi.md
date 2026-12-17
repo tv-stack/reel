@@ -18,7 +18,9 @@ ngay ở khung xem trước. Không có file dự án riêng. Nếu chỉ cần 
 - **Lớp, tư liệu và tệp**, bên trái. Lớp nằm trên cùng đứng đầu danh sách. Bấm để chọn hoặc
   `Shift+Click` để chọn nhiều lớp cùng lúc; khung xem trước, dòng thời gian, bảng thuộc tính và mã
   cùng chọn theo. Con mắt ẩn lớp, `+` thêm chữ, hộp hoặc sequence. Tư liệu là các file trong `public/`:
-  tải lên bằng nút hoặc thả vào cửa sổ, rồi thêm ảnh thành lớp hoặc thêm nhạc vào phần âm thanh. Mục
+  tải lên bằng nút hoặc thả vào cửa sổ, rồi thêm ảnh thành lớp hoặc thêm nhạc vào phần âm thanh. Mỗi
+  tư liệu có ảnh thu nhỏ: chính bức ảnh, một khung của video, hoặc biểu tượng cho âm thanh, phông chữ
+  và dữ liệu. Mục
   Tệp liệt kê các file mã và dữ liệu của composition theo cây thư mục; bấm vào một file để mở lại
   hoặc chuyển sang tab của nó trong khung mã.
 - **Xem trước**, ở giữa, hiện đúng những khung hình sẽ được render, đồng bộ phát âm thanh bằng Web
@@ -28,8 +30,13 @@ ngay ở khung xem trước. Không có file dự án riêng. Nếu chỉ cần 
   và các lớp khác bằng đường 1px màu xanh (giữ `Alt`/`Option` để tạm bỏ bắt dính). Bật **khung vùng
   an toàn** (`G` hoặc nút trên thanh điều khiển) để xem khung hành động 90% và khung chữ 80%. Khi đã
   phóng to, con lăn di chuyển hình; chụm hai ngón hoặc `ctrl` cùng con lăn để phóng to, thu nhỏ.
+  **Chất lượng xem trước** trên thanh điều khiển (**Đầy đủ**, **1/2**, **1/4**) vẽ hình với ít điểm ảnh
+  hơn cho composition nặng (làm mờ, nhiều ảnh, video lồng): trình phát mở lại ở tỉ lệ đó, đúng khung
+  đang xem. Chọn, kéo, đổi cỡ và bắt dính vẫn tính theo điểm ảnh gốc của video, nên giá trị ghi vào mã
+  luôn chính xác. Render và xuất luôn vẽ đủ kích thước.
 - **Dòng thời gian** có một hàng cho mỗi lớp; sequence và âm thanh xếp chung hàng, với sóng âm được
-  vẽ trực tiếp trong các đoạn âm thanh. Đầu mỗi rãnh có nút **Khóa** (chặn kéo, cắt, di chuyển, tách
+  vẽ trực tiếp trong các đoạn âm thanh. Đoạn ảnh và video (và sequence, theo ảnh đầu tiên bên trong)
+  mở đầu bằng ảnh thu nhỏ, rồi một dải mờ của ảnh đó, khi đoạn đủ rộng. Đầu mỗi rãnh có nút **Khóa** (chặn kéo, cắt, di chuyển, tách
   đoạn) và **Tắt rãnh** (tắt tiếng phát xem trước hoặc tạm ẩn lớp trên khung xem mà không sửa mã nguồn).
   Kéo trên thước để tua, bấm đúp thước hoặc bấm `M` để đặt **dấu mốc** có tên và màu (bấm để nhảy tới
   khung đó, bấm đúp để sửa tên/màu hoặc xóa). Chọn một sequence hoặc âm thanh rồi bấm `B` (hoặc nút
@@ -87,8 +94,22 @@ trong một thư mục trống):
 
 ## Xuất
 
-**Xuất** tạo MP4 (cả video hoặc một đoạn), một ảnh tĩnh hoặc một tấm tổng hợp nhiều khung, có tiến độ
-và nút dừng. File nằm trong `out/` cạnh composition, trừ khi bạn đặt chỗ khác.
+**Xuất** có một tab cho mỗi loại tệp, kèm tiến độ và nút dừng. File nằm trong `out/` cạnh
+composition, trừ khi bạn đặt chỗ khác.
+
+| Tab | Tạo ra | Tùy chọn |
+| --- | --- | --- |
+| Video | Tệp MP4 (H.264, AAC) | Khung (tất cả hoặc một khoảng), chất lượng, dành cho phim hay cho chữ và đồ họa |
+| WebM | Tệp WebM (VP9, Opus) | Khung, chất lượng, nền: giữ trong suốt (khi `background` của composition trong suốt, như `"#00000000"`) hoặc không trong suốt |
+| GIF | Ảnh GIF động lặp lại | Khung, chất lượng (số màu), khung mỗi giây, kích thước |
+| Khung PNG | Một thư mục, mỗi khung một tệp PNG (`frame-00000.png`, ...) | Khung, kích thước |
+| Ảnh | Một khung thành ảnh | Khung, chất lượng (cho `.jpg` và `.webp`) |
+| Bảng ảnh | Nhiều khung của video trong một ảnh | Số ảnh |
+
+Chất lượng là **Thấp**, **Vừa**, **Cao** (mặc định; khoảng 8 Mbit/s ở 1080p30) hoặc **Cao nhất**. Trong
+bản demo trực tuyến, nút Xuất báo cần chạy `reel studio` trên máy của bạn. Dòng lệnh cũng xuất được như
+vậy: `reel render scene.ts -o out/video.webm` (hoặc `.gif`, hoặc một thư mục cho khung PNG); xem
+[Rendering](rendering.md).
 
 ## Phím
 

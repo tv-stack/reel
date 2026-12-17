@@ -5,14 +5,15 @@
 // focus was.
 import { createEffect, createMemo, createSignal, For, Show, untrack, type Element } from "solid-js";
 import { Box, Focusable, HostList, type Color, type HostKeyEvent, type HostNode, type HostPointerEvent } from "@tv-ui/base";
-import { createLiveSource, Icon, Input, LiveTexture, useTheme, type IconData } from "@tv-ui/component";
+import { createLiveSource, Icon, Image, Input, LiveTexture, useTheme, type IconData } from "@tv-ui/component";
 import { clapperboard, eye, eyeOff, film, image, layoutGrid, list, lock, lockOpen, music, square, tag, trash2, volume2, volumeX, x as closeIcon } from "@tv-ui/component/icons";
 import { t } from "../i18n/index.ts";
 import { cell, isBoolean, stored, type Cell } from "../lib/cell.ts";
 import { clipLocks } from "../model/props.ts";
-import { buildTracks, snapPoints, type Clip, type Track } from "../model/scene.ts";
+import { buildTracks, snapPoints, type Clip, type Item, type Track } from "../model/scene.ts";
 import { clampScroll, fitZoom, follow, moveSpan, tickLabel, ticks, trimEnd, trimStart, zoomAt, type Edit, type MarkerColor, type Span, type TimelineMarker } from "../model/time.ts";
 import { sampleWaveform, type WaveformData } from "../player/audio.ts";
+import { createThumbnail } from "../lib/thumbnails.ts";
 import type { Studio } from "../studio.ts";
 import { cursors, LINE, metrics, useLook } from "../theme.ts";
 import { CLEAR, createDrag, IconButton, Label, WheelArea, type WheelMove } from "./parts.tsx";
@@ -379,6 +380,12 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
                         return a ? (s.waveforms().get(a.src) ?? null) : null;
                       });
                       const clipAlpha = () => (muted() ? 0.45 : locked() ? 0.8 : 1);
+                      // Images and videos show their picture when the clip is wide enough for it and a name.
+                      const picture = createMemo(() => clipPicture(clip(), s.assetUrl));
+                      const thumb = createThumbnail(picture);
+                      const tile = () => thumbWidth(picture()?.aspect ?? 16 / 9);
+                      const strip = () => !!thumb() && w() >= tile() + 40;
+                      const labelX = () => (strip() && x() + 3 + tile() > 0 ? Math.max(inset(), 3 + tile() + 6) : inset());
                       return (
                         <Box
                           x={x()}
@@ -405,9 +412,12 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
                               />
                             )}
                           </Show>
+                          <Show when={strip() && thumb()}>
+                            {(src) => <ClipThumbs src={src()} width={w()} tile={tile()} />}
+                          </Show>
                           <Box x={0} width={Math.min(2, w())} height={TRACK - 5} color={kindColor(clip())} />
-                          <Show when={w() - inset() > 24}>
-                            <Label x={inset()} y={2} width={w() - inset() - 6}>{clip().label}</Label>
+                          <Show when={w() - labelX() > 24}>
+                            <Label x={labelX()} y={2} width={w() - labelX() - 6}>{clip().label}</Label>
                           </Show>
                         </Box>
                       );
@@ -523,6 +533,70 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
         )}
       </Show>
     </Focusable>
+  );
+}
+
+/** The height of a clip's thumbnails: the clip inside its 1px frame. */
+const THUMB_H = TRACK - 7;
+/** At most this many thumbnails in one clip: enough for a strip, few enough to stay light. */
+const MAX_THUMBS = 48;
+
+/** A thumbnail's width at the clip's height for a picture of `aspect` (width over height), kept between square-ish and wide. */
+export const thumbWidth = (aspect: number): number => Math.round(THUMB_H * Math.max(0.75, Math.min(2.4, aspect || 16 / 9)));
+
+/**
+ * What a clip shows: an image or video clip its own file, a sequence the first image or video inside
+ * it; with the file's address and shape. Null for other clips, and for pictures only the player
+ * can draw (blurs, SVG).
+ */
+export function clipPicture(clip: Clip, assetUrl: (src: string) => string | null): { kind: "image" | "video"; url: string | null; aspect: number } | null {
+  const own = (item: Item) => {
+    const node = item.node;
+    if (item.kind !== "image" && item.kind !== "video") return null;
+    const src = item.kind === "video" ? node.meta.video?.src : node.props.src;
+    const url = src ? assetUrl(src) : null;
+    if (!url) return null;
+    const aspect = node.props.w > 0 && node.props.h > 0 ? node.props.w / node.props.h : 16 / 9;
+    return { kind: item.kind, url, aspect };
+  };
+  if (!clip.item) return null;
+  if (clip.kind === "image" || clip.kind === "video") return own(clip.item);
+  if (clip.kind !== "sequence") return null;
+  // Depth first, front to back as the layers list shows them.
+  const stack = [...clip.item.children];
+  while (stack.length) {
+    const item = stack.shift()!;
+    const found = own(item);
+    if (found) return found;
+    stack.unshift(...item.children);
+  }
+  return null;
+}
+
+/**
+ * A clip's picture: the first thumbnail crisp at its start, then the same picture repeated faintly
+ * along the clip as a strip, under the name. Each is a tv-ui Image of the same address (one decode).
+ */
+function ClipThumbs(props: { src: string; width: number; tile: number }): Element {
+  const look = useLook();
+  const count = () => Math.max(1, Math.min(MAX_THUMBS, Math.floor((props.width - 3) / (props.tile + 1))));
+  return (
+    <Box x={3} y={1} width={Math.max(0, props.width - 4)} height={THUMB_H} clip>
+      <For each={Array.from({ length: count() }, (_, i) => i)} keyed={false}>
+        {(i) => (
+          <Image
+            x={i() * (props.tile + 1)}
+            width={props.tile}
+            height={THUMB_H}
+            src={props.src}
+            fit="cover"
+            radius={0}
+            color={look.frame}
+            alpha={i() === 0 ? 1 : 0.28}
+          />
+        )}
+      </For>
+    </Box>
   );
 }
 

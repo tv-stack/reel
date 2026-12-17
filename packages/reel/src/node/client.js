@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, openSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, extname, join, resolve } from "node:path";
 import { ReelError, rel } from "./errors.js";
 
 /** Two 32-bit FNV-1a hashes of a string, as 16 hex digits (`node:crypto` costs a still 6 ms to load). */
@@ -98,7 +98,7 @@ const common = {
 
 /** The options of `reel still`, `reel sheet`, `reel check` and `reel render`, for `parseArgs`. */
 export const fastOptions = {
-  still: { ...common, output: { type: "string", short: "o" }, frame: { type: "string", default: "0" } },
+  still: { ...common, output: { type: "string", short: "o" }, frame: { type: "string", default: "0" }, quality: { type: "string" } },
   sheet: {
     ...common,
     output: { type: "string", short: "o" },
@@ -131,7 +131,13 @@ export const fastOptions = {
     frames: { type: "string" },
     hw: { type: "boolean" },
     sw: { type: "boolean" },
-    bitrate: { type: "string", default: "8M" },
+    format: { type: "string" },
+    quality: { type: "string" },
+    scale: { type: "string" },
+    fps: { type: "string" },
+    alpha: { type: "boolean" },
+    "no-alpha": { type: "boolean" },
+    bitrate: { type: "string" },
     "audio-bitrate": { type: "string", default: "192k" },
     concurrency: { type: "string", default: "auto" },
     deterministic: { type: "boolean" },
@@ -202,7 +208,10 @@ export function fastRequest(command, entry, values) {
   if (command === "render") return renderRequest(base, name, values);
   if (command === "still") {
     const frame = int(values.frame ?? "0", "frame");
-    return { cmd: "still", ...base, still: { frame, output: resolve(values.output ?? `out/${name}-${frame}.png`) } };
+    if (values.quality !== undefined && !["low", "medium", "high", "max"].includes(values.quality)) {
+      throw new ReelError("usage", `--quality is low, medium, high or max (got ${values.quality})`);
+    }
+    return { cmd: "still", ...base, still: { frame, output: resolve(values.output ?? `out/${name}-${frame}.png`), quality: values.quality } };
   }
   if (command === "sheet") {
     const sheet = { output: resolve(values.output ?? `out/${name}-sheet.jpg`) };
@@ -229,13 +238,26 @@ function renderRequest(base, name, values) {
   if (values.content !== undefined && values.content !== "default" && values.content !== "detail") {
     throw new ReelError("usage", `--content is default or detail (got ${values.content})`);
   }
-  const output = resolve(values.output ?? `out/${name}.mp4`);
-  if (!/\.mp4$/i.test(output)) throw new ReelError("output-invalid", `a render writes an .mp4 file (got ${values.output})`);
+  const format = renderFormat(values.output, values.format);
+  const output = resolve(values.output ?? (format === "png" ? `out/${name}-frames` : `out/${name}.${format}`));
+  if (values.quality !== undefined && !["low", "medium", "high", "max"].includes(values.quality)) {
+    throw new ReelError("usage", `--quality is low, medium, high or max (got ${values.quality})`);
+  }
+  if (values.alpha && values["no-alpha"]) throw new ReelError("usage", "--alpha or --no-alpha, not both");
+  if ((values.alpha || values["no-alpha"]) && format !== "webm") throw new ReelError("usage", "--alpha is for a WebM render (-o out.webm)");
+  if (values.fps !== undefined && format !== "gif") throw new ReelError("usage", "--fps is for a GIF render (-o out.gif)");
+  if (values.scale !== undefined && format !== "gif" && format !== "png") throw new ReelError("usage", "--scale is for a GIF or a PNG sequence");
   const concurrency = values.concurrency ?? "auto";
   const video = {
     output,
+    format,
     acceleration: values.hw ? "hardware" : "software",
-    bitrate: bits(values.bitrate ?? "8M", "bitrate"),
+    // A bitrate named wins; a quality preset sets one from the picture's size; else 8M.
+    bitrate: values.bitrate !== undefined ? bits(values.bitrate, "bitrate") : values.quality ? undefined : 8e6,
+    quality: values.quality,
+    alpha: values.alpha ? true : values["no-alpha"] ? false : undefined,
+    scale: values.scale !== undefined ? scaleOf(values.scale) : undefined,
+    fps: values.fps !== undefined ? num(values.fps, "fps", 1, 60) : undefined,
     audioBitrate: bits(values["audio-bitrate"] ?? "192k", "audio-bitrate"),
     concurrency: concurrency === "auto" ? "auto" : int(concurrency, "concurrency", 1),
     deterministic: values.deterministic,
@@ -246,6 +268,38 @@ function renderRequest(base, name, values) {
     ...frameRange(values.frames),
   };
   return { cmd: "render", ...base, video };
+}
+
+/**
+ * What a render writes, from -o's ending or --format (which must agree): mp4, webm, gif, or png for
+ * a folder of numbered frames (an output with no ending, or ending in a slash). Default mp4.
+ */
+export function renderFormat(output, format) {
+  if (format !== undefined && !["mp4", "webm", "gif", "png"].includes(format)) {
+    throw new ReelError("usage", `--format is mp4, webm, gif or png (got ${format})`);
+  }
+  if (output === undefined) return format ?? "mp4";
+  const folder = /[\\/]$/.test(output) || extname(output) === "";
+  const ext = folder ? "png" : extname(output).slice(1).toLowerCase();
+  const byName = ["mp4", "webm", "gif", "png"].includes(ext) && (ext !== "png" || folder) ? ext : null;
+  if (!byName || (format !== undefined && byName !== format)) {
+    throw new ReelError(
+      "output-invalid",
+      format === "png" || ext === "png"
+        ? `a PNG sequence is written into a folder: give -o a folder, like out/frames/ (got ${output})`
+        : format
+          ? `--format ${format} writes a .${format} file (got ${output})`
+          : `a render writes .mp4, .webm, .gif, or a folder of PNG frames (got ${output})`,
+    );
+  }
+  return byName;
+}
+
+/** A scale from 0.5 or 50%: 0.05 to 1. */
+function scaleOf(v) {
+  const n = v.endsWith("%") ? Number(v.slice(0, -1)) / 100 : Number(v);
+  if (!Number.isFinite(n) || n < 0.05 || n > 1) throw new ReelError("usage", `bad --scale ${v} (0.05 to 1, or 5% to 100%)`);
+  return n;
 }
 
 /** Prints the result of a still, sheet, check or render as the CLI does; returns the exit code. */

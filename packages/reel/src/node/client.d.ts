@@ -34,6 +34,12 @@ export interface FastValues {
   watch?: boolean;
   hw?: boolean;
   sw?: boolean;
+  format?: string;
+  quality?: string;
+  scale?: string;
+  fps?: string;
+  alpha?: boolean;
+  "no-alpha"?: boolean;
   bitrate?: string;
   "audio-bitrate"?: string;
   concurrency?: string;
@@ -93,6 +99,8 @@ export function replyError(reply: Reply): ReelError;
 export function startDaemon(socket: string, cwd: string, args: string[], logFile: string): Promise<void>;
 export const fastOptions: Record<FastCommand, NonNullable<ParseArgsConfig["options"]>>;
 export function bits(value: string, flag: string): number;
+/** What a render writes, from -o's ending or --format: mp4, webm, gif, or png (a folder of frames). */
+export function renderFormat(output: string | undefined, format: string | undefined): "mp4" | "webm" | "gif" | "png";
 export function publicDirOf(entryAbs: string, flag: string | undefined): string | null;
 export function frameRange(value: string | undefined): { from?: number; to?: number };
 export function fastRequest(command: FastCommand, entry: string | undefined, values: FastValues): FastRequest;

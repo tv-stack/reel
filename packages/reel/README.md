@@ -128,7 +128,10 @@ reel studio                      # every composition under this folder
 
 A desktop editor in the browser that edits the composition's own source. It has the layers, a live
 preview to drag them on, a timeline to move and trim sequences and sounds, an inspector, a code
-pane, and an export dialog (MP4, still, sheet). Plain values and values from imported JSON files are
+pane, and an export dialog (MP4, WebM with alpha, animated GIF, PNG frames, still, sheet, each
+with a quality preset). Assets and image or video clips on the timeline show thumbnails, and the
+preview's quality (full, 1/2, 1/4) draws fewer pixels on heavy compositions while every coordinate
+stays the video's. Plain values and values from imported JSON files are
 edited in place; computed ones are read-only and say why. A drag writes the source once, when it
 ends. Undo goes through edits and saved code alike. A file changed by another program is never
 overwritten without asking. English and Vietnamese, dark and light. The guide, with every key, is
@@ -173,8 +176,8 @@ Both run until ctrl-c, and need no daemon. The page is in
 `src/studio/` (`protocol.ts`, the types it shares with the studio app; `ui.ts`, the page; `frame.ts`, the player frame with
 `inspect`, transient prop `override`, and canvas `capture`); `window.__studio` holds its state
 for tests and scripts. Its server (`src/node/preview.ts` and `src/node/studio/`) also exposes
-`/api/inspect`, `/api/file`, `/api/patch`, `/api/assets`, and `/api/render` (still, sheet, and
-MP4 export with SSE progress and cancel). What a client of them must know:
+`/api/inspect`, `/api/file`, `/api/patch`, `/api/assets`, and `/api/render` (MP4, WebM, GIF,
+PNG frames, still and sheet exports with SSE progress and cancel). What a client of them must know:
 
 - **Only this machine.** A request whose `Host` is not `localhost`, `127.0.0.1` or `[::1]`, or
   whose `Origin` is another website's, gets a 403 (`origin-forbidden`). Only pages of this machine
@@ -187,9 +190,14 @@ MP4 export with SSE progress and cancel). What a client of them must know:
   that file's `etag` and the source's as `sourceEtag`. Send `dataEtag` (in the prop's `/api/inspect`
   entry) to check the JSON file too.
 - **Limits.** A body over 10 MB (200 MB for an asset) gets a 413 (`payload-too-large`).
-- **Renders.** `output` is an `.mp4` for a video, a `.png`, `.jpg` or `.webp` for a still or a
-  sheet. The file is written beside it and moved into place when it is done, so a cancelled or
-  failed render leaves the last export as it was. Each job has a browser of its own: several run at
+- **Renders.** `kind` is `video` (an `.mp4`), `webm` (a `.webm`; `alpha: false` drops
+  transparency), `gif` (a `.gif`; `fps`, `scale`), `sequence` (a folder of PNG frames; `scale`),
+  `still` or `sheet` (a `.png`, `.jpg` or `.webp`). `quality` (`low`, `medium`, `high`, `max`)
+  sets the bitrate of an MP4 or WebM (a `bitrate` named wins), the colors of a GIF, or a JPEG or
+  WebP still's quality. A wrong ending, scale, fps or preset is a 400 (`output-invalid`,
+  `usage`). The file (or folder) is written beside it and moved into place when it is done, so a
+  cancelled or failed render leaves the last export as it was; a sequence replaces only the
+  `frame-*.png` files of its folder. Each job has a browser of its own: several run at
   once, and cancelling one does not touch the others.
 - **Series.** The start of a `<Series.Sequence>` or `<TransitionSeries.Sequence>` comes from its
   series: setting its `from` gives a 422 (`unsupported`).
@@ -197,10 +205,11 @@ MP4 export with SSE progress and cancel). What a client of them must know:
 ## The CLI
 
 ```
-reel render <entry> [-o out.mp4] [--hw | --sw] [--bitrate 8M] [--audio-bitrate 192k]
+reel render <entry> [-o out.mp4|out.webm|out.gif|frames/] [--format mp4|webm|gif|png]
+                    [--quality low|medium|high|max] [--hw | --sw] [--bitrate 8M] [--audio-bitrate 192k]
                     [--concurrency auto | N] [--deterministic] [--content detail] [--frames a:b]
-                    [--no-daemon] [--json]
-reel still  <entry> [--frame N] [-o out.png|.jpg|.webp] [--watch] [--no-daemon] [--json]
+                    [--scale 0.5] [--fps 15] [--alpha | --no-alpha] [--no-daemon] [--json]
+reel still  <entry> [--frame N] [-o out.png|.jpg|.webp] [--quality high] [--watch] [--no-daemon] [--json]
 reel sheet  <entry> [--count 12 | --every N | --frames 0,30,90 | --frames a:b] [--columns 4]
                     [--tile-width 480] [--guides] [-o sheet.jpg|.png|.webp] [--watch] [--json]
 reel check  <entry> [--sheet [-o sheet.jpg]] [--step N] [--frames a:b] [--title-safe 90]
@@ -215,9 +224,14 @@ reel stop           # stops this folder's daemon
 
 | Option | What | Default |
 | --- | --- | --- |
-| `-o, --output` | Output file (check: the sheet's, and implies `--sheet`) | `out/<entry>.mp4`, `out/<entry>-<N>.png`, `out/<entry>-sheet.jpg` |
+| `-o, --output` | Output file (check: the sheet's, and implies `--sheet`). render: `.mp4`, `.webm`, `.gif`, or a folder (no ending, or a trailing `/`) for PNG frames: see [Formats](#formats-mp4-webm-gif-png-frames) | `out/<entry>.mp4`, `out/<entry>-<N>.png`, `out/<entry>-sheet.jpg` |
+| `--format` | render: `mp4`, `webm`, `gif` or `png` when `-o` does not say (it must agree with `-o`'s ending) | from `-o`, else `mp4` |
+| `--quality` | render: `low`, `medium`, `high` or `max`: the bitrate from the picture's size (MP4, WebM: 0.04 to 0.26 bits per pixel per frame; `high` is about 8M at 1080p30) or a GIF's colors (32, 64, 128, 256). still: a JPEG or WebP's quality (0.6 to 1) | `--bitrate`'s default; GIF `high`; still 0.92 |
+| `--scale` | render: a GIF's or PNG sequence's size, `0.05` to `1` or `5%` to `100%` | GIF: 640 px wide at most; PNG: `1` |
+| `--fps` | render: a GIF's frames per second (at most the video's) | `15` |
+| `--alpha`, `--no-alpha` | render: a WebM keeps or drops the picture's transparency | kept when the background has any |
 | `--sw` / `--hw` | Software H.264 (OpenH264) or hardware (VideoToolbox on macOS; never deterministic): see [Rendering](#rendering-parallel-software-or-hardware) | `--sw` |
-| `--bitrate` | Video bits per second (`k`, `M`) | `8M` |
+| `--bitrate` | Video bits per second (`k`, `M`); wins over `--quality` | `8M` |
 | `--audio-bitrate` | Audio bits per second | `192k` |
 | `--concurrency` | Runs of frames encoded at once (one encoder each), joined into one file without encoding again | `auto` (see [Rendering](#rendering-parallel-software-or-hardware)) |
 | `--deterministic` | The same bytes on every run, whatever `--concurrency` (software only): each run in a fresh page | off |
@@ -345,6 +359,21 @@ camera-like motion. Measured on an M2 against a reference at 60 Mbit/s (`bench/R
 Use `detail` for motion graphics, titles, charts and slides, where file size matters (uploads,
 pages); keep `default` for videos made mostly of footage and photos.
 
+### Formats: MP4, WebM, GIF, PNG frames
+
+`reel render` writes what `-o` ends in:
+
+| Output | What | Notes |
+| --- | --- | --- |
+| `out.mp4` | H.264 and AAC (or Opus) | Every option above: parallel runs, `--hw`, `--deterministic`, `--content` |
+| `out.webm` | VP9 and Opus | Software only (`--hw` is a `usage` error). With a transparent `background` (`#rrggbbaa` below `ff`, or `"transparent"`) every frame carries its alpha as a second VP9 picture (WebM's alpha side data), which browsers play as transparency; `--no-alpha` drops it. Parallel runs as MP4 |
+| `out.gif` | Animated GIF, looping | Frames picked at `--fps` (default 15) with delays that add up to the video's length, each frame its own palette (median cut; `--quality` sets 32 to 256 colors, default 128), a pixel under half opaque transparent. `--scale` (default 640 px wide at most). No sound |
+| `frames/` | One PNG per frame: `frame-00000.png`, numbered by the frame | RGBA, so a transparent background stays transparent; `--scale`. Earlier `frame-*.png` files in the folder are removed first, other files stay. No sound |
+
+The composition draws the same pixels in each: a GIF or PNG sequence is drawn frame by frame in
+one page and read back as pixels (never a screenshot). With a transparent background the canvas
+keeps its alpha channel; an opaque one draws exactly as before.
+
 **Environment.** `REEL_CHROME` (browser binary), `REEL_DEBUG=1` (print the page's console).
 
 ## Core API (`@js-stack/reel`)
@@ -361,7 +390,7 @@ Checks a composition and returns it.
 | `width`, `height` | Even positive integers |
 | `fps` | Frames per second (> 0) |
 | `durationInFrames` | Positive integer |
-| `background?` | `#rrggbb`, `#rrggbbaa` or `0xRRGGBBAA`. Default black |
+| `background?` | `#rrggbb`, `#rrggbbaa` or `0xRRGGBBAA` (alpha below `ff`, or `"transparent"`: transparent in a WebM, a GIF and PNG frames). Default black |
 | `audio?` | `AudioTrack[]`, mixed into the video's soundtrack |
 | `textOverflow?` | `"warn"` (default) or `"error"`: what a text that does not fit does to a render |
 | `content?` | `"default"` or `"detail"`: what the H.264 encoder is tuned for (see [Content](#content-default-or-detail)); `--content` overrides it |

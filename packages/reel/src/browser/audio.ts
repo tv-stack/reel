@@ -110,16 +110,17 @@ export interface AudioEncodeResult {
   description: Uint8Array | null;
 }
 
-/** Encodes a mixed buffer (AAC if the browser can, else Opus); `emit` gets the packets in order. */
+/** Encodes a mixed buffer (AAC if the browser can, else Opus; Opus only with `opus`, as WebM needs); `emit` gets the packets in order. */
 export async function encodeAudio(
   buffer: AudioBuffer,
   bitrate: number,
   emit: (packets: EncodedAudio[]) => void | Promise<void>,
+  opus = false,
 ): Promise<AudioEncodeResult> {
   const base = { sampleRate: buffer.sampleRate, numberOfChannels: buffer.numberOfChannels, bitrate };
   let codec: AudioEncodeResult["codec"] = "aac";
   let config: AudioEncoderConfig = { ...base, codec: "mp4a.40.2" };
-  if (!(await AudioEncoder.isConfigSupported(config)).supported) {
+  if (opus || !(await AudioEncoder.isConfigSupported(config)).supported) {
     codec = "opus";
     config = { ...base, codec: "opus" };
     if (!(await AudioEncoder.isConfigSupported(config)).supported) {

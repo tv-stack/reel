@@ -69,6 +69,11 @@ const SETTLE = 8000;
 
 export type Studio = ReturnType<typeof createStudio>;
 
+/** The share of the video's pixels the preview draws: full, half or a quarter (in each direction). */
+export type PreviewQuality = 1 | 0.5 | 0.25;
+export const PREVIEW_QUALITIES: readonly PreviewQuality[] = [1, 0.5, 0.25];
+export const isPreviewQuality = (v: unknown): v is PreviewQuality => v === 1 || v === 0.5 || v === 0.25;
+
 export function createStudio(o: StudioOptions) {
   const { api, audio } = o;
   const local = o.local ?? true;
@@ -83,6 +88,8 @@ export function createStudio(o: StudioOptions) {
   const playing = cell(false);
   const loop = stored("reel-studio.loop", true, isBoolean);
   const safeArea = stored("reel-studio.safeArea", false, isBoolean);
+  /** The share of the video's pixels the player draws (1, 1/2, 1/4): lower is lighter on heavy compositions. */
+  const previewQuality = stored<PreviewQuality>("reel-studio.previewQuality", 1, isPreviewQuality);
   const volume = stored("reel-studio.volume", 1, isNumber);
   const muted = stored("reel-studio.muted", false, isBoolean);
   audio?.setMaster(clamp(volume.now(), 0, 1), muted.now());
@@ -305,7 +312,7 @@ export function createStudio(o: StudioOptions) {
             first?.();
           }
         },
-      });
+      }, { scale: previewQuality.now() });
       if (stale()) return opened.close();
       error.set(null);
       config.set(opened.config);
@@ -1479,6 +1486,29 @@ export function createStudio(o: StudioOptions) {
   }
 
   /** Opens a composition: its player, its file in the code pane, its assets. */
+  /** Draws the preview at another share of the video's pixels: the player opens again at that scale, on the same frame. */
+  function setPreviewQuality(next: PreviewQuality): void {
+    if (!isPreviewQuality(next) || next === previewQuality.now()) return;
+    previewQuality.set(next);
+    const info = current();
+    if (info && info.version > 0) void load(info);
+  }
+
+  /** The address of a public file (`/poster.jpg`) as the studio page can load it: from the open composition's player folder. */
+  const assetUrl = (src: string): string | null => {
+    const base = current()?.url;
+    if (!src) return null;
+    if (/^(data|https?):/i.test(src)) return src;
+    // The player's own sources (blurs as blob: URLs, SVG and video frames) live only in its page.
+    if (/^[a-z][a-z\d+.-]*:/i.test(src)) return null;
+    if (!base) return null;
+    try {
+      return new URL(src.replace(/^\/+/, ""), base).href;
+    } catch {
+      return null;
+    }
+  };
+
   async function open(id: string): Promise<void> {
     const info = compositions.now().find((c) => c.id === id);
     if (!info || currentId.now() === id) return;
@@ -1603,6 +1633,9 @@ export function createStudio(o: StudioOptions) {
     playing,
     loop,
     safeArea,
+    previewQuality: previewQuality as Cell<PreviewQuality>,
+    setPreviewQuality,
+    assetUrl,
     volume,
     muted,
     selected,

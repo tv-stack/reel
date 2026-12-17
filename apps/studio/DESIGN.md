@@ -122,8 +122,8 @@ Sizes come from tv-ui's desktop scale: `sm` 12/16 (rows, labels), `md` 14/20 (bo
   exactly as wide as an unbordered one and rows line up. The picture's frame and the selection's
   frame use `offset: 0`, on the edge of what they surround.
 - **Spacing:** tv-ui's `spacing`: `xs` 4, `sm` 8, `md` 12, `lg` 20, `xl` 32.
-- **Shell sizes (`metrics`):** top bar 40, transport 36, panel header 32, row 24, asset row 38,
-  ruler 24, track 26, splitter grab area 5 (its line 1px in the middle), dialog 480 wide with 24
+- **Shell sizes (`metrics`):** top bar 40, transport 36, panel header 32, row 24, asset row 38
+  (with a 30×30 thumbnail, `assetThumb`), ruler 24, track 26, splitter grab area 5 (its line 1px in the middle), dialog 480 wide with 24
   padding, dot grid step 14.
 - **Dialogs:** titles are centered (`titleAlign="center"`) and every dialog uses tv-ui's top
   drag-to-close pill (`dragToClose()`).
@@ -176,6 +176,41 @@ are selected). While dragging or resizing, smart snap guides draw crisp 1px `loo
 aligned edges and centers (hold `Alt` to bypass). When the safe-area overlay is toggled on, action-safe
 (90%) and title-safe (80%) 1px dashed guides render in one live texture (`look.safeAction` and
 `look.safeTitle`) over the picture.
+
+## Thumbnails
+
+Pictures of the user's files are content, not chrome, so they are the only full-color things in the
+panels besides the preview. Each sits in a square box (`radius` 0) with a 1px `look.frame` border on
+a `muted` fill while it loads, and is drawn with `fit="cover"`.
+
+- **Assets:** a 30×30 thumbnail (`metrics.assetThumb`) at the start of each row: the image itself,
+  a frame of a video (taken once near its start, as a small JPEG, and shared by every row and clip
+  that shows the file), or the kind's vector `<Icon>` for sounds, fonts, data, other files and a
+  picture that cannot load.
+- **Timeline clips:** an image or video clip (or a sequence, by the first picture inside it) that is
+  wide enough for a thumbnail and its name starts with a crisp thumbnail at the clip's inner height
+  (19px; as wide as the picture's shape, 0.75:1 to 2.4:1), then the same picture repeated as a strip
+  at alpha 0.28 under the name, at most 48 tiles, each 1px apart. The name moves past the first tile.
+- Pictures only the player can draw (blurs, SVG, a video's decoded frames) show no thumbnail.
+- In the static demo, files resolve from each composition's player folder, the same as the player's.
+
+## The preview quality
+
+A compact `Select` in the transport bar (64 wide, sm) sets how many pixels the player draws:
+**Full**, **1/2** or **1/4** of each side. The picture keeps its place and size in the pane (the
+live texture is stretched with `fit="fill"`), so the frame, the selection, the handles, snap guides
+and the safe area stay exactly where they were: every coordinate is still the video's. The choice
+is kept for the next visit.
+
+## Export
+
+The dialog's tabs, one per kind, in a `pill` `Tabs` row: **Video** (MP4), **WebM**, **GIF**,
+**PNG frames**, **Still**, **Sheet**. Under the tabs, a one-line note on what the kind makes, the
+output field (**Folder** for PNG frames), then the kind's options as half-width `Select`s and number
+fields in rows of two: frames and **Quality** (Low, Medium, High, Maximum); then for Video what it is
+made for, for WebM the **Background** (keep transparency or opaque), for GIF frames per second and
+**Size** (full, half, quarter), for PNG frames **Size**. A running job shows its frames, a `Progress`
+bar and **Stop**; Export is disabled while a job runs.
 
 ## The timeline
 

@@ -14,20 +14,30 @@ is no project file. For a plain player without the editor, use [`reel preview`](
 
 ## The window
 
-- **Layers, assets and files**, on the left. Layers are listed front-most first. Press one to select it;
-  the selection is the same in the preview, the timeline, the inspector and the code. The eye hides
-  a layer, `+` adds a text, a box or a sequence. Assets are the files in `public/`: upload them with
-  the button or drop them on the window, then add a picture as a layer or a sound to the audio.
-  Files lists the composition's source and data files as a tree; press a file to open or switch to
-  its tab in the code pane.
-- **The preview**, in the middle, shows the frames the render will have. Drag a layer to move it;
-  `shift` keeps it on one axis. The wheel moves the picture once it is zoomed, and a pinch or
-  `ctrl` with the wheel zooms it.
-- **The timeline** has a row for each layer, with sequences and sounds in shared rows. Drag the
-  ruler to scrub. Drag a sequence or a sound to move it, or its edge to trim it. Edges catch the
-  playhead and the other clips; the magnet turns that off.
-- **The inspector** has the selected layer's props. With nothing selected it has the video's own:
-  size, frames, frame rate, background.
+- **Layers, assets and files**, on the left. Layers are listed front-most first. Press one to select it,
+  or `Shift+Click` to select multiple layers; the selection is the same in the preview, the timeline,
+  the inspector and the code. The eye hides a layer, `+` adds a text, a box or a sequence. Assets are
+  the files in `public/`: upload them with the button or drop them on the window, then add a picture
+  as a layer or a sound to the audio. Files lists the composition's source and data files as a tree;
+  press a file to open or switch to its tab in the code pane.
+- **The preview**, in the middle, shows the frames the render will have, with synced Web Audio
+  playback (and a master volume/mute control in the transport bar). Click or `Shift+Click` to select
+  one or more layers, drag to move them together, or drag a corner handle to resize (`Shift` preserves
+  the width/height aspect ratio). While dragging or resizing, **smart snap guides** catch stage edges,
+  stage center, and sibling edges/centers with 1px blue alignment lines (hold `Alt`/`Option` to bypass).
+  Toggle the **safe area** overlay (`G` or transport button) to show 90% action-safe and 80% title-safe
+  guides. The wheel moves the picture once it is zoomed, and a pinch or `ctrl` with the wheel zooms it.
+- **The timeline** has a row for each layer, with sequences and sounds in shared rows and decoded
+  audio waveforms drawn inside audio clips. Each track header has **Lock** (prevents dragging, trimming,
+  moving, and splitting) and **Mute** (silences audio playback or hides layer output in preview without
+  editing source) buttons. Drag the ruler to scrub, double-click the ruler or press `M` to add named,
+  colored **markers** (click a marker to seek, double-click to edit or remove). Select a sequence or
+  audio clip and press `B` (or click the **Split** button) to split it cleanly at the playhead in one
+  undo step. Drag a sequence or a sound to move it, or its edge to trim it; edges catch the playhead,
+  markers, and other clips (the magnet turns snapping off).
+- **The inspector** has **Quick Align** buttons (Left, Center H, Right, Top, Middle V, Bottom — against
+  the stage for one layer or against the combined selection bounds for multiple layers) and the selected
+  layer's props. With nothing selected it has the video's own: size, frames, frame rate, background.
 - **The code** shows open files (`scene.ts`, `data.json`, and local modules) as closeable tabs
   across its header, with syntax colors, line numbers, object-aware soft wrapping, a **Format**
   button (for `.ts`, `.tsx`, and `.json`), a docked file list toggle, and the problems `reel check`
@@ -94,6 +104,12 @@ a stop button. Files go to `out/` next to the composition unless you name anothe
 | `delete` | Delete the selected layer |
 | `+` `-` `F` | Zoom the timeline in, out, or to fit |
 | `S` | Snapping |
+| `B` / `ctrl` or `⌘` + `B` | Split the selected sequence or audio clip at the playhead |
+| `M` | Add or remove a timeline marker at the playhead |
+| `G` | Toggle safe area guides |
+| `Shift+Click` | Multi-select layers on the preview or in Layers |
+| `Shift` + corner drag | Resize while preserving aspect ratio |
+| `Alt` + drag | Temporarily bypass stage/timeline snapping |
 | `tab` | Next pane; with `shift`, the one before |
 | Arrows, on the preview | Move the layer by 1 px; with `shift`, 10 px |
 | `alt` + `←` `→`, on the timeline | Move the clip by a frame; with `shift`, trim its end |
@@ -103,7 +119,7 @@ While you type in the code, `tab` indents. Press `esc` first to leave the text.
 
 ## Limits
 
-- The preview plays no sound. Export a range to hear it.
+- Preview audio uses the browser's Web Audio API; if a browser tab has not had a click yet, press Play once to unlock audio playback.
 - It needs a browser with WebGL.
 - The studio answers this machine only: a request from another website or under another host name
   gets a 403. Open it at `localhost` or `127.0.0.1`.

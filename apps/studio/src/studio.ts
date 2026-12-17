@@ -3,12 +3,14 @@
 // code pane's text, exports. The panels read the cells and call the methods; nothing here draws.
 import { ApiError, isConflict, type Etags, type StudioApi } from "./api/client.ts";
 import type { Asset, CheckReport, CompositionInfo, CreateCompositionRequest, PatchOp, PatchResult, PropBinding, ReelProblem, RenderJob, RenderRequest, SceneNode, SourceTarget, StudioConfig, StudioEvent } from "./api/types.ts";
-import { cell, isBoolean, stored, type Cell } from "./lib/cell.ts";
+import { cell, isBoolean, isNumber, stored, type Cell } from "./lib/cell.ts";
 import { emptyHistory, forget, record, redone, redoPlan, undone, undoPlan, type FileChange, type History } from "./model/history.ts";
-import { groupWrites } from "./model/props.ts";
-import { indexScene, matchItems, mergeSnapshot, type Clip, type Item, type SceneIndex } from "./model/scene.ts";
-import { audioProps, clamp, stepFrame, type Span } from "./model/time.ts";
+import { clipLocks, dragLocks, groupWrites } from "./model/props.ts";
+import { buildTracks, indexScene, matchItems, mergeSnapshot, type Clip, type Item, type SceneIndex } from "./model/scene.ts";
+import { alignRects, type AlignOp } from "./model/stage.ts";
+import { audioProps, clamp, splitAudioProps, splitSpan, stepFrame, type MarkerColor, type Span, type TimelineMarker } from "./model/time.ts";
 import { t as translate } from "./i18n/index.ts";
+import type { AudioEngine, WaveformData } from "./player/audio.ts";
 import type { openPlayer as OpenPlayer, Player } from "./player/bridge.ts";
 
 /** One write of an edit, with the versions of the files it was made from. */
@@ -25,7 +27,7 @@ export interface Notice {
   key: NoticeKey;
   detail?: string;
 }
-export type NoticeKey = "saved" | "created" | "editFailed" | "undoFailed" | "exportDone" | "exportFailed" | "exportCancelled" | "uploaded" | "uploadFailed" | "offline" | "nothingToUndo" | "nothingToRedo" | "fixErrorFirst" | "copied" | "demo" | "formatFailed";
+export type NoticeKey = "saved" | "created" | "editFailed" | "undoFailed" | "exportDone" | "exportFailed" | "exportCancelled" | "uploaded" | "uploadFailed" | "offline" | "nothingToUndo" | "nothingToRedo" | "fixErrorFirst" | "copied" | "demo" | "formatFailed" | "cannotSplit" | "trackLocked";
 
 /** A question only the user can answer, shown as a dialog until it is. */
 export type Question =
@@ -51,6 +53,8 @@ export interface StudioOptions {
   openPlayer: typeof OpenPlayer;
   /** Draws a frame's pixels in the preview. It owns the bitmap. */
   show(bitmap: ImageBitmap): void;
+  /** Optional Web Audio engine for synced preview playback and waveform extraction. */
+  audio?: AudioEngine;
   /** Milliseconds, and a callback before the next frame: the page's clock, or a test's. */
   now?: () => number;
   nextFrame?: (callback: () => void) => void;
@@ -66,7 +70,7 @@ const SETTLE = 8000;
 export type Studio = ReturnType<typeof createStudio>;
 
 export function createStudio(o: StudioOptions) {
-  const { api } = o;
+  const { api, audio } = o;
   const local = o.local ?? true;
   const now = o.now ?? (() => performance.now());
   const nextFrame = o.nextFrame ?? ((f: () => void) => void requestAnimationFrame(f));
@@ -78,8 +82,14 @@ export function createStudio(o: StudioOptions) {
   const frame = cell(0);
   const playing = cell(false);
   const loop = stored("reel-studio.loop", true, isBoolean);
-  /** The selected item's key, or an audio clip's (`audio:0`). */
+  const safeArea = stored("reel-studio.safeArea", false, isBoolean);
+  const volume = stored("reel-studio.volume", 1, isNumber);
+  const muted = stored("reel-studio.muted", false, isBoolean);
+  audio?.setMaster(clamp(volume.now(), 0, 1), muted.now());
+  /** The primary selected item's key, or an audio clip's (`audio:0`). */
   const selected = cell<string | null>(null);
+  /** All selected keys (supports Shift+Click multi-select on Stage and Layers). */
+  const selection = cell<readonly string[]>([]);
   /** The version's own error: it does not build, start or draw. The last good picture stays. */
   const error = cell<ReelProblem | null>(null);
   const report = cell<CheckReport | null>(null);
@@ -89,6 +99,14 @@ export function createStudio(o: StudioOptions) {
   const live = cell<ReadonlyMap<string, Record<string, unknown>>>(new Map());
   /** Per-node preview visibility overrides for multi-node helper children (`sharedSourceCount > 1`). */
   const hiddenOverrides = cell<ReadonlyMap<string, boolean>>(new Map());
+  /** Track keys currently locked in the timeline (prevents dragging/trimming/moving/splitting). */
+  const lockedTracks = cell<ReadonlySet<string>>(new Set());
+  /** Track keys currently muted in the timeline (silences audio tracks or hides layer tracks in preview). */
+  const mutedTracks = cell<ReadonlySet<string>>(new Set());
+  /** Named/colored cue markers on the timeline ruler for the open composition. */
+  const markers = cell<readonly TimelineMarker[]>([]);
+  /** Decoded waveform peaks keyed by audio track `src`. */
+  const waveforms = cell<ReadonlyMap<string, WaveformData>>(new Map());
   const history = cell<History>(emptyHistory);
   const busy = cell(false);
   const code = cell<CodeFile | null>(null);
@@ -107,11 +125,55 @@ export function createStudio(o: StudioOptions) {
   const histories = new Map<string, History>();
   const codes = new Map<string, CodeFile>();
   const openTabsById = new Map<string, readonly string[]>();
+  const lockedTracksById = new Map<string, ReadonlySet<string>>();
+  const mutedTracksById = new Map<string, ReadonlySet<string>>();
+  const markersById = new Map<string, readonly TimelineMarker[]>();
+  let nextMarkerId = 1;
   let player: Player | null = null;
   /** The version the player shows, and the one being opened. */
   let version = -1;
   let opening = 0;
   let sceneVersion = -1;
+
+  const markerStorageKey = (comp: CompositionInfo | null) => (comp ? `reel-studio.markers.${comp.name}` : null);
+  const loadMarkersFor = (comp: CompositionInfo): readonly TimelineMarker[] => {
+    const cached = markersById.get(comp.id);
+    if (cached) return cached;
+    const key = markerStorageKey(comp);
+    if (key) {
+      try {
+        const raw = globalThis.localStorage?.getItem(key);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            const valid = parsed.filter(
+              (m): m is TimelineMarker =>
+                !!m && typeof m === "object" && typeof m.id === "string" && typeof m.frame === "number" && typeof m.label === "string" && typeof m.color === "string",
+            );
+            markersById.set(comp.id, valid);
+            return valid;
+          }
+        }
+      } catch {
+        // Ignore storage errors.
+      }
+    }
+    return [];
+  };
+  const saveMarkers = (next: readonly TimelineMarker[]) => {
+    const id = currentId.now();
+    const comp = current();
+    if (id) markersById.set(id, next);
+    markers.set(next);
+    const key = markerStorageKey(comp);
+    if (key) {
+      try {
+        globalThis.localStorage?.setItem(key, JSON.stringify(next));
+      } catch {
+        // Ignore storage errors.
+      }
+    }
+  };
 
   /** Counts how many nodes in `scene` come from the same source call site (`file:line:column`). */
   const sharedSourceCount = (scene: SceneIndex, item: Item): number => {
@@ -124,15 +186,51 @@ export function createStudio(o: StudioOptions) {
     }
     return count;
   };
-  /** Applies active per-node preview visibility overrides to `target`. */
-  const applyHiddenOverrides = (target: Player | null, scene: SceneIndex | null) => {
-    if (!target || !scene || !hiddenOverrides.now().size) return;
-    const list: { nodeId: number; props: Record<string, unknown> }[] = [];
+  /** Audio track indices currently muted via timeline track mute buttons. */
+  const mutedAudioIndices = (scene: SceneIndex | null): Set<number> => {
+    const out = new Set<number>();
+    const mutedSet = mutedTracks.now();
+    if (!scene || !mutedSet.size) return out;
+    for (const track of buildTracks(scene)) {
+      if (track.kind !== "audio" || !mutedSet.has(track.key)) continue;
+      for (const clip of track.clips) if (clip.audioIndex >= 0) out.add(clip.audioIndex);
+    }
+    return out;
+  };
+  /** Node IDs belonging to muted layer tracks (hidden in preview without editing source). */
+  const mutedLayerNodeIds = (scene: SceneIndex | null): Set<number> => {
+    const out = new Set<number>();
+    const mutedSet = mutedTracks.now();
+    if (!scene || !mutedSet.size) return out;
+    for (const track of buildTracks(scene)) {
+      if (track.kind !== "layer" || !mutedSet.has(track.key)) continue;
+      for (const clip of track.clips) if (clip.item) out.add(clip.item.node.id);
+    }
+    return out;
+  };
+  /** Whether `itemKey` (or an ancestor sequence/layer track containing it) is locked on the timeline. */
+  const isItemLocked = (itemKey: string, scene: SceneIndex | null = index.now()): boolean => {
+    const locked = lockedTracks.now();
+    if (!scene || !locked.size) return false;
+    for (const track of buildTracks(scene)) {
+      if (!locked.has(track.key)) continue;
+      for (const clip of track.clips) {
+        if (clip.key === itemKey || (!itemKey.startsWith("audio:") && itemKey.startsWith(`${clip.key}.`))) return true;
+      }
+    }
+    return false;
+  };
+  /** Applies active per-node visibility overrides + muted layer track overrides to `target`. */
+  const applyPreviewOverrides = (target: Player | null, scene: SceneIndex | null) => {
+    if (!target || !scene) return;
+    const byId = new Map<number, boolean>();
     for (const [k, hidden] of hiddenOverrides.now()) {
       const item = scene.byKey.get(k);
-      if (item) list.push({ nodeId: item.node.id, props: { hidden } });
+      if (item) byId.set(item.node.id, hidden);
     }
-    if (list.length) target.override(list);
+    for (const id of mutedLayerNodeIds(scene)) byId.set(id, true);
+    if (!byId.size) return;
+    target.override([...byId.entries()].map(([nodeId, hidden]) => ({ nodeId, props: { hidden } })));
   };
   const current = (): CompositionInfo | null => compositions.now().find((c) => c.id === currentId.now()) ?? null;
   const say = (key: NoticeKey, tone: Notice["tone"] = "info", detail?: string) => notice.set({ key, tone, ...(detail ? { detail } : {}) });
@@ -240,10 +338,22 @@ export function createStudio(o: StudioOptions) {
     const after = indexScene(scene);
     if (before && written) {
       const moved = matchItems(before.all, after.all);
+      const remapKey = (k: string): string | null =>
+        k.startsWith("audio:") ? (Number(k.slice(6)) < scene.audioTracks.length ? k : null) : (moved.get(k) ?? null);
+      const prevSel = selection.now();
+      const nextSel = [...new Set(prevSel.map(remapKey).filter((k): k is string => k !== null))];
       const key = selected.now();
-      if (key && !key.startsWith("audio:")) selected.set(moved.get(key) ?? null);
-      else if (key && Number(key.slice(6)) >= scene.audioTracks.length) selected.set(null);
-      if (draft) draft.key = draft.key.startsWith("audio:") ? draft.key : (moved.get(draft.key) ?? draft.key);
+      const nextPrimary = key ? (remapKey(key) ?? nextSel.at(-1) ?? null) : null;
+      selected.set(nextPrimary);
+      selection.set(nextSel.length ? nextSel : nextPrimary ? [nextPrimary] : []);
+      if (draft) {
+        const remappedItems = new Map<string, Record<string, unknown>>();
+        for (const [k, props] of draft.items) {
+          const mapped = remapKey(k) ?? k;
+          remappedItems.set(mapped, props);
+        }
+        draft = { ...draft, items: remappedItems };
+      }
       const prevHidden = hiddenOverrides.now();
       if (prevHidden.size) {
         const remapped = new Map<string, boolean>();
@@ -254,13 +364,26 @@ export function createStudio(o: StudioOptions) {
         hiddenOverrides.set(remapped);
       }
       // Values written by now show in the scene itself; only the edit still going on stays on top.
-      live.set(new Map(draft ? [[draft.key, draft.props]] : []));
-      const item = draft && after.byKey.get(draft.key);
-      if (draft && item) from.override([{ nodeId: item.node.id, props: draft.props }]);
+      live.set(new Map(draft ? [...draft.items.entries()] : []));
+      if (draft) {
+        const overrides: { nodeId: number; props: Record<string, unknown> }[] = [];
+        for (const [k, props] of draft.items) {
+          const item = after.byKey.get(k);
+          if (item) overrides.push({ nodeId: item.node.id, props });
+        }
+        if (overrides.length) from.override(overrides);
+      }
     }
-    applyHiddenOverrides(from, after);
+    applyPreviewOverrides(from, after);
     sceneVersion = at;
     index.set(after);
+    const info = current();
+    if (info && audio && scene.audioTracks.length) {
+      audio.prepare(scene.audioTracks, info.url, (src, data) => {
+        if (currentId.now() !== id) return;
+        waveforms.update((m) => (m.get(src) === data ? m : new Map(m).set(src, data)));
+      });
+    }
   }
 
   /** Reads the scene again at the frame shown: places and values change with it. Merged while one is read. */
@@ -311,6 +434,14 @@ export function createStudio(o: StudioOptions) {
     if (shownAt.length > 2) fps.set(Math.round(((shownAt.length - 1) * 1000) / (t - shownAt[0]!)));
   }
 
+  const startAudioAt = (atFrame: number) => {
+    const c = config.now();
+    const info = current();
+    const scene = index.now();
+    if (!audio || !c || !info || !scene) return;
+    audio.play(scene.scene.audioTracks, info.url, atFrame, c.fps, c.durationInFrames, mutedAudioIndices(scene));
+  };
+
   let startedAt = 0;
   let startedFrom = 0;
   let turn = 0;
@@ -327,6 +458,7 @@ export function createStudio(o: StudioOptions) {
       at %= c.durationInFrames;
       startedAt = now();
       startedFrom = at;
+      startAudioAt(at);
     }
     if (at !== frame.now()) show(at);
     nextFrame(() => tick(mine));
@@ -345,25 +477,35 @@ export function createStudio(o: StudioOptions) {
     playing.set(true);
     const mine = ++turn;
     show(startedFrom);
+    startAudioAt(startedFrom);
     nextFrame(() => tick(mine));
   }
   function pause() {
     if (!playing.now()) return;
     playing.set(false);
     turn++;
+    audio?.stop();
     void refresh();
   }
-  function seek(at: number) {
+  function seek(at: number, opts?: { scrub?: boolean }) {
     const c = config.now();
     if (!c) return;
     const next = clamp(Math.round(at), 0, c.durationInFrames - 1);
     if (playing.now()) {
       startedFrom = next;
       startedAt = now();
+      startAudioAt(next);
     }
     if (next === frame.now()) return;
     show(next);
-    if (!playing.now()) refreshSoon();
+    if (!playing.now()) {
+      if (opts?.scrub && audio) {
+        const info = current();
+        const scene = index.now();
+        if (info && scene) audio.scrub(scene.scene.audioTracks, info.url, next, c.fps, mutedAudioIndices(scene));
+      }
+      refreshSoon();
+    }
   }
   function step(by: number) {
     const c = config.now();
@@ -454,7 +596,7 @@ export function createStudio(o: StudioOptions) {
     if (!id || !scene) return;
     const giveUp = () => {
       player?.clear();
-      applyHiddenOverrides(player, index.now());
+      applyPreviewOverrides(player, index.now());
       live.set(new Map());
     };
     if (error.now()) {
@@ -515,33 +657,90 @@ export function createStudio(o: StudioOptions) {
     await readCode();
   }
 
-  /** The edit in progress: shown in the player now, written by `commit`. */
-  let draft: { key: string; label: string; props: Record<string, unknown> } | null = null;
+  /** The edit in progress (one or more items): shown in the player now, written by `commit`. */
+  let draft: { items: Map<string, Record<string, unknown>>; label: string } | null = null;
   let draftTimer: ReturnType<typeof setTimeout> | undefined;
 
+  /** Shows new props for one or more items without writing them: a drag, resize, slider, typing. */
+  function previewMany(entries: readonly { key: string; props: Record<string, unknown> }[], label: string): void {
+    const scene = index.now();
+    if (!scene || !entries.length) return;
+    const nextKeys = new Set(entries.map((e) => e.key));
+    if (draft && (draft.items.size !== nextKeys.size || [...draft.items.keys()].some((k) => !nextKeys.has(k)))) {
+      commit();
+    }
+    clearTimeout(draftTimer);
+    const items = new Map<string, Record<string, unknown>>(draft?.items);
+    const overrides: { nodeId: number; props: Record<string, unknown> }[] = [];
+    let any = false;
+    for (const entry of entries) {
+      const item = scene.byKey.get(entry.key);
+      if (!item) continue;
+      any = true;
+      const merged = { ...items.get(entry.key), ...entry.props };
+      items.set(entry.key, merged);
+      const drawn = Object.fromEntries(Object.entries(merged).filter(([k]) => !NOT_DRAWN.has(k)));
+      if (Object.keys(drawn).length) overrides.push({ nodeId: item.node.id, props: drawn });
+    }
+    if (!any) return;
+    draft = { items, label };
+    live.update((m) => {
+      const copy = new Map(m);
+      for (const entry of entries) copy.set(entry.key, { ...copy.get(entry.key), ...entry.props });
+      return copy;
+    });
+    if (overrides.length) player?.override(overrides);
+  }
   /** Shows new props of an item without writing them: a drag, a slider, typing. */
   function preview(key: string, props: Record<string, unknown>, label: string): void {
-    if (draft && draft.key !== key) commit();
-    clearTimeout(draftTimer);
-    const item = index.now()?.byKey.get(key);
-    if (!item) return;
-    draft = { key, label, props: { ...draft?.props, ...props } };
-    live.update((m) => new Map(m).set(key, { ...m.get(key), ...props }));
-    const drawn = Object.fromEntries(Object.entries(draft.props).filter(([k]) => !NOT_DRAWN.has(k)));
-    if (Object.keys(drawn).length) player?.override([{ nodeId: item.node.id, props: drawn }]);
+    previewMany([{ key, props }], label);
+  }
+  /** `previewMany`, then one write once no other step follows for a moment. */
+  function nudgeMany(entries: readonly { key: string; props: Record<string, unknown> }[], label: string): void {
+    previewMany(entries, label);
+    draftTimer = setTimeout(commit, IDLE);
   }
   /** `preview`, then one write once no other step follows for a moment. */
   function nudge(key: string, props: Record<string, unknown>, label: string): void {
-    preview(key, props, label);
-    draftTimer = setTimeout(commit, IDLE);
+    nudgeMany([{ key, props }], label);
   }
-  /** Writes the edit in progress, in one step. */
+  /** Sorts same-file source-target steps bottom-to-top so earlier edits never shift line numbers of later ones. */
+  const orderSteps = (steps: Step[]): Step[] =>
+    steps.toSorted((a, b) => {
+      const aData = a.etags.dataEtag ? 0 : 1;
+      const bData = b.etags.dataEtag ? 0 : 1;
+      if (aData !== bData) return aData - bData;
+      const aTarget = "target" in a.op ? a.op.target : null;
+      const bTarget = "target" in b.op ? b.op.target : null;
+      if (aTarget && bTarget && aTarget.file === bTarget.file) {
+        return bTarget.line - aTarget.line || bTarget.column - aTarget.column;
+      }
+      return 0;
+    });
+  /** Writes the edit in progress (single or multi-item), in one atomic undo step. */
   function commit(): void {
     clearTimeout(draftTimer);
     const d = draft;
     draft = null;
-    if (!d) return;
-    edit(d.label, d.key, (item) => (item ? propSteps(item.node, d.props) : []));
+    if (!d || !d.items.size) return;
+    const entries = [...d.items.entries()];
+    if (entries.length === 1) {
+      const [key, props] = entries[0]!;
+      edit(d.label, key, (item) => (item ? propSteps(item.node, props) : []));
+      return;
+    }
+    const baseScene = index.now();
+    if (!baseScene) return;
+    edit(d.label, null, (_, latest) => {
+      const moved = latest === baseScene ? null : matchItems(baseScene.all, latest.all);
+      const allSteps: Step[] = [];
+      for (const [k, props] of entries) {
+        const mapped = moved ? (moved.get(k) ?? null) : k;
+        const item = mapped ? latest.byKey.get(mapped) : null;
+        if (item) allSteps.push(...propSteps(item.node, props));
+      }
+      return orderSteps(allSteps);
+    });
   }
   /** Takes the edit in progress back. */
   function cancelDraft(): void {
@@ -550,7 +749,7 @@ export function createStudio(o: StudioOptions) {
     draft = null;
     live.set(new Map());
     player?.clear();
-    applyHiddenOverrides(player, index.now());
+    applyPreviewOverrides(player, index.now());
   }
 
   /** The patches that write `props` of a node: one per file they are in, the data files first. */
@@ -594,6 +793,53 @@ export function createStudio(o: StudioOptions) {
     }
     preview(key, props, label);
     commit();
+  }
+
+  /** Writes props of multiple items in a single atomic undo step. */
+  function setManyProps(entries: readonly { key: string; props: Record<string, unknown> }[], label: string): void {
+    if (!entries.length) return;
+    previewMany(entries, label);
+    commit();
+  }
+
+  /** Aligns all selected movable layers (relative to stage for 1 layer, or selection bounds for 2+). */
+  function alignSelected(op: AlignOp): void {
+    const scene = index.now();
+    const cfg = config.now();
+    if (!scene || !cfg) return;
+    const keys = selection.now().length ? selection.now() : selected.now() ? [selected.now()!] : [];
+    const items = keys
+      .map((k) => scene.byKey.get(k))
+      .filter((item): item is Item => !!item && item.kind !== "sequence" && item.kind !== "cover" && !isItemLocked(item.key, scene));
+    if (!items.length) return;
+    const rects = items.map((item) => {
+      const r = item.node.screenRect;
+      const cur = live.now().get(item.key);
+      const k = item.node.worldScale / (item.node.props.scale || 1) || 1;
+      const dx = typeof cur?.x === "number" ? (cur.x - item.node.props.x) * k : 0;
+      const dy = typeof cur?.y === "number" ? (cur.y - item.node.props.y) * k : 0;
+      return { x: r.x + dx, y: r.y + dy, w: r.w, h: r.h };
+    });
+    const deltas = alignRects(rects, { width: cfg.width, height: cfg.height }, op);
+    const entries: { key: string; props: Record<string, unknown> }[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]!;
+      const d = deltas[i]!;
+      const locks = dragLocks(item.node, !!item.parent?.node.props.layout);
+      const k = item.node.worldScale / (item.node.props.scale || 1) || 1;
+      const cur = live.now().get(item.key);
+      const baseX = typeof cur?.x === "number" ? cur.x : item.node.props.x;
+      const baseY = typeof cur?.y === "number" ? cur.y : item.node.props.y;
+      const nextProps: Record<string, unknown> = {};
+      if (Math.abs(d.dx) >= 0.5 && !locks.x) nextProps.x = Math.round(baseX + d.dx / k);
+      if (Math.abs(d.dy) >= 0.5 && !locks.y) nextProps.y = Math.round(baseY + d.dy / k);
+      if (Object.keys(nextProps).length) entries.push({ key: item.key, props: nextProps });
+    }
+    if (!entries.length) return;
+    const label = translate("edit_align", {
+      what: items.length === 1 ? items[0]!.node.label : translate("selectedCount", { count: items.length }),
+    });
+    setManyProps(entries, label);
   }
 
   /** Moves or trims a clip: a sequence's timing in its call, a sound's in the composition's list. */
@@ -674,24 +920,248 @@ export function createStudio(o: StudioOptions) {
       () => {
         // Select what was added.
         const all = index.now()?.all ?? [];
-        if (all.length > count) selected.set(all.findLast((i) => i.node.meta.name === name || i.node.source?.variableName === name)?.key ?? selected.now());
+        if (all.length > count) select(all.findLast((i) => i.node.meta.name === name || i.node.source?.variableName === name)?.key ?? selected.now());
       },
     );
   }
 
   function remove(key: string, label: string): void {
-    if (key.startsWith("audio:")) {
+    removeMany([key], label);
+  }
+
+  function removeMany(keys: readonly string[], label: string): void {
+    const unique = [...new Set(keys)];
+    if (!unique.length) return;
+    if (unique.length === 1 && unique[0]!.startsWith("audio:")) {
+      const key = unique[0]!;
       const at = Number(key.slice(6));
-      edit(label, key, (_, scene) => {
-        const s = scene.scene.audioTracks[at]?.source;
-        return s ? [{ op: { op: "deleteAudio", file: s.file, index: s.index }, etags: { etag: s.etag }, file: s.file }] : [];
-      }, () => selected.set(null));
+      edit(
+        label,
+        key,
+        (_, scene) => {
+          const s = scene.scene.audioTracks[at]?.source;
+          return s ? [{ op: { op: "deleteAudio", file: s.file, index: s.index }, etags: { etag: s.etag }, file: s.file }] : [];
+        },
+        () => {
+          selected.set(null);
+          selection.set([]);
+        },
+      );
       return;
     }
+    if (unique.length === 1) {
+      const key = unique[0]!;
+      edit(label, key, (item) => {
+        const t = item && targetOf(item.node);
+        return t ? [{ op: { op: "deleteNode", target: t.target }, etags: t.etags, file: t.file }] : [];
+      });
+      return;
+    }
+    const baseScene = index.now();
+    if (!baseScene) return;
+    edit(
+      label,
+      null,
+      (_, latest) => {
+        const moved = latest === baseScene ? null : matchItems(baseScene.all, latest.all);
+        const steps: Step[] = [];
+        const audioIndices: number[] = [];
+        for (const k of unique) {
+          if (k.startsWith("audio:")) {
+            audioIndices.push(Number(k.slice(6)));
+            continue;
+          }
+          const mapped = moved ? (moved.get(k) ?? null) : k;
+          const item = mapped ? latest.byKey.get(mapped) : null;
+          const t = item && targetOf(item.node);
+          if (t) steps.push({ op: { op: "deleteNode", target: t.target }, etags: t.etags, file: t.file });
+        }
+        for (const at of audioIndices.toSorted((a, b) => b - a)) {
+          const s = latest.scene.audioTracks[at]?.source;
+          if (s) steps.push({ op: { op: "deleteAudio", file: s.file, index: s.index }, etags: { etag: s.etag }, file: s.file });
+        }
+        return orderSteps(steps);
+      },
+      () => {
+        selected.set(null);
+        selection.set([]);
+      },
+    );
+  }
+
+  /** Whether the clip `key` (default: selected) can be split cleanly at frame `at` (default: playhead). */
+  function canSplit(key: string | null = selected.now(), at: number = frame.now()): boolean {
+    const scene = index.now();
+    const cfg = config.now();
+    if (!key || !scene || !cfg) return false;
+    if (isItemLocked(key, scene)) return false;
+    const clip = buildTracks(scene)
+      .flatMap((tr) => tr.clips)
+      .find((c) => c.key === key);
+    if (!clip) return false;
+    if (!splitSpan(clip.span, at)) return false;
+    if (clip.audio) {
+      const locks = clipLocks(clip);
+      return !!clip.audio.source && locks.from === null && locks.duration === null;
+    }
+    if (clip.kind !== "sequence" || !clip.item) return false;
+    const src = clip.item.node.source;
+    if (!src || (src.syntax !== "stage-sequence" && src.syntax !== "jsx-sequence")) return false;
+    const locks = clipLocks(clip);
+    const isSeries = src.tagName === "Series.Sequence" || src.tagName === "TransitionSeries.Sequence";
+    return locks.duration === null && (isSeries || locks.from === null);
+  }
+
+  /** Splits a selected sequence or audio clip at frame `at` (default: playhead) in one undo step. */
+  function splitClip(key: string | null = selected.now(), at: number = frame.now()): void {
+    const scene = index.now();
+    const cfg = config.now();
+    if (!key || !scene || !cfg) return;
+    if (isItemLocked(key, scene)) return say("trackLocked", "info");
+    const clip = buildTracks(scene)
+      .flatMap((tr) => tr.clips)
+      .find((c) => c.key === key);
+    if (!clip || !canSplit(key, at)) return say("cannotSplit", "info");
+    const cut = Math.round(at);
+    const label = translate("edit_split", { name: clip.label });
+    if (clip.audio) {
+      const idx = clip.audioIndex;
+      const parts = splitAudioProps(clip.span, cut, clip.audio, cfg.fps);
+      if (!parts) return say("cannotSplit", "info");
+      edit(label, key, (_, latest) => {
+        const s = latest.scene.audioTracks[idx]?.source;
+        if (!s) return [];
+        return [
+          { op: { op: "setAudio", file: s.file, index: s.index, props: parts.first }, etags: { etag: s.etag }, file: s.file },
+          { op: { op: "addAudio", file: s.file, props: parts.second }, etags: { etag: s.etag }, file: s.file },
+        ];
+      });
+      return;
+    }
+    const halves = splitSpan(clip.span, cut);
+    if (!halves) return;
+    const [left, right] = halves;
     edit(label, key, (item) => {
       const t = item && targetOf(item.node);
-      return t ? [{ op: { op: "deleteNode", target: t.target }, etags: t.etags, file: t.file }] : [];
+      if (!t) return [];
+      return [
+        {
+          op: {
+            op: "splitSequence",
+            target: t.target,
+            from: right.from - clip.origin,
+            firstDuration: left.duration,
+            secondDuration: right.duration,
+          },
+          etags: t.etags,
+          file: t.file,
+        },
+      ];
     });
+  }
+
+  function setVolume(next: number): void {
+    const clamped = clamp(Math.round(next * 100) / 100, 0, 1);
+    volume.set(clamped);
+    if (clamped > 0 && muted.now()) muted.set(false);
+    audio?.setMaster(clamped, muted.now());
+  }
+
+  function toggleMute(): void {
+    const next = !muted.now();
+    muted.set(next);
+    audio?.setMaster(clamp(volume.now(), 0, 1), next);
+  }
+
+  function toggleTrackLock(trackKey: string): void {
+    const id = currentId.now();
+    lockedTracks.update((prev) => {
+      const next = new Set(prev);
+      if (next.has(trackKey)) next.delete(trackKey);
+      else next.add(trackKey);
+      if (id) lockedTracksById.set(id, next);
+      return next;
+    });
+  }
+
+  function toggleTrackMute(trackKey: string): void {
+    const id = currentId.now();
+    const scene = index.now();
+    mutedTracks.update((prev) => {
+      const next = new Set(prev);
+      if (next.has(trackKey)) next.delete(trackKey);
+      else next.add(trackKey);
+      if (id) mutedTracksById.set(id, next);
+      return next;
+    });
+    if (!scene) return;
+    audio?.setMutedTracks(mutedAudioIndices(scene));
+    if (!trackKey.startsWith("a:")) {
+      // Layer track mute: hide/restore layer nodes in preview without touching source files.
+      player?.clear();
+      applyPreviewOverrides(player, scene);
+      if (draft) {
+        const list: { nodeId: number; props: Record<string, unknown> }[] = [];
+        for (const [k, props] of draft.items) {
+          const item = scene.byKey.get(k);
+          if (item) list.push({ nodeId: item.node.id, props });
+        }
+        if (list.length) player?.override(list);
+      }
+    }
+  }
+
+  function addMarker(at: number = frame.now(), label?: string, color: MarkerColor = "accent"): TimelineMarker {
+    const c = config.now();
+    const clamped = clamp(Math.round(at), 0, Math.max(0, (c?.durationInFrames ?? 1) - 1));
+    const list = markers.now();
+    const existing = list.find((m) => m.frame === clamped);
+    if (existing) {
+      if (label !== undefined || color !== existing.color) {
+        const updated = { ...existing, ...(label !== undefined ? { label } : {}), color };
+        saveMarkers(list.map((m) => (m.id === existing.id ? updated : m)));
+        return updated;
+      }
+      return existing;
+    }
+    const id = `m${Date.now().toString(36)}-${nextMarkerId++}`;
+    const next: TimelineMarker = { id, frame: clamped, label: label ?? `M${list.length + 1}`, color };
+    saveMarkers([...list, next].toSorted((a, b) => a.frame - b.frame));
+    return next;
+  }
+
+  function updateMarker(id: string, patch: Partial<Pick<TimelineMarker, "frame" | "label" | "color">>): void {
+    const c = config.now();
+    const maxFrame = Math.max(0, (c?.durationInFrames ?? 1) - 1);
+    const list = markers.now();
+    if (!list.some((m) => m.id === id)) return;
+    saveMarkers(
+      list
+        .map((m) =>
+          m.id === id
+            ? {
+                ...m,
+                ...(patch.frame !== undefined ? { frame: clamp(Math.round(patch.frame), 0, maxFrame) } : {}),
+                ...(patch.label !== undefined ? { label: patch.label } : {}),
+                ...(patch.color !== undefined ? { color: patch.color } : {}),
+              }
+            : m,
+        )
+        .toSorted((a, b) => a.frame - b.frame),
+    );
+  }
+
+  function removeMarker(id: string): void {
+    const list = markers.now();
+    if (!list.some((m) => m.id === id)) return;
+    saveMarkers(list.filter((m) => m.id !== id));
+  }
+
+  function toggleMarker(at: number = frame.now()): void {
+    const clamped = Math.round(at);
+    const existing = markers.now().find((m) => m.frame === clamped);
+    if (existing) removeMarker(existing.id);
+    else addMarker(clamped);
   }
 
   function addAudio(src: string, label: string): void {
@@ -1025,8 +1495,13 @@ export function createStudio(o: StudioOptions) {
     currentId.set(id);
     history.set(histories.get(id) ?? emptyHistory);
     selected.set(null);
+    selection.set([]);
     live.set(new Map());
     hiddenOverrides.set(new Map());
+    lockedTracks.set(lockedTracksById.get(id) ?? new Set());
+    mutedTracks.set(mutedTracksById.get(id) ?? new Set());
+    markers.set(loadMarkersFor(info));
+    waveforms.set(new Map());
     index.set(null);
     config.set(null);
     frame.set(0);
@@ -1087,8 +1562,33 @@ export function createStudio(o: StudioOptions) {
   function stop(): void {
     stopEvents?.();
     pause();
+    audio?.dispose();
     player?.close();
     player = null;
+  }
+
+  function select(key: string | null, opts?: { toggle?: boolean }): void {
+    if (opts?.toggle) {
+      if (!key) return;
+      if (draft) commit();
+      const cur = selection.now();
+      const isAudio = key.startsWith("audio:");
+      const compatible = cur.filter((k) => k.startsWith("audio:") === isAudio);
+      const next = compatible.includes(key) ? compatible.filter((k) => k !== key) : [...compatible, key];
+      selection.set(next);
+      selected.set(next.includes(key) ? key : (next.at(-1) ?? null));
+      return;
+    }
+    if (draft && (draft.items.size > 1 || (key !== null && !draft.items.has(key)))) commit();
+    selected.set(key);
+    selection.set(key ? [key] : []);
+  }
+
+  function selectMany(keys: readonly string[]): void {
+    if (draft) commit();
+    const unique = [...new Set(keys)];
+    selection.set(unique);
+    selected.set(unique.at(-1) ?? null);
   }
 
   return {
@@ -1102,13 +1602,21 @@ export function createStudio(o: StudioOptions) {
     frame,
     playing,
     loop,
+    safeArea,
+    volume,
+    muted,
     selected,
+    selection: selection as Cell<readonly string[]>,
     error,
     report,
     loading,
     online,
     live,
     hiddenOverrides: hiddenOverrides as Cell<ReadonlyMap<string, boolean>>,
+    lockedTracks: lockedTracks as Cell<ReadonlySet<string>>,
+    mutedTracks: mutedTracks as Cell<ReadonlySet<string>>,
+    markers: markers as Cell<readonly TimelineMarker[]>,
+    waveforms: waveforms as Cell<ReadonlyMap<string, WaveformData>>,
     history,
     busy,
     code,
@@ -1129,15 +1637,19 @@ export function createStudio(o: StudioOptions) {
     toggle: () => (playing.now() ? pause() : play()),
     seek,
     step,
-    select: (key: string | null) => {
-      if (draft && draft.key !== key) commit();
-      selected.set(key);
-    },
+    setVolume,
+    toggleMute,
+    select,
+    selectMany,
     preview,
+    previewMany,
     nudge,
+    nudgeMany,
     commit,
     cancelDraft,
     setProps,
+    setManyProps,
+    alignSelected,
     setSpan,
     setTiming,
     setAudio,
@@ -1145,6 +1657,16 @@ export function createStudio(o: StudioOptions) {
     addNode,
     addAudio,
     remove,
+    removeMany,
+    canSplit,
+    splitClip,
+    toggleTrackLock,
+    toggleTrackMute,
+    isItemLocked,
+    addMarker,
+    updateMarker,
+    removeMarker,
+    toggleMarker,
     undo: () => travel(true),
     redo: () => travel(false),
     openFile,

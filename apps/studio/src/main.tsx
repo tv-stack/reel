@@ -18,6 +18,7 @@ import { Show } from "solid-js";
 import { createApi } from "./api/client.ts";
 import { createStaticApi } from "./api/static.ts";
 import { lang, readyLang, t } from "./i18n/index.ts";
+import { createAudioEngine } from "./player/audio.ts";
 import { openPlayer } from "./player/bridge.ts";
 import { createScreen } from "./player/screen.ts";
 import { createStudio } from "./studio.ts";
@@ -63,6 +64,7 @@ async function boot(): Promise<void> {
     api: demo?.api ?? createApi(),
     openPlayer: demo ? demo.openPlayer(openPlayer) : openPlayer,
     show: screen.show,
+    audio: createAudioEngine(),
     local,
   });
 

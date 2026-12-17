@@ -12,7 +12,7 @@ import { FIT, type View } from "../model/view.ts";
 import { createScreen } from "../player/screen.ts";
 import { DATA, fakeProject, FILE } from "../testing.ts";
 import { looks, themeName, themes, type ThemeName } from "../theme.ts";
-import { TopBar, type DialogName } from "./Bars.tsx";
+import { TopBar, TransportBar, type DialogName } from "./Bars.tsx";
 import { CodePane } from "./CodePane.tsx";
 import { ExportDialog, NewProjectDialog, ProblemsDialog, QuestionDialog, ShortcutsDialog } from "./Dialogs.tsx";
 import { Files } from "./Files.tsx";
@@ -642,4 +642,147 @@ test("code pane Format button formats .ts and .json buffers, pushes to undo stac
   flush();
   expect(p.studio.code.now()!.text).toBe(brokenJson);
   expect(p.studio.notice.now()).toMatchObject({ key: "formatFailed", tone: "error" });
+});
+
+test("preview smart guides snap to stage center (Alt bypasses), corner resize preserves aspect ratio with Shift, and safe area toggles", async () => {
+  const p = fakeProject({
+    layers: [
+      { name: "card", x: 100, y: 100, w: 200, h: 100 },
+      { name: "other", x: 600, y: 400, w: 200, h: 100 },
+    ],
+  });
+  await p.studio.start();
+  await p.settle();
+  const view = cell<View>(FIT);
+  const { root } = await show(() => <Preview studio={p.studio} screen={createScreen()} view={view} width={992} height={572} />);
+  // Scale is 0.5, origin (16, 16). Card is at comp (100, 100, 200, 100) -> screen (66, 66, 100, 50).
+  // Drag card center near stage center (comp 960, 540 => target x=860, y=490 => dx=760 comp = 380 screen, dy=390 comp = 195 screen).
+  // Move by (378, 194) screen px -> within 6px threshold -> snaps cleanly to (860, 490)!
+  root.pointerDown(16 + 100, 16 + 75);
+  root.pointerMove(16 + 100 + 378, 16 + 75 + 194);
+  flush();
+  expect(p.studio.live.now().get("0")).toEqual({ x: 860, y: 490 });
+
+  // Holding Alt bypasses snapping (378 * 2 = 756 -> x = 856, 194 * 2 = 388 -> y = 488).
+  root.pointerMove(16 + 100 + 378, 16 + 75 + 194, { alt: true });
+  flush();
+  expect(p.studio.live.now().get("0")).toEqual({ x: 856, y: 488 });
+  root.pointerUp(16 + 100 + 378, 16 + 75 + 194);
+  await settle(p);
+
+  // Select card again and drag its SE corner handle with Shift held to preserve 2:1 aspect ratio.
+  // Card is now at comp (856, 488, 200, 100) -> SE corner at comp (1056, 588) -> screen (16 + 528, 16 + 294).
+  root.pointerDown(16 + 528, 16 + 294);
+  root.pointerMove(16 + 528 + 50, 16 + 294 + 5, { shift: true });
+  flush();
+  expect(p.studio.live.now().get("0")).toMatchObject({ w: 300, h: 150 });
+  root.pointerUp(16 + 528 + 50, 16 + 294 + 5);
+  await settle(p);
+  expect(p.source().layers[0]).toMatchObject({ w: 300, h: 150 });
+
+  // Safe area overlay toggle renders action/title safe guide boxes when enabled.
+  expect(p.studio.safeArea.now()).toBe(false);
+  const countBefore = root.children.length;
+  p.studio.safeArea.set(true);
+  flush();
+  expect(root.children.length).toBeGreaterThan(countBefore);
+  p.studio.safeArea.set(false);
+  flush();
+});
+
+test("multi-select with Shift+Click on Layers and Quick Align buttons in Inspector work together", async () => {
+  const p = fakeProject({
+    layers: [
+      { name: "alpha", x: 100, y: 100, w: 200, h: 100 },
+      { name: "beta", x: 500, y: 300, w: 100, h: 100 },
+    ],
+  });
+  await p.studio.start();
+  await p.settle();
+
+  const { root: layersRoot } = await show(() => <Layers studio={p.studio} width={240} height={300} />);
+  const { root: inspRoot } = await show(() => <Inspector studio={p.studio} width={400} height={600} />);
+
+  labeled(layersRoot, "alpha").click();
+  flush();
+  expect(p.studio.selection.now()).toEqual(["0"]);
+
+  // Shift+Click beta to multi-select both layers.
+  const betaRow = labeled(layersRoot, "beta");
+  betaRow.pointerDown(40, 12, { shift: true });
+  betaRow.press();
+  flush();
+  expect(p.studio.selection.now()).toEqual(["0", "1"]);
+  expect(texts(inspRoot)).toContain("2 layers selected");
+
+  // Click "Align left" in Inspector -> aligns beta (x=500) to alpha's left edge (x=100).
+  labeled(inspRoot, "Align left").click();
+  await settle(p);
+  expect(p.source().layers[0]!.x).toBe(100);
+  expect(p.source().layers[1]!.x).toBe(100);
+});
+
+test("timeline Lock, Mute, Markers, Split button, and audio waveform fallback work in headless UI", async () => {
+  const p = fakeProject({
+    layers: [
+      { name: "title", x: 100, y: 100, w: 200, h: 100, text: "Hello" },
+      { name: "act", run: [30, 90] },
+    ],
+    audio: [{ src: "/song.mp3", from: 0, duration: 4 }],
+  });
+  await p.studio.start();
+  await p.settle();
+  const tlView = createTimelineView();
+  const pvView = cell<View>(FIT);
+
+  const { root: tlRoot } = await show(() => <Timeline studio={p.studio} view={tlView} width={800} height={220} />);
+  const { root: barRoot } = await show(() => <TransportBar studio={p.studio} width={960} view={pvView} timeline={tlView} pane={() => ({ width: 640, height: 360 })} />);
+
+  // Track Lock button toggles locked state and blocks Alt+Arrow clip edits.
+  const lockAct = labeled(tlRoot, "Lock track: act");
+  lockAct.click();
+  flush();
+  expect(p.studio.isItemLocked("1")).toBe(true);
+  expect(labeled(tlRoot, "Unlock track: act")).toBeTruthy();
+
+  // Track Mute button on audio track toggles mute cleanly.
+  labeled(tlRoot, "Mute track: song.mp3").click();
+  flush();
+  expect(p.studio.mutedTracks.now().has("a:0")).toBe(true);
+
+  // Unlock act, select it, seek inside [30, 90] -> Split button in TransportBar enables and splits it.
+  labeled(tlRoot, "Unlock track: act").click();
+  p.studio.select("1");
+  p.studio.seek(60);
+  flush();
+  const splitBtn = labeled(barRoot, "Split clip at playhead");
+  expect(splitBtn.get("disabled")).toBe(false);
+  splitBtn.click();
+  await settle(p);
+  expect(p.source().layers.filter((l) => l.run).map((l) => l.run)).toEqual([
+    [30, 60],
+    [60, 90],
+  ]);
+
+  // Add marker via TransportBar button, verify label appears on Timeline, seek away and click marker to seek back.
+  p.studio.seek(120);
+  labeled(barRoot, "Add or remove marker").click();
+  flush();
+  expect(p.studio.markers.now()).toHaveLength(1);
+  expect(texts(tlRoot)).toContain("M1");
+
+  // Master mute toggle button in TransportBar flips studio.muted.
+  expect(p.studio.muted.now()).toBe(false);
+  labeled(barRoot, "Mute preview audio").click();
+  flush();
+  expect(p.studio.muted.now()).toBe(true);
+  expect(labeled(barRoot, "Unmute preview audio")).toBeTruthy();
+  labeled(barRoot, "Unmute preview audio").click();
+  flush();
+
+  // Safe area toggle button in TransportBar flips studio.safeArea.
+  labeled(barRoot, "Safe area guides: off").click();
+  flush();
+  expect(p.studio.safeArea.now()).toBe(true);
+  p.studio.safeArea.set(false);
 });

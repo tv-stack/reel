@@ -151,7 +151,10 @@ export function Layers(props: { studio: Studio; width: number; height: number; h
                 const key = untrack(row).item.value;
                 // Primitive boolean memos keep sibling rows and eye IconButtons completely untouched
                 // when another row's visibility or selection changes (prevents SVG icon flicker).
-                const selected = createMemo(() => s.selected() === key);
+                const selected = createMemo(() => {
+                  const sel = s.selection();
+                  return sel.length ? sel.includes(key) : s.selected() === key;
+                });
                 const canHide = createMemo(() => canHideOf(key));
                 const isHidden = createMemo(() => (canHide() ? isHiddenOf(key) : false));
                 let node: HostNode | undefined;
@@ -165,7 +168,7 @@ export function Layers(props: { studio: Studio; width: number; height: number; h
                     selected={selected()}
                     canHide={canHide()}
                     hidden={isHidden()}
-                    onSelect={() => s.select(key)}
+                    onSelect={(toggle) => s.select(key, toggle ? { toggle: true } : undefined)}
                     onToggleExpand={() => toggleExpand(key, !row().expanded)}
                     onToggleHidden={() => {
                       if (canHide()) s.setProps(key, { hidden: !isHidden() }, t("edit_prop", { prop: t("prop_hidden"), name: row().item.label }));
@@ -193,7 +196,7 @@ function LayerRow(props: {
   selected: boolean;
   canHide: boolean;
   hidden: boolean;
-  onSelect: () => void;
+  onSelect: (toggle: boolean) => void;
   onToggleExpand: () => void;
   onToggleHidden: () => void;
   onKeyDown: (e: HostKeyEvent) => boolean;
@@ -206,6 +209,7 @@ function LayerRow(props: {
   const [focused, setFocused] = createSignal(false);
   const [hoveredMain, setHoveredMain] = createSignal(false);
   const [hoveredEye, setHoveredEye] = createSignal(false);
+  let shiftSelect = false;
   const hovered = () => hoveredMain() || hoveredEye();
   const fill = () => (focused() && visible() ? c.focus : props.selected ? look.selection : hovered() ? c.muted : CLEAR);
   const ink = () => (focused() && visible() ? c.focusForeground! : props.selected || hovered() ? c.foreground : c.mutedForeground);
@@ -231,9 +235,14 @@ function LayerRow(props: {
               props.onToggleExpand();
               return true;
             }
+            shiftSelect = !!e.shift;
             return false;
           }}
-          onPress={() => props.onSelect()}
+          onPress={() => {
+            const toggle = shiftSelect;
+            shiftSelect = false;
+            props.onSelect(toggle);
+          }}
           onKeyDown={(e) => props.onKeyDown(e)}
           onFocusChange={setFocused}
           onHover={(e) => setHoveredMain(!!e)}
@@ -274,13 +283,19 @@ function LayerRow(props: {
   );
 }
 
-/** Deletes the selected layer or sound. */
+/** Deletes the selected layer(s) or sound. */
 export function removeSelected(s: Studio): void {
-  const key = s.selected.now();
   const index = s.index.now();
-  if (!key || !index) return;
-  const name = key.startsWith("audio:") ? index.scene.audioTracks[Number(key.slice(6))]?.src : index.byKey.get(key)?.node.label;
-  if (name) s.remove(key, t("edit_delete", { name }));
+  if (!index) return;
+  const keys = (s.selection.now().length ? s.selection.now() : s.selected.now() ? [s.selected.now()!] : []).filter((k) => !s.isItemLocked(k));
+  if (!keys.length) return;
+  if (keys.length === 1) {
+    const key = keys[0]!;
+    const name = key.startsWith("audio:") ? index.scene.audioTracks[Number(key.slice(6))]?.src : index.byKey.get(key)?.node.label;
+    if (name) s.remove(key, t("edit_delete", { name }));
+    return;
+  }
+  s.removeMany(keys, t("edit_delete", { name: t("selectedCount", { count: keys.length }) }));
 }
 
 /** A name no layer has yet: `text`, `text-2`… */

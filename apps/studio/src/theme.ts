@@ -181,6 +181,8 @@ export const metrics = {
   row: 24,
   /** An asset row (two lines). */
   assetRow: 38,
+  /** The square picture at the start of an asset row. */
+  assetThumb: 30,
   /** The timeline's ruler and one of its tracks. */
   ruler: 24,
   track: 26,

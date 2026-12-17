@@ -2,13 +2,14 @@
 // the audio, or copy a path for the code. Files dropped on the window land here too (see main.tsx).
 import { createSignal, For, Show, type Element } from "solid-js";
 import { Box, Focusable, HostList, type HostNode } from "@tv-ui/base";
-import { Icon, useTheme, type IconData } from "@tv-ui/component";
+import { Icon, Image, useTheme, type IconData } from "@tv-ui/component";
 import { clapperboard, film, image, list, music, plus, tag, upload } from "@tv-ui/component/icons";
 import { scrollBar } from "@tv-ui/component/scroll-bar";
 import type { Asset } from "../api/types.ts";
 import { t } from "../i18n/index.ts";
+import { createThumbnail } from "../lib/thumbnails.ts";
 import type { Studio } from "../studio.ts";
-import { cursors, metrics } from "../theme.ts";
+import { cursors, LINE, metrics, useLook } from "../theme.ts";
 import { CLEAR, HEADER, Header, IconButton, Label, Note } from "./parts.tsx";
 import { nextName } from "./Layers.tsx";
 
@@ -16,6 +17,8 @@ const ICONS: Record<Asset["kind"], IconData> = { image, video: film, audio: musi
 /** Two sheets: tv-ui's icons have none for a copy. */
 const COPY: IconData = { body: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>' };
 const ROW = metrics.assetRow;
+/** The square thumbnail at the start of a row. */
+const THUMB = metrics.assetThumb;
 
 const sizeOf = (bytes: number) => (bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1000))} KB`);
 
@@ -66,7 +69,7 @@ export function Assets(props: { studio: Studio; width: number; height: number; h
             height={props.height - HEADER}
           >
             <For each={s.assets()} keyed={(a) => a.src}>
-              {(a) => <AssetRow asset={a()} width={props.width} onAdd={() => add(a())} onCopy={() => void copy(a().src)} />}
+              {(a) => <AssetRow asset={a()} url={s.assetUrl(a().src)} width={props.width} onAdd={() => add(a())} onCopy={() => void copy(a().src)} />}
             </For>
           </HostList>
           {scrollBar()({ target: node, orientation: "vertical", x: 0, y: 0, width: props.width, height: props.height - HEADER })}
@@ -76,7 +79,43 @@ export function Assets(props: { studio: Studio; width: number; height: number; h
   );
 }
 
-function AssetRow(props: { asset: Asset; width: number; onAdd: () => void; onCopy: () => void }): Element {
+/**
+ * A row's picture: the image itself, or a frame of a video, filling a square with a 1px frame; an
+ * icon of its kind for sounds, fonts, data, or a picture that cannot load.
+ */
+export function AssetThumb(props: { kind: Asset["kind"]; url: string | null; name: string; size: number }): Element {
+  const theme = useTheme();
+  const c = theme.colors;
+  const look = useLook();
+  const thumb = createThumbnail(() => ({ kind: props.kind, url: props.url }));
+  const icon = () => (
+    <Box width={props.size} height={props.size} direction="row" justify="center" align="center">
+      <Icon icon={ICONS[props.kind] ?? list} size={14} color={c.mutedForeground} />
+    </Box>
+  );
+  return (
+    <Box width={props.size} height={props.size} color={c.muted} border={{ width: LINE, color: look.frame }} clip>
+      <Show when={thumb()} fallback={icon()}>
+        {(src) => (
+          <Image
+            x={LINE}
+            y={LINE}
+            width={props.size - 2 * LINE}
+            height={props.size - 2 * LINE}
+            src={src()}
+            fit="cover"
+            radius={0}
+            color={c.muted}
+            alt={t("thumbnailOf", { name: props.name })}
+            fallback={icon()}
+          />
+        )}
+      </Show>
+    </Box>
+  );
+}
+
+function AssetRow(props: { asset: Asset; url: string | null; width: number; onAdd: () => void; onCopy: () => void }): Element {
   const theme = useTheme();
   const c = theme.colors;
   const [hoveredMain, setHoveredMain] = createSignal(false);
@@ -97,11 +136,11 @@ function AssetRow(props: { asset: Asset; width: number; onAdd: () => void; onCop
           style={{ color: CLEAR, $hover: {} }}
         >
           <Box width={Math.max(0, props.width - 66)} height={ROW}>
-            <Box x={12} y={12}>
-              <Icon icon={ICONS[props.asset.kind] ?? list} size={14} color={c.mutedForeground} />
+            <Box x={6} y={(ROW - THUMB) / 2}>
+              <AssetThumb kind={props.asset.kind} url={props.url} name={props.asset.name} size={THUMB} />
             </Box>
-            <Label x={34} y={3} width={Math.max(30, props.width - 104)}>{props.asset.name}</Label>
-            <Label x={34} y={19} width={Math.max(30, props.width - 104)} mono color={c.mutedForeground}>
+            <Label x={THUMB + 12} y={3} width={Math.max(30, props.width - 82 - THUMB)}>{props.asset.name}</Label>
+            <Label x={THUMB + 12} y={19} width={Math.max(30, props.width - 82 - THUMB)} mono color={c.mutedForeground}>
               {[props.asset.width ? `${props.asset.width} × ${props.asset.height}` : null, sizeOf(props.asset.size)].filter(Boolean).join(" · ")}
             </Label>
           </Box>

@@ -2,7 +2,7 @@
 // project's scene.ts is JSON (each layer's props), so a patch is a real edit of its text with a real
 // etag, and data.json holds the props a layer takes from data.
 import { ApiError, type StudioApi } from "./api/client.ts";
-import type { CompositionInfo, CreateCompositionRequest, PatchOp, PatchResult, PropBinding, RenderJob, Scene, SceneSnapshot, StudioEvent } from "./api/types.ts";
+import type { CompositionInfo, CreateCompositionRequest, PatchOp, PatchResult, PropBinding, RenderJob, RenderRequest, Scene, SceneSnapshot, StudioEvent } from "./api/types.ts";
 import { data, literal, node, scene } from "./model/testing.ts";
 import type { AudioEngine } from "./player/audio.ts";
 import type { openPlayer as OpenPlayer, Player } from "./player/bridge.ts";
@@ -29,8 +29,11 @@ export function fakeProject(source: Source, dataFile: Record<string, unknown> = 
   let send: (e: StudioEvent) => void = () => {};
   const patches: { op: PatchOp; etags: { etag?: string; dataEtag?: string } }[] = [];
   const renders: RenderJob[] = [];
+  const renderRequests: RenderRequest[] = [];
   const drawn: number[] = [];
   const overrides: unknown[] = [];
+  /** The options each player was opened with (the preview's scale). */
+  const playerOptions: { scale?: number }[] = [];
   const read = () => JSON.parse(files.get(FILE)!) as Source;
   const extraComps: CompositionInfo[] = [];
   const createdRequests: CreateCompositionRequest[] = [];
@@ -152,6 +155,7 @@ export function fakeProject(source: Source, dataFile: Record<string, unknown> = 
     async render(id, request) {
       const job: RenderJob = { jobId: `j${renders.length}`, id, kind: request.kind, output: request.output ?? "out/a.mp4", status: "running", phase: "encode", encodedFrames: 0, totalFrames: 10, percent: 0 };
       renders.push(job);
+      renderRequests.push(request);
       return job;
     },
     cancelRender: async (id, jobId) => send({ type: "render-done", id, jobId, status: "cancelled" }),
@@ -162,7 +166,8 @@ export function fakeProject(source: Source, dataFile: Record<string, unknown> = 
     },
   };
 
-  const openPlayer: typeof OpenPlayer = async (_url, _version, events) => {
+  const openPlayer: typeof OpenPlayer = async (_url, _version, events, options = {}) => {
+    playerOptions.push(options);
     let last = 0;
     const draw = (frame: number) => {
       last = frame;
@@ -193,9 +198,11 @@ export function fakeProject(source: Source, dataFile: Record<string, unknown> = 
     studio,
     patches,
     renders,
+    renderRequests,
     createdRequests,
     failCreate: (err: ApiError | null) => void (createError = err),
     overrides,
+    playerOptions,
     drawn,
     files,
     source: read,

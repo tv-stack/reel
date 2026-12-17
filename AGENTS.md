@@ -10,7 +10,8 @@ pages joined without re-encoding, `--hw`, the React adapter, deterministic image
 `--deterministic` for identical bytes, the `text-covered` and `line-height-small` checks, the
 docs site, examples, the benchmark page). Phase 5: agents faster (`reel check --sheet`, the
 `@js-stack/reel/layout` helpers and the `off-center` check, the `film` template, a shorter
-task-shaped skill). Numbers: `bench/RESULTS.md`. Full API reference:
+task-shaped skill). Studio phase 2: WebM (VP9 with alpha), GIF and PNG-sequence renders with
+quality presets, asset and timeline thumbnails, the preview quality. Numbers: `bench/RESULTS.md`. Full API reference:
 `packages/reel/README.md`.
 
 ## Layout
@@ -38,6 +39,7 @@ task-shaped skill). Numbers: `bench/RESULTS.md`. Full API reference:
 | `packages/reel/src/node/cdp.ts` | Finds Chrome and drives it over the DevTools protocol on a pipe (no Playwright) |
 | `packages/reel/src/node/session.ts`, `render.ts`, `mux.ts`, `server.ts` | Browser and pages, render and still, MP4 muxer (mediabunny), the static server |
 | `packages/reel/src/node/bundle.ts` | rolldown bundle of the entry, cached in `.reel/cache`; Solid JSX compile |
+| `packages/reel/src/node/formats.ts`, `gif.ts` | What a render writes (from `-o` or `--format`: mp4, webm, gif, png folder), quality presets (bitrate, GIF colors, still quality), GIF frame timing; the GIF writer (median cut per frame, LZW, no dependency) |
 | `packages/reel/src/node/daemon.ts`, `client.js`, `cli.ts` | The daemon (still, sheet, check, render), its client (plain JS: the warm path loads no TypeScript), the CLI |
 | `packages/reel/src/node/preview.ts`, `src/node/studio/` | `reel preview` / `reel studio`: serves the studio, hot reloads on save with self-write suppression, runs `reel check`, and exposes `/api/compositions` (list + create from template or pasted/imported code), `/api/inspect`, `/api/file`, `/api/patch` (AST source patcher), `/api/assets`, and `/api/render` (export with SSE progress and cancel) |
 | `packages/reel/src/node/errors.js` | `ReelError` and the error codes (plain JS, like client.js); printed as text or `--json` |
@@ -79,6 +81,9 @@ pnpm reel render scene.ts --concurrency 1                              # one enc
 pnpm reel render scene.ts --deterministic                              # the same bytes every time (fresh pages)
 pnpm reel render scene.ts --hw                                         # hardware (VideoToolbox): slower here, better quality per bit
 pnpm reel render scene.ts --content detail                             # encoder tuned for graphics and text: about a third of the size
+pnpm reel render scene.ts -o out/video.webm                            # VP9 + Opus; alpha when the background is transparent (--no-alpha)
+pnpm reel render scene.ts -o out/video.gif --fps 15 --quality high     # animated GIF (--scale, default 640 px wide at most)
+pnpm reel render scene.ts -o out/frames/ --scale 50%                   # one RGBA PNG per frame (frame-00000.png)
 pnpm reel preview bench/reel/scenes                                    # a player at http://localhost:3700 (hot reload on save)
 pnpm build:studio && pnpm reel studio bench/reel/scenes                # the editor (layers, timeline, inspector, code, export)
 pnpm studio:dev                                                        # the editor from source on 5180, with the API of `reel studio --port 3777` (or REEL_STUDIO_URL)
@@ -125,8 +130,15 @@ pnpm bench:reel                                                        # reel's 
   encoding (`--hw`) is never deterministic. `--content detail` (or the composition's
   `content: "detail"`) sets the encoder's `contentHint`: OpenH264's screen-content mode, about a
   third of the size on titles, sharper at the same size, `--bitrate` mostly ignored on simple
-  scenes, titles about 10% and blurs 30 to 40% slower; deterministic too (tested). `--pages`/`--segments` are for experiments. The MP4
-  has no creation time. `--json` prints the result and the time of each step. `REEL_DEBUG=1`
+  scenes, titles about 10% and blurs 30 to 40% slower; deterministic too (tested). `--pages`/`--segments` are for experiments.
+  **Formats.** `-o` ending in `.webm` encodes VP9 (software only) and Opus; with a transparent
+  `background` the stage's canvas has an alpha channel (`isTransparent` in `src/shared/color.ts`;
+  an opaque background keeps the opaque canvas and the same bytes) and a second VP9 encoder encodes
+  the alpha as luma, carried as WebM alpha side data. `.gif` and a folder draw frames in one page
+  (`frames()` in `runtime.ts`, uploaded over HTTP as RGBA or PNG) and Node writes them (`gif.ts`,
+  numbered PNGs). `--quality low|medium|high|max` sets the bitrate from the picture's size or a
+  GIF's colors (`formats.ts`); `--bitrate` wins.
+  The MP4 has no creation time. `--json` prints the result and the time of each step. `REEL_DEBUG=1`
   prints the page's console. Blurs are kept in `.reel/cache/blur` (by file, size, modification
   time and radius), so the next command does not blur again.
 - **Studio.** `reel studio [paths]` serves the built app of `apps/studio` (`apps/studio/dist`, or
@@ -134,6 +146,10 @@ pnpm bench:reel                                                        # reel's 
   player frame on the composition's own port: each frame comes over `postMessage` as a transferred
   `ImageBitmap` and is drawn as a live texture, so dialogs show above it. An edit is shown with
   `override`, then written once with its etags (`etag`, `dataEtag`); a 409 asks the user. Its look: monochrome, square corners everywhere (every radius token 0, tabs as `pill`), 1px borders on every control (`borderWidth: 1`: the pointer recolors a border or tints a fill, keyboard focus turns it the blue `ring`), panels split by 1px `frame` lines,
+  thumbnails of assets and image/video clips (`src/lib/thumbnails.ts`; `Studio.assetUrl` resolves
+  public files from the player's folder, so the static demo shows them too), a preview quality
+  (Full, 1/2, 1/4: the player page reads `?scale=` and draws at that renderer ratio; coordinates
+  stay the video's), an export dialog with Video, WebM, GIF, PNG frames, Still and Sheet tabs,
   one blue accent for the selection, a dotted backdrop behind the preview (one live texture), and
   `MONO` for timecodes, numbers and code; tv-ui's tokens are in `themes`, the studio's own (`canvas`,
   `frame`, `hairline`, `accent`, `selection`, ...) in `looks`, read with `useLook()`, and the sizes, cursors and bordered field (`metrics`, `cursors`, `fieldStyle`) all in `src/theme.ts`; `apps/studio/DESIGN.md` is the design system's specification. Rules of

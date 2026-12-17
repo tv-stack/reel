@@ -4,17 +4,22 @@
 // browser session (so concurrent jobs never corrupt streams and cancelling one never kills
 // another), and streams `render-progress` / `render-done` events over SSE.
 import { randomUUID } from "node:crypto";
-import { mkdirSync, renameSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import type { Acceleration } from "../../browser/encode.ts";
 import type { VideoContent } from "../../core/composition.ts";
 import { bits } from "../client.js";
 import { ReelError, errorJson } from "../errors.js";
+import { parseQuality, parseScale, type Quality, type RenderFormat } from "../formats.ts";
 import { renderSheet, renderStill, renderVideo, type RenderResult, type SheetResult, type StillResult } from "../render.ts";
 import { launch, type Session, type Timings } from "../session.ts";
 import { resolveWorkspacePath } from "./patch.ts";
 
-export type RenderJobKind = "video" | "still" | "sheet";
+/** `video` an MP4, `webm` a VP9 WebM (with alpha), `gif` an animated GIF, `sequence` a folder of PNG frames, `still` one frame, `sheet` a contact sheet. */
+export type RenderJobKind = "video" | "webm" | "gif" | "sequence" | "still" | "sheet";
+export const RENDER_JOB_KINDS: readonly RenderJobKind[] = ["video", "webm", "gif", "sequence", "still", "sheet"];
+/** The render format of each kind that renders frames over time. */
+const FORMAT_OF: Partial<Record<RenderJobKind, RenderFormat>> = { video: "mp4", webm: "webm", gif: "gif", sequence: "png" };
 export type RenderJobStatus = "running" | "done" | "cancelled" | "error";
 
 export interface RenderJobRequest {
@@ -30,6 +35,14 @@ export interface RenderJobRequest {
   deterministic?: boolean;
   from?: number;
   to?: number;
+  /** A preset: the bitrate of an MP4 or WebM, the colors of a GIF, a JPEG or WebP still's quality. `bitrate` wins over it. */
+  quality?: Quality;
+  /** WebM: keep the picture's transparency (default when the background has any). */
+  alpha?: boolean;
+  /** GIF and PNG sequence: the picture's scale, 0.05 to 1. */
+  scale?: number;
+  /** GIF: frames per second. */
+  fps?: number;
   // Still options:
   frame?: number;
   // Sheet options:
@@ -82,25 +95,63 @@ function parseRate(v: number | string | undefined, fallback: number, name: strin
   return parsed;
 }
 
-function resolveOutputPath(target: RenderTarget, kind: RenderJobKind, requested: string | undefined, frame: number): string {
+/** The default output of a kind, relative to the project: `out/<stem>.mp4`, `.webm`, `.gif`, `out/<stem>-frames/`, `out/<stem>-<frame>.png`, `out/<stem>-sheet.jpg`. */
+export function defaultExportOutput(stem: string, kind: RenderJobKind, frame = 0): string {
+  switch (kind) {
+    case "video":
+      return join("out", `${stem}.mp4`);
+    case "webm":
+      return join("out", `${stem}.webm`);
+    case "gif":
+      return join("out", `${stem}.gif`);
+    case "sequence":
+      return join("out", `${stem}-frames`);
+    case "still":
+      return join("out", `${stem}-${frame}.png`);
+    default:
+      return join("out", `${stem}-sheet.jpg`);
+  }
+}
+
+/** Checks a requested output against its kind (a file's ending, a folder for a PNG sequence) and keeps it inside the project. */
+export function resolveOutputPath(target: RenderTarget, kind: RenderJobKind, requested: string | undefined, frame: number): string {
   const stem = basename(target.entry, extname(target.entry));
-  const fallback =
-    kind === "video"
-      ? join("out", `${stem}.mp4`)
-      : kind === "still"
-        ? join("out", `${stem}-${frame}.png`)
-        : join("out", `${stem}-sheet.jpg`);
-  const relOrAbs = requested?.trim() || fallback;
+  const relOrAbs = requested?.trim() || defaultExportOutput(stem, kind, frame);
   const root = resolve(target.projectRoot);
-  const abs = resolveWorkspacePath(root, relOrAbs);
+  const abs = resolveWorkspacePath(root, relOrAbs.replace(/[\\/]+$/, "") || relOrAbs);
   const ext = extname(abs).toLowerCase();
-  if (kind === "video" && ext !== ".mp4") {
-    throw new ReelError("output-invalid", `a video render writes an .mp4 file (got ${relOrAbs})`);
+  const format = FORMAT_OF[kind];
+  if (kind === "sequence") {
+    if (ext) throw new ReelError("output-invalid", `a PNG sequence is written into a folder, not a file (got ${relOrAbs})`);
+  } else if (format && ext !== `.${format}`) {
+    throw new ReelError("output-invalid", `${kind === "video" ? "a video render" : `a ${format.toUpperCase()} render`} writes a .${format} file (got ${relOrAbs})`);
   }
   if ((kind === "still" || kind === "sheet") && !IMAGE_EXTS.has(ext)) {
     throw new ReelError("output-invalid", `a ${kind} writes a .png, .jpg or .webp file (got ${relOrAbs})`);
   }
   return abs;
+}
+
+/** Checks the options of a request that are not the output's; throws a `usage` ReelError. */
+export function validateRequest(kind: RenderJobKind, req: RenderJobRequest): { quality?: Quality; scale?: number; fps?: number } {
+  const quality = parseQuality(req.quality);
+  const scale = kind === "gif" || kind === "sequence" ? parseScale(req.scale) : undefined;
+  let fps: number | undefined;
+  if (kind === "gif" && req.fps !== undefined) {
+    if (typeof req.fps !== "number" || !Number.isFinite(req.fps) || req.fps < 1 || req.fps > 60) throw new ReelError("usage", `fps is from 1 to 60 (got ${String(req.fps)})`);
+    fps = req.fps;
+  }
+  if (req.alpha !== undefined && typeof req.alpha !== "boolean") throw new ReelError("usage", `alpha is true or false (got ${String(req.alpha)})`);
+  if (kind === "webm" && req.acceleration === "hardware") throw new ReelError("usage", "WebM is encoded in software (VP9): drop the hardware encoder");
+  return { quality, scale, fps };
+}
+
+/** Moves the frames of a finished PNG sequence from `temp` into `output`: older frames there go, other files stay. */
+function moveSequence(temp: string, output: string): void {
+  mkdirSync(output, { recursive: true });
+  for (const f of readdirSync(output)) if (/^frame-\d+\.png$/.test(f)) rmSync(join(output, f), { force: true });
+  for (const f of readdirSync(temp)) renameSync(join(temp, f), join(output, f));
+  rmSync(temp, { recursive: true, force: true });
 }
 
 interface InternalJob {
@@ -137,13 +188,16 @@ export class ExportManager {
   /** Starts an async export job and returns its initial snapshot immediately. */
   start(target: RenderTarget, req: RenderJobRequest): RenderJobSnapshot {
     const kind: RenderJobKind = req.kind ?? "video";
-    if (kind !== "video" && kind !== "still" && kind !== "sheet") {
-      throw new ReelError("usage", `render kind must be "video", "still" or "sheet" (got ${String(kind)})`);
+    if (!RENDER_JOB_KINDS.includes(kind)) {
+      throw new ReelError("usage", `render kind must be ${RENDER_JOB_KINDS.map((k) => `"${k}"`).join(", ")} (got ${String(kind)})`);
     }
     const frame = Math.max(0, Math.round(req.frame ?? 0));
     const output = resolveOutputPath(target, kind, req.output, frame);
-    const bitrate = kind === "video" ? parseRate(req.bitrate, 8_000_000, "bitrate") : 0;
-    const audioBitrate = kind === "video" ? parseRate(req.audioBitrate, 192_000, "audioBitrate") : 0;
+    const options = validateRequest(kind, req);
+    const encoded = kind === "video" || kind === "webm";
+    // A bitrate named wins; with a quality preset the render picks one from the picture's size.
+    const bitrate = encoded ? (req.bitrate === undefined && options.quality ? 0 : parseRate(req.bitrate, 8_000_000, "bitrate")) : 0;
+    const audioBitrate = encoded ? parseRate(req.audioBitrate, 192_000, "audioBitrate") : 0;
     const acceleration: Acceleration = req.acceleration ?? "software";
     if (acceleration !== "software" && acceleration !== "hardware" && acceleration !== "auto") {
       throw new ReelError("usage", `acceleration must be "software", "hardware" or "auto" (got ${String(acceleration)})`);
@@ -178,7 +232,7 @@ export class ExportManager {
     }
 
     this.emitProgress(snapshot);
-    job.done = this.runJob(job, target, req, { kind, output, bitrate, audioBitrate, acceleration, frame });
+    job.done = this.runJob(job, target, req, { kind, output, bitrate, audioBitrate, acceleration, frame, ...options });
     return { ...snapshot };
   }
 
@@ -266,6 +320,9 @@ export class ExportManager {
       audioBitrate: number;
       acceleration: Acceleration;
       frame: number;
+      quality?: Quality;
+      scale?: number;
+      fps?: number;
     },
   ): Promise<void> {
     const { snapshot, controller } = job;
@@ -283,13 +340,19 @@ export class ExportManager {
 
       mkdirSync(dirname(resolved.output), { recursive: true });
       let result: RenderResult | StillResult | SheetResult;
-      if (resolved.kind === "video") {
+      const format = FORMAT_OF[resolved.kind];
+      if (format) {
         result = await renderVideo(
           project,
           {
             output: tempOutput,
+            format,
             acceleration: resolved.acceleration,
-            bitrate: resolved.bitrate,
+            bitrate: resolved.bitrate || undefined,
+            quality: resolved.quality,
+            alpha: req.alpha,
+            scale: resolved.scale,
+            fps: resolved.fps,
             audioBitrate: resolved.audioBitrate,
             content: req.content,
             concurrency: req.concurrency ?? "auto",
@@ -311,7 +374,7 @@ export class ExportManager {
         snapshot.phase = "encoding";
         snapshot.totalFrames = 1;
         this.emitProgress(snapshot);
-        result = await renderStill(project, { output: tempOutput, frame: resolved.frame }, timings);
+        result = await renderStill(project, { output: tempOutput, frame: resolved.frame, quality: resolved.quality }, timings);
         snapshot.encodedFrames = 1;
         snapshot.percent = 100;
       } else {
@@ -338,11 +401,12 @@ export class ExportManager {
       }
 
       if (controller.signal.aborted) {
-        rmSync(tempOutput, { force: true });
+        rmSync(tempOutput, { recursive: true, force: true });
         throw abortError();
       }
 
-      renameSync(tempOutput, resolved.output);
+      if (resolved.kind === "sequence") moveSequence(tempOutput, resolved.output);
+      else renameSync(tempOutput, resolved.output);
       healthy = true;
       snapshot.status = "done";
       snapshot.phase = "done";
@@ -362,7 +426,7 @@ export class ExportManager {
         timings: result.timings,
       });
     } catch (err) {
-      rmSync(tempOutput, { force: true });
+      rmSync(tempOutput, { recursive: true, force: true });
       if (controller.signal.aborted || (err instanceof Error && err.name === "AbortError")) {
         snapshot.status = "cancelled";
         snapshot.phase = "cancelled";

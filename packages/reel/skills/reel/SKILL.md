@@ -40,7 +40,10 @@ There is no need to `reel stop`: the daemon exits after 10 idle minutes.
 the sheet's tiles are too small for. Every command takes `--json` (`{ ok, ... }`, or
 `{ ok: false, error: { code, message, hint, file, line } }`). The first call starts a daemon
 (about 0.4 s); later ones take 0.1 to 0.5 s, and a render about 0.6 s for 10 s of 1080p. For a
-small file of graphics and text, add `--content detail` (about a third of the size).
+small file of graphics and text, add `--content detail` (about a third of the size). Other
+files: `-o out/video.webm` (VP9; transparent where the background is, e.g. `"#00000000"`),
+`-o out/video.gif` (`--fps 15 --scale 0.5`), `-o out/frames/` (one PNG per frame);
+`--quality low|medium|high|max` sets the bitrate or a GIF's colors.
 
 ## Writing a composition
 

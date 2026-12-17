@@ -2,12 +2,14 @@
 // stream back and are muxed here in order) or a still (one frame to an image file).
 import { randomUUID } from "node:crypto";
 import { availableParallelism, totalmem } from "node:os";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, extname, resolve } from "node:path";
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, extname, join, resolve } from "node:path";
 import type { Acceleration, VideoEncodeOptions } from "../browser/encode.ts";
 import type { VideoContent } from "../core/composition.ts";
-import type { PageAudioReport, PageVideoReport, WireChunk } from "../browser/runtime.ts";
-import { avcCodec } from "../shared/codec.ts";
+import type { FramesOptions, PageAudioReport, PageVideoReport, WireChunk } from "../browser/runtime.ts";
+import { avcCodec, vp9Codec } from "../shared/codec.ts";
+import { gifColors, gifFrames, imageQuality, qualityBitrate, scaledSize, sequenceName, type Quality, type RenderFormat } from "./formats.ts";
+import { GifWriter } from "./gif.ts";
 import { fixedRuns, splitFrames, type Segment } from "../shared/segments.ts";
 import { createMuxer, loadMuxer, type Muxer } from "./mux.ts";
 import { stopwatch, type Project, type ReelTab, type Timings } from "./session.ts";
@@ -15,9 +17,21 @@ import { ReelError } from "./errors.js";
 import { sheetFrames } from "../shared/frames.ts";
 
 export interface VideoOptions {
+  /** A file (.mp4, .webm, .gif), or the folder of a PNG sequence. */
   output: string;
+  /** What is written: MP4 (the default), WebM (VP9, Opus), an animated GIF, or numbered PNG files. */
+  format?: RenderFormat;
   acceleration: Acceleration;
-  bitrate: number;
+  /** Video bits per second; default from `quality`, else 8M. */
+  bitrate?: number;
+  /** A preset: bits per second for MP4 and WebM, colors for a GIF (default high). */
+  quality?: Quality;
+  /** WebM: keep the picture's transparency (default: when the background has any). */
+  alpha?: boolean;
+  /** GIF and PNG: the picture's scale, 0.05 to 1 (GIF default: at most 640 px wide). */
+  scale?: number;
+  /** GIF: frames per second, at most the video's (default 15). */
+  fps?: number;
   /** Audio bits per second. Default 192k. */
   audioBitrate?: number;
   /**
@@ -52,14 +66,18 @@ export interface VideoOptions {
 }
 
 export interface VideoProgress {
-  phase: "preparing" | "encoding" | "muxing";
+  phase: "preparing" | "encoding" | "muxing" | "writing";
   encodedFrames: number;
   totalFrames: number;
 }
 
 export interface VideoReport {
+  /** What was written. */
+  format: RenderFormat;
   frames: number;
   codec: string;
+  /** WebM: frames carry an alpha picture. */
+  alpha?: boolean;
   audio: string | null;
   width: number;
   height: number;
@@ -115,6 +133,8 @@ export function autoConcurrency(acceleration: Acceleration, frames: number, fps:
 }
 
 export async function renderVideo(project: Project, o: VideoOptions, timings: Timings = {}): Promise<RenderResult> {
+  if (o.format === "gif" || o.format === "png") return renderFrames(project, o, timings);
+  const webm = o.format === "webm";
   const lap = stopwatch(timings);
   const checkAborted = () => {
     if (o.signal?.aborted) {
@@ -124,6 +144,9 @@ export async function renderVideo(project: Project, o: VideoOptions, timings: Ti
     }
   };
   checkAborted();
+  if (webm && o.acceleration === "hardware") {
+    throw new ReelError("usage", "WebM is encoded in software (VP9): drop --hw", { hint: "Render WebM without --hw, or an MP4 with it." });
+  }
   if (o.deterministic && o.acceleration === "hardware") {
     throw new ReelError("usage", "--deterministic is software only: hardware encoders do not give the same bytes twice", {
       hint: "Drop --hw (software is the default) or drop --deterministic.",
@@ -153,6 +176,7 @@ export async function renderVideo(project: Project, o: VideoOptions, timings: Ti
   checkAborted();
   o.onProgress?.({ phase: "preparing", encodedFrames: 0, totalFrames });
   const keyFrameInterval = Math.round(config.fps * 2);
+  const bitrate = o.bitrate ?? (o.quality ? qualityBitrate(o.quality, config.width, config.height, config.fps) : 8e6);
 
   // The runs, and the pages that encode them:
   // - default: one page, one encoder per run, the encoders taking turns on its canvas (the
@@ -196,15 +220,17 @@ export async function renderVideo(project: Project, o: VideoOptions, timings: Ti
       muxer ??= (async () => {
         const audio = await audioJob;
         const description = chunks[0]!.description;
-        if (!description) throw new Error("reel: the first chunk has no avcC record");
+        if (!description && !webm) throw new Error("reel: the first chunk has no avcC record");
         const m = await createMuxer(
           o.output,
           {
-            codec: avcCodec(config.width, config.height, config.fps),
+            codec: webm ? vp9Codec(config.width, config.height, config.fps) : avcCodec(config.width, config.height, config.fps),
             width: config.width,
             height: config.height,
             fps: config.fps,
             description,
+            container: webm ? "webm" : "mp4",
+            alpha: webm && chunks.some((c) => c.alpha),
           },
           audio.report,
         );
@@ -259,7 +285,7 @@ export async function renderVideo(project: Project, o: VideoOptions, timings: Ti
     // Audio packets come through the same binding as video, marked segment -1.
     const first = await audioTab;
     first.sink = sink;
-    const report = await project.call<PageAudioReport | null>(first, `audio(${from}, ${to}, ${o.audioBitrate ?? 192e3})`);
+    const report = await project.call<PageAudioReport | null>(first, `audio(${from}, ${to}, ${o.audioBitrate ?? 192e3}, ${webm})`);
     return { report, chunks: audioChunks.splice(0) };
   })();
   // Prevent an unhandled rejection if video encoding fails or aborts before `await audioJob`.
@@ -269,7 +295,8 @@ export async function renderVideo(project: Project, o: VideoOptions, timings: Ti
     tab.sink = sink;
     const options: VideoEncodeOptions = {
       acceleration: o.acceleration,
-      bitrate: o.bitrate,
+      bitrate,
+      ...(webm ? { codec: "vp9" as const, alpha: o.alpha } : {}),
       keyFrameInterval,
       origin: from,
       segments: job,
@@ -362,8 +389,10 @@ export async function renderVideo(project: Project, o: VideoOptions, timings: Ti
   return {
     output: o.output,
     report: {
+      format: webm ? "webm" : "mp4",
       frames: to - from,
       codec: reports[0]!.codec,
+      ...(webm ? { alpha: reports.some((r) => r.alpha) } : {}),
       audio: audio ? audio.codecString : null,
       width: config.width,
       height: config.height,
@@ -383,6 +412,8 @@ export async function renderVideo(project: Project, o: VideoOptions, timings: Ti
 export interface StillOptions {
   output: string;
   frame: number;
+  /** A JPEG or WebP's quality preset (default 0.92, as `high`); a PNG is lossless. */
+  quality?: Quality;
 }
 
 export interface StillResult {
@@ -409,7 +440,7 @@ export async function renderStill(project: Project, o: StillOptions, timings: Ti
   const token = randomUUID();
   const file = project.server.expectUpload(token);
   const url = `${project.server.url}__reel/upload/${token}`;
-  const r = await project.call<{ warnings: string[] }>(tab!, `still(${frame}, ${JSON.stringify(type)}, 0.92, ${JSON.stringify(url)})`);
+  const r = await project.call<{ warnings: string[] }>(tab!, `still(${frame}, ${JSON.stringify(type)}, ${imageQuality(o.quality, 0.92)}, ${JSON.stringify(url)})`);
   const data = await file;
   lap("draw");
   mkdirSync(dirname(resolve(o.output)), { recursive: true });
@@ -471,4 +502,115 @@ export async function renderSheet(project: Project, o: SheetOptions, timings: Ti
   writeFileSync(o.output, data);
   lap("write");
   return { output: o.output, frames, columns, warnings: r.warnings, timings };
+}
+
+function abortError(): Error {
+  const err = new Error("render cancelled");
+  err.name = "AbortError";
+  return err;
+}
+
+/**
+ * Draws `frames` in one page and hands each image to `take` in order, as it arrives over HTTP
+ * (`FramesOptions`): PNG files, or RGBA pixels. A failure in the page ends the wait at once.
+ */
+async function drawFrames(
+  project: Project,
+  tab: ReelTab,
+  o: Omit<FramesOptions, "upload">,
+  take: (i: number, data: Buffer) => void,
+  signal?: AbortSignal,
+): Promise<string[]> {
+  const token = randomUUID();
+  const files = o.frames.map((_, i) => project.server.expectUpload(`${token}-${i}`));
+  const upload = `${project.server.url}__reel/upload/${token}`;
+  const call = project.call<{ warnings: string[] }>(tab, `frames(${JSON.stringify({ ...o, upload })})`);
+  call.catch(() => {});
+  for (let i = 0; i < files.length; i++) {
+    if (signal?.aborted) throw abortError();
+    const file = files[i]!;
+    take(i, await Promise.race([file, call.then(() => file)]));
+  }
+  return (await call).warnings;
+}
+
+/** An animated GIF or a PNG sequence: frames drawn in one page, written here as they come. */
+async function renderFrames(project: Project, o: VideoOptions, timings: Timings): Promise<RenderResult> {
+  const lap = stopwatch(timings);
+  if (o.signal?.aborted) throw abortError();
+  const gif = o.format === "gif";
+  const [tab] = await project.tabs(1);
+  lap("page ready");
+  const config = tab!.config;
+  const from = Math.max(0, o.from ?? 0);
+  const to = Math.min(o.to ?? config.durationInFrames, config.durationInFrames);
+  if (!(to > from)) throw new ReelError("usage", `no frames to render (${from} to ${to}; the video has ${config.durationInFrames})`);
+  const scale = o.scale ?? (gif ? Math.min(1, 640 / config.width) : 1);
+  const size = scaledSize(config.width, config.height, scale);
+  const picked = gif
+    ? gifFrames(from, to, config.fps, o.fps ?? Math.min(15, config.fps))
+    : { frames: Array.from({ length: to - from }, (_, i) => from + i), delays: [] };
+  const totalFrames = picked.frames.length;
+  o.onProgress?.({ phase: "preparing", encodedFrames: 0, totalFrames });
+  let writer: GifWriter | null = null;
+  const out = resolve(o.output);
+  if (gif) {
+    mkdirSync(dirname(out), { recursive: true });
+    writer = new GifWriter(out, { width: size.width, height: size.height, colors: gifColors(o.quality ?? "high") });
+  } else {
+    mkdirSync(out, { recursive: true });
+    // Frames of an earlier, longer render must not stay among the new ones: only reel's own names go.
+    for (const f of readdirSync(out)) if (/^frame-\d+\.png$/.test(f)) rmSync(join(out, f), { force: true });
+  }
+  const last = picked.frames.at(-1)!;
+  let done = 0;
+  let lastProgressAt = 0;
+  const t0 = performance.now();
+  let warnings: string[];
+  try {
+    warnings = await drawFrames(
+      project,
+      tab!,
+      { frames: picked.frames, width: size.width, height: size.height, type: gif ? "rgba" : "image/png" },
+      (i, data) => {
+        if (writer) writer.addFrame(data, picked.delays[i]!);
+        else writeFileSync(join(out, sequenceName(picked.frames[i]!, last)), data);
+        done++;
+        const now = performance.now();
+        if (now - lastProgressAt >= 80 || done === totalFrames) {
+          lastProgressAt = now;
+          o.onProgress?.({ phase: "encoding", encodedFrames: done, totalFrames });
+        }
+      },
+      o.signal,
+    );
+  } catch (err) {
+    writer?.cancel();
+    if (gif && o.signal?.aborted) rmSync(out, { force: true });
+    throw err;
+  }
+  o.onProgress?.({ phase: "writing", encodedFrames: totalFrames, totalFrames });
+  writer?.finish();
+  const ms = Math.round(performance.now() - t0);
+  lap("draw+write");
+  return {
+    output: o.output,
+    report: {
+      format: gif ? "gif" : "png",
+      frames: totalFrames,
+      codec: gif ? "gif" : "png",
+      audio: null,
+      width: size.width,
+      height: size.height,
+      concurrency: 1,
+      pages: 1,
+      segments: 1,
+      deterministic: true,
+      content: o.content ?? "default",
+      drawMs: [ms],
+      encodeMs: [ms],
+    },
+    warnings,
+    timings,
+  };
 }

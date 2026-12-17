@@ -5,7 +5,7 @@
 // the code pane shows, so undo, redo and the code agree; nothing is saved, and what needs the
 // server (saving code, uploads, exports, adding or removing layers) says so instead.
 import { t } from "../i18n/index.ts";
-import type { Player, PlayerEvents } from "../player/bridge.ts";
+import type { Player, PlayerEvents, PlayerOptions } from "../player/bridge.ts";
 import { ApiError, type StudioApi } from "./client.ts";
 import { stackKey, type StaticComposition, type StaticManifest } from "./manifest.ts";
 import type { CompositionInfo, NodeSnapshot, NodeSource, PropBinding, Scene, SceneNode, SceneSnapshot } from "./types.ts";
@@ -333,9 +333,9 @@ export function createStaticApi(url: string, load: (url: string) => Promise<Stat
 
   return { api, openPlayer: wrap };
 
-  function wrap(openPlayer: (url: string, version: number, events: PlayerEvents) => Promise<Player>) {
-    return async (at: string, version: number, events: PlayerEvents): Promise<Player> => {
-      const player = await openPlayer(at, version, events);
+  function wrap(openPlayer: (url: string, version: number, events: PlayerEvents, options?: PlayerOptions) => Promise<Player>) {
+    return async (at: string, version: number, events: PlayerEvents, options?: PlayerOptions): Promise<Player> => {
+      const player = await openPlayer(at, version, events, options);
       const id = [...(await all()).keys()].find((k) => playerUrl(k) === at) ?? "";
       const d = (await all()).get(id);
       const ownClear = player.clear.bind(player);

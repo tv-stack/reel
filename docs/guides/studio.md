@@ -18,7 +18,8 @@ is no project file. For a plain player without the editor, use [`reel preview`](
   or `Shift+Click` to select multiple layers; the selection is the same in the preview, the timeline,
   the inspector and the code. The eye hides a layer, `+` adds a text, a box or a sequence. Assets are
   the files in `public/`: upload them with the button or drop them on the window, then add a picture
-  as a layer or a sound to the audio. Files lists the composition's source and data files as a tree;
+  as a layer or a sound to the audio. Each asset shows a thumbnail: the picture itself, a frame
+  of a video, or an icon for sounds, fonts and data. Files lists the composition's source and data files as a tree;
   press a file to open or switch to its tab in the code pane.
 - **The preview**, in the middle, shows the frames the render will have, with synced Web Audio
   playback (and a master volume/mute control in the transport bar). Click or `Shift+Click` to select
@@ -27,8 +28,14 @@ is no project file. For a plain player without the editor, use [`reel preview`](
   stage center, and sibling edges/centers with 1px blue alignment lines (hold `Alt`/`Option` to bypass).
   Toggle the **safe area** overlay (`G` or transport button) to show 90% action-safe and 80% title-safe
   guides. The wheel moves the picture once it is zoomed, and a pinch or `ctrl` with the wheel zooms it.
+  The **preview quality** in the transport bar (**Full**, **1/2**, **1/4**) draws the picture with
+  fewer pixels, for heavy compositions (blurs, many images, video clips): the player opens again at
+  that scale on the same frame. Selection, drags, resizes and snapping still work in the video's own
+  pixels, so what you write to the source is exact. Renders and exports always draw at full size.
 - **The timeline** has a row for each layer, with sequences and sounds in shared rows and decoded
-  audio waveforms drawn inside audio clips. Each track header has **Lock** (prevents dragging, trimming,
+  audio waveforms drawn inside audio clips. Image and video clips (and sequences, by the first picture
+  inside them) start with a thumbnail of their picture, then a faint strip of it, when the clip is wide
+  enough. Each track header has **Lock** (prevents dragging, trimming,
   moving, and splitting) and **Mute** (silences audio playback or hides layer output in preview without
   editing source) buttons. Drag the ruler to scrub, double-click the ruler or press `M` to add named,
   colored **markers** (click a marker to seek, double-click to edit or remove). Select a sequence or
@@ -87,8 +94,22 @@ in an empty folder):
 
 ## Export
 
-**Export** makes an MP4 (the whole video or a range), a still or a contact sheet, with progress and
-a stop button. Files go to `out/` next to the composition unless you name another place.
+**Export** has a tab for each kind of file, with progress and a stop button. Files go to `out/` next
+to the composition unless you name another place.
+
+| Tab | Makes | Options |
+| --- | --- | --- |
+| Video | An MP4 (H.264, AAC) | Frames (all or a range), quality, made for film or for text and graphics |
+| WebM | A WebM (VP9, Opus) | Frames, quality, background: keep transparency (when the composition's `background` is transparent, such as `"#00000000"`) or opaque |
+| GIF | An animated GIF that loops | Frames, quality (colors), frames per second, size |
+| PNG frames | A folder with one PNG per frame (`frame-00000.png`, ...) | Frames, size |
+| Still | One frame as a picture | Frame, quality (for `.jpg` and `.webp`) |
+| Sheet | Frames across the video in one picture | How many |
+
+Quality is **Low**, **Medium**, **High** (the default; about 8 Mbit/s at 1080p30) or **Maximum**.
+In the online demo, Export says it needs `reel studio` running on your computer. The same exports
+are on the command line: `reel render scene.ts -o out/video.webm` (or `.gif`, or a folder for PNG
+frames); see [Rendering](rendering.md).
 
 ## Keys
 

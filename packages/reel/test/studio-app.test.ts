@@ -1,7 +1,7 @@
 // The studio as a person uses it, in a real browser with real mouse and keyboard events: open an
 // example, edit it on the preview and in the inspector, see the source file change, undo, write code,
 // and export. It needs the built app (`pnpm build:studio`) and a Chrome, and is skipped without one.
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -545,6 +545,113 @@ export default defineComposition({
     await page.evaluate("__studio.pause()");
     expect(errors).toEqual([]);
   });
+
+  it("shows asset and timeline thumbnails, keeps stage coordinates at preview quality 1/2 and 1/4, and exports GIF, WebM and PNG frames", async () => {
+    await inPage("no write going on", "!__studio.busy() && !__studio.loading()");
+    const scene = (withImage: boolean) => `import { defineComposition } from "@js-stack/reel";
+export default defineComposition({
+  width: 1280,
+  height: 720,
+  fps: 30,
+  durationInFrames: 30,
+  background: "#101014",
+  setup(stage) {
+    ${withImage ? 'stage.node({ name: "poster", x: 0, y: 0, w: 640, h: 360, src: "/thumb.png" });' : ""}
+    stage.node({ name: "box", x: 700, y: 400, w: 200, h: 100, color: "#5fa1f3" });
+    return () => {};
+  },
+});
+`;
+    const created = await page.evaluate<{ ok: boolean; composition: { id: string } }>(
+      `fetch("/api/compositions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "phase2-e2e", template: "code", code: ${JSON.stringify(scene(false))} }) }).then((r) => r.json())`,
+    );
+    expect(created.ok).toBe(true);
+    const id = created.composition.id;
+    const sceneFile = join(dir, "phase2-e2e/scene.ts");
+    await page.evaluate(`__studio.open(${JSON.stringify(id)})`);
+    await inPage("phase2 scene loaded", '__studio.index()?.all.some((i) => i.node.label === "box")');
+    // A solid red picture, uploaded as the composition's asset, then shown by a layer.
+    const uploaded = await page.evaluate<boolean>(`(async () => {
+      const c = document.createElement("canvas"); c.width = 64; c.height = 64;
+      const g = c.getContext("2d"); g.fillStyle = "#ff0000"; g.fillRect(0, 0, 64, 64);
+      const blob = await new Promise((r) => c.toBlob(r, "image/png"));
+      const res = await fetch("/api/assets?id=${id}&name=thumb.png", { method: "POST", headers: { "content-type": "image/png" }, body: blob });
+      return res.ok;
+    })()`);
+    expect(uploaded).toBe(true);
+    writeFileSync(sceneFile, scene(true));
+    await inPage("the image layer", '__studio.index()?.all.some((i) => i.node.label === "poster") && !__studio.loading()');
+    await click("Assets");
+    await inPage("the asset listed", '__studio.assets().some((a) => a.name === "thumb.png") && !!__studioPlace("thumb.png")');
+    await wait(600);
+    // The color under a point of the window, from a screenshot decoded in the page.
+    const colorAt = async (x: number, y: number) => {
+      const { data } = await page.call<{ data: string }>("Page.captureScreenshot", { format: "png" });
+      return page.evaluate<number[]>(`(async () => {
+        const blob = await (await fetch("data:image/png;base64,${data}")).blob();
+        const bitmap = await createImageBitmap(blob);
+        const c = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const g = c.getContext("2d"); g.drawImage(bitmap, 0, 0);
+        const k = bitmap.width / innerWidth;
+        return [...g.getImageData(Math.round(${x} * k), Math.round(${y} * k), 1, 1).data];
+      })()`);
+    };
+    const red = (rgba: number[]) => rgba[0]! > 200 && rgba[1]! < 60 && rgba[2]! < 60;
+    const row = await page.evaluate<{ x: number; y: number; width: number; height: number }>('__studioPlace("thumb.png")');
+    await until("the asset thumbnail drawn", async () => red(await colorAt(row.x + 6 + 15, row.y + row.height / 2)));
+    // The poster's clip starts with its picture, just right of its track's header (its Mute button ends 2 px before).
+    const header = await page.evaluate<{ x: number; y: number; width: number; height: number }>('__studioPlace("Mute track: poster")');
+    await until("the clip thumbnail drawn", async () => red(await colorAt(header.x + header.width + 15, header.y + header.height / 2)));
+    await click("Layers");
+
+    // Preview quality: the player opens again at the scale; scene coordinates stay the video's.
+    const rectOf = () => page.evaluate<{ x: number; y: number; w: number; h: number }>('__studio.index().all.find((i) => i.node.label === "box").node.screenRect');
+    const full = await rectOf();
+    for (const q of [0.5, 0.25]) {
+      await page.evaluate(`__studio.setPreviewQuality(${q})`);
+      await inPage(`the player at ${q}`, `document.querySelector('iframe[title="player"]')?.src.includes("scale=${q}") && !__studio.loading() && __studio.index()`);
+      expect(await rectOf()).toEqual(full);
+    }
+    // A drag at a quarter of the pixels moves the layer by the same composition pixels.
+    const before = readFileSync(sceneFile, "utf8");
+    const pane = await page.evaluate<{ x: number; y: number; width: number; height: number }>('__studioPlace("Preview: click")');
+    const k = Math.min((pane.width - 32) / 1280, (pane.height - 32) / 720);
+    const x = pane.x + pane.width / 2 + (full.x + full.w / 2 - 640) * k;
+    const y = pane.y + pane.height / 2 + (full.y + full.h / 2 - 360) * k;
+    await mouse("mouseMoved", x, y);
+    await mouse("mousePressed", x, y, 1);
+    for (let i = 1; i <= 10; i++) await mouse("mouseMoved", x, y + 4 * i, 1);
+    await mouse("mouseReleased", x, y + 40);
+    await until("the drag written", () => readFileSync(sceneFile, "utf8") !== before);
+    const moved = /name: "box", x: \d+, y: (\d+)/.exec(readFileSync(sceneFile, "utf8"));
+    expect(Math.abs(Number(moved![1]) - 400 - 40 / k)).toBeLessThan(3);
+    await inPage("the drag settled", "!__studio.busy() && !__studio.loading()");
+    await page.evaluate("__studio.setPreviewQuality(1)");
+    await inPage("full quality again", `!document.querySelector('iframe[title="player"]')?.src.includes("scale=") && !__studio.loading()`);
+
+    // Export GIF, WebM and PNG frames from the dialog.
+    await page.evaluate("__studio.select(null)");
+    await key("e", CONTROL);
+    const run = async (tab: string, output: RegExp) => {
+      await click(tab);
+      const jobs = await page.evaluate<number>("__studio.jobs().length");
+      await inPage("no export going on", "!__studio.jobs().some((j) => j.status === 'running')");
+      await click("Export");
+      await inPage(`an export of ${tab}`, `__studio.jobs().length > ${jobs}`);
+      await inPage(`${tab} to be done`, "__studio.jobs().at(-1).status !== 'running'", 90_000);
+      const job = await page.evaluate<{ status: string; output: string; error?: unknown }>("__studio.jobs().at(-1)");
+      expect(job, JSON.stringify(job)).toMatchObject({ status: "done", output: expect.stringMatching(output) });
+      // Outputs are relative to the composition's folder.
+      return join(dir, "phase2-e2e", job.output);
+    };
+    expect(readFileSync(await run("GIF", /\.gif$/)).subarray(0, 6).toString()).toBe("GIF89a");
+    expect(readFileSync(await run("WebM", /\.webm$/)).subarray(0, 4).toString("hex")).toBe("1a45dfa3");
+    expect(readdirSync(await run("PNG frames", /-frames\/?$/)).filter((f) => f.endsWith(".png"))).toHaveLength(30);
+    await key("Escape");
+    await wait(200);
+    await page.evaluate('__studio.open("0")');
+    await inPage("original scene back", '__studio.currentId() === "0" && __studio.index()');
+  }, 240_000);
 
   it("played without an error on the page", () => expect(errors).toEqual([]));
 });

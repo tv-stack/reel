@@ -80,6 +80,30 @@ Against a 60 Mbit/s reference, on an M2:
 Use it for motion graphics, titles, charts and slides when the file size matters. Keep the
 default for videos made mostly of footage.
 
+## Other files: WebM, GIF, PNG frames
+
+`-o` says what to write:
+
+```sh
+reel render scene.ts -o out/video.webm             # VP9 and Opus; transparent where the background is
+reel render scene.ts -o out/video.gif --fps 12     # an animated GIF that loops (640 px wide at most)
+reel render scene.ts -o out/frames/ --scale 50%    # one PNG per frame: frame-00000.png, ...
+reel render scene.ts -o out/small.mp4 --quality low
+```
+
+- **WebM** is encoded in software (VP9). A composition with a transparent `background`
+  (`"#00000000"`, `"transparent"`) keeps its transparency: each frame carries its alpha as a second
+  picture, which browsers play over the page. `--no-alpha` drops it.
+- **GIF** picks frames at `--fps` (default 15) with delays that add up to the video's length, and
+  gives each frame its own palette. `--quality` sets the colors (low 32, medium 64, high 128, max 256).
+  A GIF has no sound.
+- **PNG frames** are RGBA, numbered by their frame in the video. A render removes the folder's
+  older `frame-*.png` files first and leaves the others.
+- **`--quality`** (`low`, `medium`, `high`, `max`) sets an MP4's or WebM's bitrate from the picture's
+  size (`high` is about 8 Mbit/s at 1080p30, like the default); `--bitrate` wins over it.
+
+The studio's Export dialog makes the same files, each from its own tab.
+
 ## Software or hardware
 
 | | Software (default) | Hardware (`--hw`) |

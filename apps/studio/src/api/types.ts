@@ -144,7 +144,11 @@ export interface CreateCompositionRequest {
   fileName?: string;
 }
 
-export type ExportKind = "video" | "still" | "sheet";
+/** `video` an MP4, `webm` a VP9 WebM (with alpha), `gif` an animated GIF, `sequence` a folder of PNG frames, `still` one frame, `sheet` a contact sheet. */
+export type ExportKind = "video" | "webm" | "gif" | "sequence" | "still" | "sheet";
+
+/** A quality preset: the bitrate of an MP4 or WebM, the colors of a GIF, a JPEG or WebP still's quality. */
+export type ExportQuality = "low" | "medium" | "high" | "max";
 
 export interface RenderRequest {
   kind: ExportKind;
@@ -156,6 +160,13 @@ export interface RenderRequest {
   acceleration?: "software" | "hardware";
   deterministic?: boolean;
   count?: number;
+  quality?: ExportQuality;
+  /** WebM: keep the picture's transparency (false drops it). */
+  alpha?: boolean;
+  /** GIF and PNG sequence: the picture's scale, 0.05 to 1. */
+  scale?: number;
+  /** GIF: frames per second. */
+  fps?: number;
 }
 
 export interface RenderJob {

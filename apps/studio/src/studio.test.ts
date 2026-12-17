@@ -484,3 +484,40 @@ test("audio playback syncs with play, pause, seek, loop, master volume/mute, and
   s.stop();
   expect(calls.at(-1)).toBe("dispose");
 });
+
+test("the preview quality opens the player again at that scale and keeps the frame", async () => {
+  const p = await opened();
+  const s = p.studio;
+  expect(s.previewQuality.now()).toBe(1);
+  expect(p.playerOptions.at(-1)).toEqual({ scale: 1 });
+  s.seek(42);
+  await p.settle();
+  s.setPreviewQuality(0.5);
+  await p.settle();
+  expect(s.previewQuality.now()).toBe(0.5);
+  expect(p.playerOptions.at(-1)).toEqual({ scale: 0.5 });
+  expect(p.drawn.at(-1)).toBe(42);
+  // The scene keeps the video's own size: selection and drags use composition pixels.
+  expect(s.config.now()).toMatchObject({ width: 1920, height: 1080 });
+  const opens = p.playerOptions.length;
+  s.setPreviewQuality(0.5);
+  s.setPreviewQuality(3 as never);
+  await p.settle();
+  expect(p.playerOptions.length).toBe(opens);
+  s.setPreviewQuality(0.25);
+  await p.settle();
+  expect(p.playerOptions.at(-1)).toEqual({ scale: 0.25 });
+  s.setPreviewQuality(1);
+  await p.settle();
+});
+
+test("public files resolve against the composition's player folder; the player's own sources do not", async () => {
+  const p = await opened();
+  const s = p.studio;
+  expect(s.assetUrl("/poster.jpg")).toBe("http://127.0.0.1:1/poster.jpg");
+  expect(s.assetUrl("images/a b.png")).toBe("http://127.0.0.1:1/images/a%20b.png");
+  expect(s.assetUrl("data:image/png;base64,AA")).toBe("data:image/png;base64,AA");
+  expect(s.assetUrl("blob:http://x/1")).toBeNull();
+  expect(s.assetUrl("reel-svg:3")).toBeNull();
+  expect(s.assetUrl("")).toBeNull();
+});

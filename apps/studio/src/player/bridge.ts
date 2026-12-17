@@ -28,8 +28,13 @@ export interface Player {
 /** How long a player may take to start (fonts, images, blurs) before it counts as failed. */
 const START_TIMEOUT = 60_000;
 
+/** How the player draws: `scale` below 1 draws fewer pixels (the preview's quality); coordinates stay the video's. */
+export interface PlayerOptions {
+  scale?: number;
+}
+
 /** Opens the player at `url` and resolves once its composition is set up; rejects with the page's error. */
-export function openPlayer(url: string, version: number, events: PlayerEvents): Promise<Player> {
+export function openPlayer(url: string, version: number, events: PlayerEvents, options: PlayerOptions = {}): Promise<Player> {
   const iframe = document.createElement("iframe");
   iframe.title = "player";
   iframe.tabIndex = -1;
@@ -38,6 +43,7 @@ export function openPlayer(url: string, version: number, events: PlayerEvents): 
   iframe.style.cssText = "position:fixed;right:0;bottom:0;width:4px;height:4px;border:0;opacity:0.01;pointer-events:none;z-index:-1";
   const address = new URL(url);
   address.searchParams.set("v", String(version));
+  if (options.scale && options.scale !== 1) address.searchParams.set("scale", String(options.scale));
   const { origin } = address;
 
   const send = (command: StudioCommand) => iframe.contentWindow?.postMessage({ reel: command }, origin);

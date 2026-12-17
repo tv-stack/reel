@@ -18,6 +18,8 @@ export interface WireChunk {
   duration: number;
   /** The avcC record (base64), on the first chunk of a segment. */
   description?: string;
+  /** The encoded alpha picture (base64), with VP9 and transparency. */
+  alpha?: string;
 }
 
 /** What a video render of a page reports. */
@@ -30,6 +32,8 @@ export interface PageVideoReport {
   encodeMs: number;
   /** What the encoder was tuned for. */
   content: VideoContent;
+  /** Each frame carries an alpha picture (VP9 of a transparent composition). */
+  alpha: boolean;
   warnings: string[];
 }
 
@@ -64,19 +68,31 @@ declare global {
 }
 
 /** What the CLI calls in the page. */
+/** Frames drawn one by one and POSTed to `${upload}-${i}`: PNG files, or raw RGBA pixels (not premultiplied) for a GIF. */
+export interface FramesOptions {
+  frames: number[];
+  /** The size of each image; the picture is scaled to it. */
+  width: number;
+  height: number;
+  type: "image/png" | "rgba";
+  upload: string;
+}
+
 export interface ReelPage {
-  config: { width: number; height: number; fps: number; durationInFrames: number; audio: number };
+  config: { width: number; height: number; fps: number; durationInFrames: number; audio: number; transparent: boolean };
   /** Milliseconds from navigation to the module's start, of setup, and of loading the images. */
   timings: { boot: number; setup: number; load: number };
   /** Draws `frame`, POSTs it as an image file of `type` to `upload` (a URL), and returns the warnings. */
   still(frame: number, type: string, quality: number, upload: string): Promise<PageResult<{ warnings: string[] }>>;
   /** Draws a grid of frames and POSTs it like a still. */
   sheet(o: SheetOptions, type: string, quality: number, upload: string): Promise<PageResult<{ warnings: string[] }>>;
+  /** Draws `o.frames` in order and POSTs each as an image or as pixels (PNG sequences and GIFs). */
+  frames(o: FramesOptions): Promise<PageResult<{ warnings: string[] }>>;
   /** The rendered checks of `reel check`. */
   check(o: CheckOptions): Promise<PageResult<{ problems: PageProblem[]; samples: number }>>;
   render(options: VideoEncodeOptions): Promise<PageResult<PageVideoReport>>;
-  /** Mixes and encodes the soundtrack of frames `from` to `to`; null when there is none. */
-  audio(from: number, to: number, bitrate: number): Promise<PageResult<PageAudioReport | null>>;
+  /** Mixes and encodes the soundtrack of frames `from` to `to` (Opus with `opus`); null when there is none. */
+  audio(from: number, to: number, bitrate: number, opus?: boolean): Promise<PageResult<PageAudioReport | null>>;
 }
 
 /** A thrown value as a `PageError`; errors without a code get `fallback`. */
@@ -127,7 +143,7 @@ export async function boot(composition: Composition<Stage>): Promise<void> {
   const emit = (chunks: WireChunk[]) => window.__reelEmit!(chunks);
 
   window.__reel = {
-    config: { width, height, fps, durationInFrames, audio: stage.audioTracks.length },
+    config: { width, height, fps, durationInFrames, audio: stage.audioTracks.length, transparent: stage.transparent },
     timings: { boot: Math.round(booted), ...stage.timings },
 
     still: (frame, type, quality, url) =>
@@ -144,17 +160,51 @@ export async function boot(composition: Composition<Stage>): Promise<void> {
         return { warnings: stage.takeWarnings() };
       }),
 
+    frames: (o) =>
+      guard(async () => {
+        const same = o.width === width && o.height === height;
+        // A scaled image is drawn into a 2D canvas first; so are pixels, which it reads back straight.
+        const scratch = same && o.type === "image/png" ? null : document.createElement("canvas");
+        const ctx = scratch?.getContext("2d", { willReadFrequently: o.type === "rgba" }) ?? null;
+        if (scratch && ctx) {
+          scratch.width = o.width;
+          scratch.height = o.height;
+          ctx.imageSmoothingQuality = "high";
+        }
+        for (let i = 0; i < o.frames.length; i++) {
+          await stage.draw(o.frames[i]!);
+          const url = `${o.upload}-${i}`;
+          if (!scratch || !ctx) {
+            await upload(canvas, "image/png", 1, url);
+            continue;
+          }
+          ctx.clearRect(0, 0, o.width, o.height);
+          ctx.drawImage(canvas, 0, 0, o.width, o.height);
+          if (o.type === "image/png") {
+            await upload(scratch, "image/png", 1, url);
+            continue;
+          }
+          const pixels = ctx.getImageData(0, 0, o.width, o.height).data;
+          const res = await fetch(url, { method: "POST", body: pixels });
+          if (!res.ok) throw new Error(`reel: the upload failed (${res.status})`);
+        }
+        return { warnings: stage.takeWarnings() };
+      }),
+
     check: (o) => guard(() => checkStage(stage, composition as Composition<unknown>, canvas, o)),
 
     render: (o) => guard(async () => {
       // The CLI's --content, else the composition's.
       const content = o.content ?? composition.content ?? "default";
-      const r = await encodeVideo(stage, canvas, { ...o, content }, (frames) =>
+      // Transparency is kept only where there is some: a VP9 render of a transparent picture.
+      const alpha = o.codec === "vp9" && o.alpha !== false && stage.transparent;
+      const r = await encodeVideo(stage, canvas, { ...o, content, alpha }, (frames) =>
         emit(
           frames.map((f) => ({
             ...f,
             data: toBase64(f.data),
             description: f.description && toBase64(f.description),
+            alpha: f.alpha && toBase64(f.alpha),
           })),
         ),
       );
@@ -165,15 +215,19 @@ export async function boot(composition: Composition<Stage>): Promise<void> {
         drawMs: r.drawMs,
         encodeMs: r.encodeMs,
         content,
+        alpha,
         warnings: stage.takeWarnings(),
       };
     }),
 
-    audio: (from, to, bitrate) => guard(async () => {
+    audio: (from, to, bitrate, opus) => guard(async () => {
       const mixed = await mixAudio(stage.audioTracks, fps, from, to);
       if (!mixed) return null;
-      const r = await encodeAudio(mixed, bitrate, (packets) =>
-        emit(packets.map((p) => ({ ...p, segment: -1, data: toBase64(p.data) }))),
+      const r = await encodeAudio(
+        mixed,
+        bitrate,
+        (packets) => emit(packets.map((p) => ({ ...p, segment: -1, data: toBase64(p.data) }))),
+        opus === true,
       );
       return { ...r, description: r.description && toBase64(r.description) };
     }),

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { audioProps, clampScroll, follow, moveSpan, packLanes, stepFrame, tickSteps, ticks, timecode, trimEnd, trimStart, zoomAt, MAX_ZOOM } from "./time.ts";
+import { audioProps, clampScroll, follow, moveSpan, packLanes, splitAudioProps, splitSpan, stepFrame, tickSteps, ticks, timecode, trimEnd, trimStart, zoomAt, MAX_ZOOM } from "./time.ts";
 
 test("time codes count minutes, seconds and frames", () => {
   expect(timecode(0, 30)).toBe("0:00:00");
@@ -69,4 +69,19 @@ test("clips that do not overlap share a row", () => {
 test("steps stop at the first and the last frame", () => {
   expect(stepFrame(0, -1, 300)).toBe(0);
   expect(stepFrame(299, 30, 300)).toBe(299);
+});
+
+test("splitSpan and splitAudioProps cut clips strictly inside their span and advance trimStart", () => {
+  expect(splitSpan({ from: 30, duration: 60 }, 30)).toBeNull();
+  expect(splitSpan({ from: 30, duration: 60 }, 90)).toBeNull();
+  expect(splitSpan({ from: 30, duration: 60 }, 50)).toEqual([
+    { from: 30, duration: 20 },
+    { from: 50, duration: 40 },
+  ]);
+
+  const split = splitAudioProps({ from: 30, duration: 90 }, 60, { src: "/m.mp3", trimStart: 0.5, volume: 0.8, fadeOut: 1, playbackRate: 1.5 }, 30);
+  expect(split).toEqual({
+    first: { duration: 1, fadeOut: null },
+    second: { src: "/m.mp3", from: 60, trimStart: 2, duration: 2, volume: 0.8, fadeOut: 1, playbackRate: 1.5 },
+  });
 });

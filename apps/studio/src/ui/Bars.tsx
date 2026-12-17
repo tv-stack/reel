@@ -1,16 +1,16 @@
 // The two bars: the top one picks the composition and holds undo, problems, theme, language and the
 // export; the one under the preview plays the video and zooms the picture and the timeline.
 import { Show, type Element } from "solid-js";
-import { Box, HostList } from "@tv-ui/base";
+import { Box, Focusable, HostList, type HostKeyEvent } from "@tv-ui/base";
 import { Button, Select, useTheme, type IconData } from "@tv-ui/component";
-import { chevronLeft, chevronRight, circleHelp, maximize, minus, moon, pause, play, plus, repeat, skipBack, skipForward, sun } from "@tv-ui/component/icons";
+import { bookmark, chevronLeft, chevronRight, circleHelp, maximize, minus, moon, pause, play, plus, repeat, skipBack, skipForward, sun, volume1, volume2, volumeX } from "@tv-ui/component/icons";
 import { lang, problems, setLang, t } from "../i18n/index.ts";
 import type { Cell } from "../lib/cell.ts";
 import { timecode } from "../model/time.ts";
 import { FIT, placeOf, zoomView, type View } from "../model/view.ts";
 import type { Studio } from "../studio.ts";
-import { metrics, setTheme, themeName } from "../theme.ts";
-import { IconButton, Label } from "./parts.tsx";
+import { cursors, fieldStyle, LINE, metrics, setTheme, themeName, useLook } from "../theme.ts";
+import { createDrag, IconButton, Label } from "./parts.tsx";
 import { zoomTimeline, type TimelineView } from "./Timeline.tsx";
 
 export const TOP = metrics.topBar;
@@ -26,6 +26,8 @@ const UNDO = svg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11
 const REDO = svg('<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>');
 const MAGNET = svg('<path d="m6 15-4-4 6.75-6.77a7.79 7.79 0 0 1 11 11L13 22l-4-4 6.39-6.36a2.14 2.14 0 0 0-3-3L6 15"/><path d="m5 8 4 4"/><path d="m12 15 4 4"/>');
 const FOLDER_PLUS = svg('<path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>');
+const SAFE_AREA = svg('<rect x="3" y="4" width="18" height="16"/><rect x="7" y="8" width="10" height="8"/>');
+const SCISSORS = svg('<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.12 15.88"/><path d="M14.47 14.48 20 20"/><path d="M8.12 8.12 12 12"/>');
 
 export function TopBar(props: { studio: Studio; width: number; open: (dialog: DialogName) => void }): Element {
   const theme = useTheme();
@@ -82,12 +84,38 @@ export function TopBar(props: { studio: Studio; width: number; open: (dialog: Di
 export function TransportBar(props: { studio: Studio; width: number; view: Cell<View>; timeline: TimelineView; pane: () => { width: number; height: number } }): Element {
   const theme = useTheme();
   const c = theme.colors;
+  const look = useLook();
   const { studio: s, timeline } = props;
   const picture = () => s.config.now() ?? { width: 1920, height: 1080 };
   const zoom = (factor: number) => props.view.update((v) => zoomView(v, factor, props.pane().width / 2, props.pane().height / 2, picture(), props.pane()));
   const percent = () => `${Math.round(placeOf(props.view(), s.config() ?? { width: 1920, height: 1080 }, props.pane()).scale * 100)}%`;
-  const wide = () => props.width > 620;
+  const wide = () => props.width > 720;
+  const showVolBar = () => props.width > 820;
   const fps = () => s.config()?.fps ?? 30;
+  const volIcon = () => (s.muted() || s.volume() <= 0 ? volumeX : s.volume() < 0.5 ? volume1 : volume2);
+  const volBarW = 48;
+  const volDrag = createDrag<true>({
+    start(e) {
+      s.setVolume(Math.max(0, Math.min(1, e.x / volBarW)));
+      return true;
+    },
+    move(_on, _dx, _dy, e) {
+      s.setVolume(Math.max(0, Math.min(1, e.x / volBarW)));
+    },
+  });
+  const onVolKey = (e: HostKeyEvent): boolean => {
+    if (e.key === "ArrowLeft") {
+      s.setVolume(s.volume.now() - 0.1);
+      return true;
+    }
+    if (e.key === "ArrowRight") {
+      s.setVolume(s.volume.now() + 0.1);
+      return true;
+    }
+    return false;
+  };
+  const hasMarkerHere = () => s.markers().some((m) => m.frame === s.frame());
+
   return (
     <Box width={props.width} height={TRANSPORT} direction="row" align="center" justify="space-between" padding={[0, 10]} color={c.surface}>
       <HostList orientation="horizontal" scroll="none" gap={2} align="center">
@@ -97,25 +125,46 @@ export function TransportBar(props: { studio: Studio; width: number; view: Cell<
         <IconButton side="top" icon={chevronRight} label={t("stepForward")} shortcut="→" onPress={() => s.step(1)} />
         <IconButton side="top" icon={skipForward} label={t("toEnd")} shortcut="End" onPress={() => s.seek((s.config.now()?.durationInFrames ?? 1) - 1)} />
         <IconButton side="top" icon={repeat} active={s.loop()} label={t(s.loop() ? "loopOn" : "loopOff")} shortcut="L" onPress={() => s.loop.update((on) => !on)} />
-        <Box width={8} height={1} />
+        <IconButton side="top" icon={volIcon()} active={!s.muted() && s.volume() > 0 && s.playing()} label={t(s.muted() ? "unmuteAudio" : "muteAudio")} onPress={s.toggleMute} />
+        <Show when={showVolBar()}>
+          <Focusable
+            width={volBarW}
+            height={14}
+            cursor={cursors.action}
+            label={`${t("masterVolume")}: ${Math.round((s.muted() ? 0 : s.volume()) * 100)}%`}
+            onKeyDown={onVolKey}
+            {...volDrag}
+            style={fieldStyle(theme)}
+          >
+            <Box x={LINE} y={LINE} width={Math.round((volBarW - 2 * LINE) * (s.muted() ? 0 : s.volume()))} height={14 - 2 * LINE} color={s.muted() ? c.mutedForeground : look.accent} />
+          </Focusable>
+        </Show>
+        <Box width={6} height={1} />
         <Label mono>{`${timecode(s.frame(), fps())}  ${String(s.frame()).padStart(4)}`}</Label>
         <Show when={wide()}>
           <Label mono color={c.mutedForeground}>{` / ${s.config()?.durationInFrames ?? 0}`}</Label>
         </Show>
         <Show when={s.playing() && s.fps() > 0 && wide()}>
-          <Box width={8} height={1} />
+          <Box width={6} height={1} />
           <Label color={c.mutedForeground}>{t("playbackRate", { fps: s.fps() })}</Label>
         </Show>
       </HostList>
       <HostList orientation="horizontal" scroll="none" gap={2} align="center">
-        <Label color={c.mutedForeground}>{t("preview")}</Label>
+        <Show when={wide()}>
+          <Label color={c.mutedForeground}>{t("preview")}</Label>
+        </Show>
+        <IconButton side="top" icon={SAFE_AREA} active={s.safeArea()} label={t(s.safeArea() ? "safeAreaOn" : "safeAreaOff")} shortcut="G" onPress={() => s.safeArea.update((on) => !on)} />
         <IconButton side="top" icon={minus} label={`${t("preview")}: ${t("zoomOut")}`} onPress={() => zoom(1 / 1.25)} />
-        <Button size="sm" variant="ghost" width={52} label={t("fitPreview")} onPress={() => props.view.set(FIT)}>
+        <Button size="sm" variant="ghost" width={48} label={t("fitPreview")} onPress={() => props.view.set(FIT)}>
           {percent()}
         </Button>
         <IconButton side="top" icon={plus} label={`${t("preview")}: ${t("zoomIn")}`} onPress={() => zoom(1.25)} />
-        <Box width={12} height={1} />
-        <Label color={c.mutedForeground}>{t("timeline")}</Label>
+        <Box width={8} height={1} />
+        <Show when={wide()}>
+          <Label color={c.mutedForeground}>{t("timeline")}</Label>
+        </Show>
+        <IconButton side="top" icon={SCISSORS} label={t("splitClip")} shortcut="B" disabled={!s.canSplit()} onPress={() => s.splitClip()} />
+        <IconButton side="top" icon={bookmark} active={hasMarkerHere()} label={t("toggleMarker")} shortcut="M" onPress={() => s.toggleMarker()} />
         <IconButton side="top" icon={minus} label={`${t("timeline")}: ${t("zoomOut")}`} shortcut="-" onPress={() => zoomTimeline(timeline, s, 1 / 1.5)} />
         <IconButton side="top" icon={plus} label={`${t("timeline")}: ${t("zoomIn")}`} shortcut="+" onPress={() => zoomTimeline(timeline, s, 1.5)} />
         <IconButton side="top" icon={maximize} label={`${t("timeline")}: ${t("zoomFit")}`} shortcut="F" onPress={() => zoomTimeline(timeline, s, null)} />

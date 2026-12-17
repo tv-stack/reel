@@ -120,6 +120,12 @@ export interface StudioLook {
   dot: Color;
   /** Behind the picture until its first frame comes. */
   picture: Color;
+  /** Safe-area overlay guides over the preview picture (90% action, 80% title). */
+  safeAction: Color;
+  safeTitle: Color;
+  /** Waveform bars inside unselected and selected audio clips. */
+  waveform: Color;
+  waveformActive: Color;
 }
 
 export const looks: Record<ThemeName, StudioLook> = {
@@ -137,6 +143,10 @@ export const looks: Record<ThemeName, StudioLook> = {
     selection: "#0b3d91ff",
     dot: "#ffffff1f",
     picture: "#000000ff",
+    safeAction: "#ffffff59",
+    safeTitle: "#ffffff8c",
+    waveform: "#ffffff40",
+    waveformActive: "#5fa1f3cc",
   },
   light: {
     canvas: "#f8f8f8ff",
@@ -152,6 +162,10 @@ export const looks: Record<ThemeName, StudioLook> = {
     selection: "#cce1ffff",
     dot: "#0000002e",
     picture: "#000000ff",
+    safeAction: "#ffffff59",
+    safeTitle: "#ffffff8c",
+    waveform: "#0a0a0a38",
+    waveformActive: "#006bffcc",
   },
 };
 
@@ -193,6 +207,8 @@ export const cursors = {
   text: "text",
   scrub: "ew-resize",
   drag: "grabbing",
+  nwse: "nwse-resize",
+  nesw: "nesw-resize",
 } as const;
 
 /**

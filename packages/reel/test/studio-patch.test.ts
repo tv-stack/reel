@@ -514,4 +514,61 @@ describe("setProps and the audio list", () => {
       expect(applyPatch({ op: "addAudio", file, props: { src: "/a.mp3" } }).text).toContain(`audio: [{ src: "/a.mp3" }]`);
     });
   });
+
+  it("splits stage, JSX, and Series sequences cleanly while preserving valid syntax", () => {
+    const stageSrc = `${head}export default defineComposition({
+  width: 1920,
+  height: 1080,
+  fps: 30,
+  durationInFrames: 180,
+  setup(stage) {
+    stage.sequence({ from: 30, durationInFrames: 90 }, (s) => {
+      s.node({ text: "Act", x: 100, y: 100 });
+    });
+    return () => {};
+  },
+});
+`;
+    withFile(stageSrc, (file) => {
+      const stageRes = applyPatch({
+        op: "splitSequence",
+        target: { file, ...lineOf(stageSrc, "stage.sequence") },
+        from: 70,
+        firstDuration: 40,
+        secondDuration: 50,
+      });
+      expect(stageRes.changed).toBe(true);
+      expect(stageRes.text).toContain("stage.sequence({ from: 30, durationInFrames: 40 }");
+      expect(stageRes.text).toContain("stage.sequence({ from: 70, durationInFrames: 50 }");
+    });
+
+    const jsxSrc = `import { defineSolidComposition, Sequence, Series } from "@js-stack/reel/solid";
+export default defineSolidComposition({ width: 100, height: 100, fps: 30, durationInFrames: 120, component: () => (
+  <>
+    <Sequence from={10} durationInFrames={60}><text x={0}>Hi</text></Sequence>
+    <Series><Series.Sequence durationInFrames={60}><view w={10} h={10} /></Series.Sequence></Series>
+  </>
+) });
+`;
+    const jsxFile = writeFixture("split-jsx.tsx", jsxSrc);
+    const jsxRes = applyPatch({
+      op: "splitSequence",
+      target: { file: jsxFile, ...lineOf(jsxSrc, "<Sequence") },
+      from: 35,
+      firstDuration: 25,
+      secondDuration: 35,
+    });
+    expect(jsxRes.text).toContain("<Sequence from={10} durationInFrames={25}>");
+    expect(jsxRes.text).toContain("<Sequence from={35} durationInFrames={35}>");
+
+    const seriesRes = applyPatch({
+      op: "splitSequence",
+      target: { file: jsxFile, ...lineOf(jsxRes.text, "<Series.Sequence") },
+      from: 20,
+      firstDuration: 20,
+      secondDuration: 40,
+    });
+    expect(seriesRes.text).toContain("<Series.Sequence durationInFrames={20}>");
+    expect(seriesRes.text).toContain("<Series.Sequence durationInFrames={40}>");
+  });
 });

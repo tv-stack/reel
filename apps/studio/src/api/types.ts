@@ -100,7 +100,8 @@ export type PatchOp =
   | { op: "deleteNode"; target: SourceTarget }
   | { op: "setAudio"; file: string; index: number; props: Record<string, unknown> }
   | { op: "addAudio"; file: string; props: Record<string, unknown> }
-  | { op: "deleteAudio"; file: string; index: number };
+  | { op: "deleteAudio"; file: string; index: number }
+  | { op: "splitSequence"; target: SourceTarget; from: number; firstDuration: number; secondDuration: number };
 
 export interface PatchResult {
   /** The file written, relative to the composition's folder: the source, or a data file. */

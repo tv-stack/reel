@@ -15,19 +15,30 @@ ngay ở khung xem trước. Không có file dự án riêng. Nếu chỉ cần 
 
 ## Cửa sổ
 
-- **Lớp, tư liệu và tệp**, bên trái. Lớp nằm trên cùng đứng đầu danh sách. Bấm để chọn; khung xem trước,
-  dòng thời gian, bảng thuộc tính và mã cùng chọn theo. Con mắt ẩn lớp, `+` thêm chữ, hộp hoặc
-  sequence. Tư liệu là các file trong `public/`: tải lên bằng nút hoặc thả vào cửa sổ, rồi thêm ảnh
-  thành lớp hoặc thêm nhạc vào phần âm thanh. Mục Tệp liệt kê các file mã và dữ liệu của composition
-  theo cây thư mục; bấm vào một file để mở lại hoặc chuyển sang tab của nó trong khung mã.
-- **Xem trước**, ở giữa, hiện đúng những khung hình sẽ được render. Kéo một lớp để di chuyển;
-  giữ `shift` để đi theo một trục. Khi đã phóng to, con lăn di chuyển hình; chụm hai ngón hoặc
-  `ctrl` cùng con lăn để phóng to, thu nhỏ.
-- **Dòng thời gian** có một hàng cho mỗi lớp; sequence và âm thanh xếp chung hàng. Kéo trên thước
-  để tua. Kéo một sequence hoặc âm thanh để dời, kéo mép để cắt. Mép tự bắt vào đầu phát và các
-  đoạn khác; nút nam châm tắt việc đó.
-- **Thuộc tính** của lớp đang chọn. Khi không chọn gì, đây là thuộc tính của chính video: kích
-  thước, số khung, tốc độ khung, màu nền.
+- **Lớp, tư liệu và tệp**, bên trái. Lớp nằm trên cùng đứng đầu danh sách. Bấm để chọn hoặc
+  `Shift+Click` để chọn nhiều lớp cùng lúc; khung xem trước, dòng thời gian, bảng thuộc tính và mã
+  cùng chọn theo. Con mắt ẩn lớp, `+` thêm chữ, hộp hoặc sequence. Tư liệu là các file trong `public/`:
+  tải lên bằng nút hoặc thả vào cửa sổ, rồi thêm ảnh thành lớp hoặc thêm nhạc vào phần âm thanh. Mục
+  Tệp liệt kê các file mã và dữ liệu của composition theo cây thư mục; bấm vào một file để mở lại
+  hoặc chuyển sang tab của nó trong khung mã.
+- **Xem trước**, ở giữa, hiện đúng những khung hình sẽ được render, đồng bộ phát âm thanh bằng Web
+  Audio (kèm nút tắt tiếng và thanh âm lượng tổng ở thanh điều khiển). Bấm hoặc `Shift+Click` để chọn
+  một hoặc nhiều lớp, kéo để di chuyển cùng lúc, hoặc kéo góc để đổi kích thước (giữ `Shift` để giữ
+  nguyên tỉ lệ rộng/cao). Khi kéo hoặc đổi cỡ, **đường căn thông minh** tự bắt vào tâm khung, mép khung
+  và các lớp khác bằng đường 1px màu xanh (giữ `Alt`/`Option` để tạm bỏ bắt dính). Bật **khung vùng
+  an toàn** (`G` hoặc nút trên thanh điều khiển) để xem khung hành động 90% và khung chữ 80%. Khi đã
+  phóng to, con lăn di chuyển hình; chụm hai ngón hoặc `ctrl` cùng con lăn để phóng to, thu nhỏ.
+- **Dòng thời gian** có một hàng cho mỗi lớp; sequence và âm thanh xếp chung hàng, với sóng âm được
+  vẽ trực tiếp trong các đoạn âm thanh. Đầu mỗi rãnh có nút **Khóa** (chặn kéo, cắt, di chuyển, tách
+  đoạn) và **Tắt rãnh** (tắt tiếng phát xem trước hoặc tạm ẩn lớp trên khung xem mà không sửa mã nguồn).
+  Kéo trên thước để tua, bấm đúp thước hoặc bấm `M` để đặt **dấu mốc** có tên và màu (bấm để nhảy tới
+  khung đó, bấm đúp để sửa tên/màu hoặc xóa). Chọn một sequence hoặc âm thanh rồi bấm `B` (hoặc nút
+  **Cắt đôi**) để tách đoạn tại đầu phát trong một bước hoàn tác. Kéo một sequence hoặc âm thanh để
+  dời, kéo mép để cắt; mép tự bắt vào đầu phát, dấu mốc và các đoạn khác (nút nam châm tắt việc đó).
+- **Thuộc tính** có hàng nút **Căn chỉnh nhanh** (Trái, Giữa ngang, Phải, Trên, Giữa dọc, Dưới — căn
+  theo khung hình khi chọn 1 lớp, hoặc theo khung bao chung khi chọn nhiều lớp) cùng các thuộc tính
+  của lớp đang chọn. Khi không chọn gì, đây là thuộc tính của chính video: kích thước, số khung, tốc
+  độ khung, màu nền.
 - **Mã** hiện các file đang mở (`scene.ts`, `data.json`, và các module cục bộ) dưới dạng các tab có
   thể đóng trên thanh đầu khung, kèm tô màu cú pháp, số dòng, tự động ngắt dòng theo cấu trúc object,
   nút **Định dạng mã** (cho `.ts`, `.tsx` và `.json`), nút bật danh sách tệp bên phải và các vấn đề
@@ -93,6 +104,12 @@ và nút dừng. File nằm trong `out/` cạnh composition, trừ khi bạn đ�
 | `delete` | Xóa lớp đang chọn |
 | `+` `-` `F` | Phóng to, thu nhỏ, hoặc vừa khít dòng thời gian |
 | `S` | Bắt dính |
+| `B` / `ctrl` hoặc `⌘` + `B` | Cắt đôi phân đoạn hoặc âm thanh đang chọn tại đầu phát |
+| `M` | Thêm hoặc xóa dấu mốc tại đầu phát |
+| `G` | Bật tắt khung vùng an toàn |
+| `Shift+Click` | Chọn nhiều lớp trên khung xem trước hoặc danh sách Lớp |
+| `Shift` + kéo góc | Đổi cỡ giữ nguyên tỉ lệ rộng/cao |
+| `Alt` + kéo | Tạm bỏ bắt dính trên khung xem hoặc dòng thời gian |
 | `tab` | Khung kế tiếp; thêm `shift` là khung trước |
 | Mũi tên, ở khung xem trước | Dời lớp 1 px; thêm `shift` là 10 px |
 | `alt` + `←` `→`, ở dòng thời gian | Dời đoạn một khung; thêm `shift` là cắt cuối đoạn |
@@ -102,7 +119,7 @@ Khi đang gõ mã, `tab` thụt dòng. Bấm `esc` trước để rời phần c
 
 ## Giới hạn
 
-- Khung xem trước không phát tiếng. Xuất một đoạn để nghe.
+- Âm thanh xem trước dùng Web Audio API của trình duyệt; hãy bấm Phát một lần để trình duyệt mở khóa phát âm thanh.
 - Cần trình duyệt có WebGL.
 - Studio chỉ trả lời máy này: yêu cầu từ trang web khác hoặc dưới tên máy khác nhận lỗi 403. Mở nó ở
   `localhost` hoặc `127.0.0.1`.

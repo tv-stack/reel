@@ -320,3 +320,167 @@ test("toggling hidden on a multi-node helper child hides only that one node with
   expect(p.patches).toHaveLength(patchesBefore + 1);
   expect(p.patches.at(-1)!.op).toMatchObject({ op: "setProps", props: { hidden: true } });
 });
+
+test("multi-select, multi-move, and alignSelected edit multiple layers in one undo step", async () => {
+  const p = fakeProject({
+    layers: [
+      { name: "a", x: 100, y: 100, w: 200, h: 100 },
+      { name: "b", x: 400, y: 300, w: 100, h: 200 },
+    ],
+  });
+  await p.studio.start();
+  await p.settle();
+  const s = p.studio;
+
+  // Single align relative to stage (1920x1080).
+  s.select("0");
+  s.alignSelected("centerH");
+  await p.settle();
+  expect(p.source().layers[0]!.x).toBe(860);
+
+  // Shift+Click toggles multi-select; aligning left aligns both to their selection left edge (400).
+  s.select("1", { toggle: true });
+  expect(s.selection.now()).toEqual(["0", "1"]);
+  s.alignSelected("left");
+  await p.settle();
+  expect(p.source().layers[0]!.x).toBe(400);
+  expect(p.source().layers[1]!.x).toBe(400);
+
+  // One Undo restores both layers.
+  s.undo();
+  await p.settle();
+  expect(p.source().layers[0]!.x).toBe(860);
+  expect(p.source().layers[1]!.x).toBe(400);
+
+  // Multi-drag previews and commits both layers in one undo step.
+  s.selectMany(["0", "1"]);
+  s.previewMany(
+    [
+      { key: "0", props: { x: 880, y: 120 } },
+      { key: "1", props: { x: 420, y: 320 } },
+    ],
+    "Move 2 layers",
+  );
+  expect(s.live.now().size).toBe(2);
+  s.commit();
+  await p.settle();
+  expect(p.source().layers[0]).toMatchObject({ x: 880, y: 120 });
+  expect(p.source().layers[1]).toMatchObject({ x: 420, y: 320 });
+  s.undo();
+  await p.settle();
+  expect(p.source().layers[0]).toMatchObject({ x: 860, y: 100 });
+  expect(p.source().layers[1]).toMatchObject({ x: 400, y: 300 });
+});
+
+test("track lock, track mute, markers, and clip splitting work cleanly with undo", async () => {
+  const p = await opened([{ src: "/music.mp3", from: 0, duration: 4 }]);
+  const s = p.studio;
+
+  // Lock layer 0 track (`l:0`): prevents align & reports isItemLocked.
+  s.toggleTrackLock("l:0");
+  expect(s.isItemLocked("0")).toBe(true);
+  s.select("0");
+  s.alignSelected("right");
+  await p.settle();
+  expect(p.source().layers[0]!.x).toBe(10);
+  s.toggleTrackLock("l:0");
+  expect(s.isItemLocked("0")).toBe(false);
+
+  // Mute layer 0 track (`l:0`): hides node in preview via override without touching source file.
+  const patchesBefore = p.patches.length;
+  s.toggleTrackMute("l:0");
+  expect(p.patches).toHaveLength(patchesBefore);
+  expect(p.overrides.at(-1)).toEqual([{ nodeId: s.index.now()!.byKey.get("0")!.node.id, props: { hidden: true } }]);
+  s.toggleTrackMute("l:0");
+
+  // Markers: add, update, toggle, remove, sorted by frame.
+  const m1 = s.addMarker(60, "Beat 1", "warning");
+  const m2 = s.addMarker(15, "Intro", "accent");
+  expect(s.markers.now().map((m) => [m.frame, m.label])).toEqual([
+    [15, "Intro"],
+    [60, "Beat 1"],
+  ]);
+  s.updateMarker(m1.id, { label: "Drop", color: "destructive" });
+  expect(s.markers.now()[1]).toMatchObject({ label: "Drop", color: "destructive" });
+  s.seek(15);
+  s.toggleMarker(); // removes marker at frame 15
+  expect(s.markers.now().map((m) => m.id)).toEqual([m1.id]);
+  s.removeMarker(m1.id);
+  expect(s.markers.now()).toEqual([]);
+  void m2;
+
+  // Split sequence `act` (run 30..90) at frame 50 -> two sequences [30..50] and [50..90] in one undo step.
+  const act = s.index.now()!.all.find((i) => i.node.label === "act")!;
+  s.select(act.key);
+  s.seek(50);
+  expect(s.canSplit()).toBe(true);
+  s.splitClip();
+  await p.settle();
+  expect(p.source().layers.filter((l) => l.run).map((l) => l.run)).toEqual([
+    [30, 50],
+    [50, 90],
+  ]);
+  s.undo();
+  await p.settle();
+  expect(p.source().layers.filter((l) => l.run).map((l) => l.run)).toEqual([[30, 90]]);
+
+  // Split audio track `audio:0` (0..120 frames = 4s at 30fps) at frame 60 (2s) -> two tracks in one undo step.
+  s.select("audio:0");
+  s.seek(60);
+  expect(s.canSplit()).toBe(true);
+  s.splitClip();
+  await p.settle();
+  expect(p.source().audio).toHaveLength(2);
+  expect(p.source().audio![0]).toMatchObject({ from: 0, duration: 2 });
+  expect(p.source().audio![1]).toMatchObject({ src: "/music.mp3", from: 60, trimStart: 2, duration: 2 });
+  s.undo();
+  await p.settle();
+  expect(p.source().audio).toHaveLength(1);
+});
+
+test("audio playback syncs with play, pause, seek, loop, master volume/mute, and waveform preparation", async () => {
+  const calls: string[] = [];
+  const fakeAudio = {
+    prepare(tracks: readonly { src: string }[], _baseUrl: string, onWaveform: (src: string, data: { peaks: readonly number[]; duration: number }) => void) {
+      calls.push(`prepare:${tracks.length}`);
+      for (const tr of tracks) onWaveform(tr.src, { peaks: [0.2, 0.8, 0.4], duration: 4 });
+    },
+    play(_tracks: readonly unknown[], _baseUrl: string, frame: number, _fps: number, _dur: number, muted: ReadonlySet<number>) {
+      calls.push(`play:${frame}:${[...muted].join(",")}`);
+    },
+    stop() {
+      calls.push("stop");
+    },
+    setMaster(volume: number, muted: boolean) {
+      calls.push(`master:${volume}:${muted}`);
+    },
+    setMutedTracks(muted: ReadonlySet<number>) {
+      calls.push(`mutedTracks:${[...muted].join(",")}`);
+    },
+    scrub(_tracks: readonly unknown[], _baseUrl: string, frame: number) {
+      calls.push(`scrub:${frame}`);
+    },
+    dispose() {
+      calls.push("dispose");
+    },
+  };
+  const p = fakeProject({ layers: [{ name: "title", x: 10, y: 20 }], audio: [{ src: "/beat.mp3", from: 0, duration: 4 }] }, {}, {}, fakeAudio);
+  await p.studio.start();
+  await p.settle();
+  const s = p.studio;
+
+  expect(s.waveforms.now().get("/beat.mp3")).toEqual({ peaks: [0.2, 0.8, 0.4], duration: 4 });
+  s.setVolume(0.5);
+  s.toggleMute();
+  s.toggleMute();
+  s.play();
+  expect(calls).toContain("play:0:");
+  s.toggleTrackMute("a:0");
+  expect(calls).toContain("mutedTracks:0");
+  s.pause();
+  expect(calls.at(-1)).toBe("stop");
+  s.seek(45, { scrub: true });
+  expect(calls).toContain("scrub:45");
+  s.stop();
+  expect(calls.at(-1)).toBe("dispose");
+});

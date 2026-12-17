@@ -446,5 +446,105 @@ export default defineComposition({
     await inPage("shortcuts dialog closed by drag", `!(${dialogOpenExpr})`);
   });
 
+  it("supports Stage safe area, multi-select + quick align, track lock/mute, markers, clip split, and audio mute in real browser", async () => {
+    // Create a clean multi-layer + sequence composition via the New project dialog's Import code tab
+    // so we test Smart Guides/Align, Multi-Select, Track Lock/Mute, Markers, Split, and Audio toggle cleanly.
+    const stageScene = `import { defineComposition } from "@js-stack/reel";
+export default defineComposition({
+  width: 1280,
+  height: 720,
+  fps: 30,
+  durationInFrames: 120,
+  background: "#101014",
+  setup(stage) {
+    stage.node({ name: "boxA", x: 100, y: 120, w: 200, h: 100, color: "#5fa1f3" });
+    stage.node({ name: "boxB", x: 500, y: 320, w: 160, h: 100, color: "#4ade80" });
+    stage.sequence({ from: 20, durationInFrames: 80 }, (s) => {
+      s.node({ name: "actCard", x: 200, y: 200, w: 120, h: 60, color: "#fbbf24" });
+    });
+    return () => {};
+  },
+});`;
+    const created = await page.evaluate<{ ok: boolean; composition: { id: string } }>(
+      `fetch("/api/compositions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "phase1-e2e", template: "code", code: ${JSON.stringify(stageScene)} }) }).then((r) => r.json())`,
+    );
+    expect(created.ok).toBe(true);
+    const phase1File = join(dir, "phase1-e2e/scene.ts");
+    await page.evaluate(`__studio.open(${JSON.stringify(created.composition.id)})`);
+    await inPage("phase1 scene loaded", '__studio.index()?.all.some((i) => i.node.label === "boxA")');
+
+    // 1. Safe Area overlay toggle via TransportBar button & G shortcut.
+    expect(await page.evaluate<boolean>("__studio.safeArea()")).toBe(false);
+    await click("Safe area guides: off");
+    await inPage("safe area enabled", "__studio.safeArea() === true");
+    await click("Safe area guides: on");
+    await inPage("safe area disabled", "__studio.safeArea() === false");
+
+    // 2. Quick Align single layer (boxA centered horizontally on 1280px stage -> x: 540).
+    await click("boxA");
+    await inPage("boxA selected", '__studio.selected() === "0"');
+    await click("Align horizontal center");
+    await until("boxA centered in source", () => readFileSync(phase1File, "utf8").includes("x: 540"));
+    await inPage("align settled", "!__studio.busy() && !__studio.loading()");
+    await click("Undo");
+    await until("boxA restored in source", () => readFileSync(phase1File, "utf8").includes("x: 100"));
+    await inPage("undo settled", "!__studio.busy() && !__studio.loading()");
+
+    // 3. Multi-select (Shift+Click on Layers) + Quick Align left aligns boxB to boxA's x: 100 in one step.
+    await click("boxA");
+    await inPage("boxA selected again", '__studio.selection().join(",") === "0"');
+    const boxBPlace = await page.evaluate<{ x: number; y: number; width: number; height: number }>('__studioPlace("boxB")');
+    await page.call("Input.dispatchMouseEvent", { type: "mouseMoved", x: boxBPlace.x + 20, y: boxBPlace.y + boxBPlace.height / 2, button: "none", buttons: 0, modifiers: 8 });
+    await page.call("Input.dispatchMouseEvent", { type: "mousePressed", x: boxBPlace.x + 20, y: boxBPlace.y + boxBPlace.height / 2, button: "left", buttons: 1, clickCount: 1, modifiers: 8 });
+    await page.call("Input.dispatchMouseEvent", { type: "mouseReleased", x: boxBPlace.x + 20, y: boxBPlace.y + boxBPlace.height / 2, button: "left", buttons: 0, clickCount: 1, modifiers: 8 });
+    await inPage("both boxes multi-selected", '__studio.selection().length === 2');
+    await click("Align left");
+    await until("boxB aligned to x: 100", () => readFileSync(phase1File, "utf8").includes('name: "boxB", x: 100'));
+    await inPage("multi-align settled", "!__studio.busy() && !__studio.loading()");
+
+    // 4. Track Lock & Mute on Timeline.
+    await click("Lock track: boxA");
+    await inPage("boxA track locked", '__studio.isItemLocked("0") === true');
+    await click("Unlock track: boxA");
+    await inPage("boxA track unlocked", '__studio.isItemLocked("0") === false');
+
+    const beforeMute = readFileSync(phase1File, "utf8");
+    await click("Mute track: boxA");
+    await inPage("boxA track muted", '__studio.mutedTracks().has("l:0") === true');
+    expect(readFileSync(phase1File, "utf8")).toBe(beforeMute);
+    await click("Unmute track: boxA");
+    await inPage("boxA track unmuted", '__studio.mutedTracks().has("l:0") === false');
+
+    // 5. Timeline Markers: add via TransportBar button, verify marker exists, toggle off.
+    await page.evaluate("__studio.seek(45)");
+    await click("Add or remove marker");
+    await inPage("marker added at frame 45", "__studio.markers().length === 1 && __studio.markers()[0].frame === 45");
+    await click("Add or remove marker");
+    await inPage("marker removed", "__studio.markers().length === 0");
+
+    // 6. Split Clip: select sequence at frame 50 (inside [20..100]), click Split button, verify two sequences on disk, Undo restores.
+    const seqKey = await page.evaluate<string>('__studio.index().all.find((i) => i.kind === "sequence").key');
+    await page.evaluate(`__studio.select(${JSON.stringify(seqKey)}); __studio.seek(50);`);
+    await inPage("split enabled", "__studio.canSplit() === true");
+    await click("Split clip at playhead");
+    await until("sequence split in source", () => {
+      const text = readFileSync(phase1File, "utf8");
+      return text.includes("from: 20, durationInFrames: 30") && text.includes("from: 50, durationInFrames: 50");
+    });
+    await inPage("split settled", "!__studio.busy() && !__studio.loading()");
+    await click("Undo");
+    await until("split undone", () => readFileSync(phase1File, "utf8").includes("from: 20, durationInFrames: 80"));
+
+    // 7. Audio master mute toggle & playback resilience in headless Chrome.
+    await click("Mute preview audio");
+    await inPage("audio muted", "__studio.muted() === true");
+    await click("Unmute preview audio");
+    await inPage("audio unmuted", "__studio.muted() === false");
+    await page.evaluate("__studio.play()");
+    await wait(120);
+    await page.evaluate("__studio.pause()");
+    expect(errors).toEqual([]);
+  });
+
   it("played without an error on the page", () => expect(errors).toEqual([]));
 });

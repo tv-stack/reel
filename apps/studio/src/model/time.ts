@@ -145,3 +145,66 @@ export function packLanes(spans: readonly Span[]): number[] {
 
 /** The next whole frame of a step or a jump, inside the video. */
 export const stepFrame = (frame: number, by: number, duration: number) => clamp(Math.round(frame) + by, 0, duration - 1);
+
+/** Semantic color of a timeline marker, resolved through theme/look tokens. */
+export type MarkerColor = "accent" | "warning" | "destructive" | "success";
+
+/** A named cue point on the timeline ruler. */
+export interface TimelineMarker {
+  id: string;
+  frame: number;
+  label: string;
+  color: MarkerColor;
+}
+
+/** Splits `span` at `at`, returning `[first, second]` when `at` falls strictly inside it. */
+export function splitSpan(span: Span, at: number): [Span, Span] | null {
+  const cut = Math.round(at);
+  if (cut <= span.from || cut >= span.from + span.duration) return null;
+  return [
+    { from: span.from, duration: cut - span.from },
+    { from: cut, duration: span.from + span.duration - cut },
+  ];
+}
+
+/** Source props for splitting an audio track into two consecutive tracks at `at`. */
+export function splitAudioProps(
+  span: Span,
+  at: number,
+  track: {
+    src: string;
+    trimStart?: number;
+    volume?: number;
+    fadeIn?: number;
+    fadeOut?: number;
+    playbackRate?: number;
+    loop?: boolean;
+    loopLength?: number;
+  },
+  fps: number,
+): { first: Record<string, unknown>; second: Record<string, unknown> } | null {
+  const halves = splitSpan(span, at);
+  if (!halves) return null;
+  const [left, right] = halves;
+  const round = (n: number) => Math.round(n * 1000) / 1000;
+  const rate = track.playbackRate ?? 1;
+  const leftSec = round(left.duration / fps);
+  const rightSec = round(right.duration / fps);
+  const nextTrim = Math.max(0, round((track.trimStart ?? 0) + (left.duration / fps) * rate));
+  const first: Record<string, unknown> = {
+    duration: leftSec,
+    ...(track.fadeOut !== undefined ? { fadeOut: null } : {}),
+  };
+  const second: Record<string, unknown> = {
+    src: track.src,
+    from: right.from,
+    trimStart: nextTrim,
+    duration: rightSec,
+    ...(track.volume !== undefined ? { volume: track.volume } : {}),
+    ...(track.fadeOut !== undefined ? { fadeOut: track.fadeOut } : {}),
+    ...(track.playbackRate !== undefined ? { playbackRate: track.playbackRate } : {}),
+    ...(track.loop !== undefined ? { loop: track.loop } : {}),
+    ...(track.loopLength !== undefined ? { loopLength: track.loopLength } : {}),
+  };
+  return { first, second };
+}

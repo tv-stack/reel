@@ -102,6 +102,10 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
         else s.undo();
         return true;
       }
+      if (key === "b" && !editing()) {
+        s.splitClip();
+        return true;
+      }
       return false;
     }
     if (key === "Tab") {
@@ -129,6 +133,15 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
         return true;
       case "s":
         timeline.snap.update((on) => !on);
+        return true;
+      case "g":
+        s.safeArea.update((on) => !on);
+        return true;
+      case "m":
+        s.toggleMarker();
+        return true;
+      case "b":
+        s.splitClip();
         return true;
       case "f":
         zoomTimeline(timeline, s, null);

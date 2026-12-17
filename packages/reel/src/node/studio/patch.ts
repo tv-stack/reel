@@ -104,7 +104,15 @@ export type PatchOperation =
       props: Record<string, unknown>;
     }
   | { op: "addAudio"; file: string; props: Record<string, unknown> }
-  | { op: "deleteAudio"; file: string; index: number };
+  | { op: "deleteAudio"; file: string; index: number }
+  | {
+      /** Splits a sequence into two adjacent sequences at `from` (parent-relative frame). */
+      op: "splitSequence";
+      target: SourceTarget;
+      from: number;
+      firstDuration: number;
+      secondDuration: number;
+    };
 
 export interface PatchOptions {
   /** Expected SHA-1 etag of the source file; mismatch throws `etag-mismatch` (409). */
@@ -1253,6 +1261,83 @@ function applyAudio(op: Extract<PatchOperation, { op: "setAudio" | "addAudio" | 
   return finalizePatch(parsed, working, dryRun);
 }
 
+/** Splits a stage or JSX sequence into two consecutive sequences with updated timing. */
+function applySplitSequence(
+  op: Extract<PatchOperation, { op: "splitSequence" }>,
+  parsed: ParsedFile,
+  dryRun: boolean,
+): PatchResult {
+  if (op.firstDuration < 1 || op.secondDuration < 1) {
+    throw new StudioError("unsupported", "split sequence halves must each last at least 1 frame", 422);
+  }
+  const match = findTarget(parsed, op.target.line, op.target.column);
+  if (!match || (match.syntax !== "stage-sequence" && match.syntax !== "jsx-sequence")) {
+    throw new StudioError("target-not-found", `no sequence found at ${parsed.file}:${op.target.line}:${op.target.column}`, 404);
+  }
+  const isSeries = match.tagName === "Series.Sequence" || match.tagName === "TransitionSeries.Sequence";
+  const props = inspectMatchProps(match, parsed);
+  if (props.durationInFrames?.kind === "expression") {
+    throw new StudioError("expression-protected", `durationInFrames is computed by an expression (${props.durationInFrames.raw})`, 422, { prop: "durationInFrames", raw: props.durationInFrames.raw });
+  }
+  if (!isSeries && props.from?.kind === "expression") {
+    throw new StudioError("expression-protected", `from is computed by an expression (${props.from.raw})`, 422, { prop: "from", raw: props.from.raw });
+  }
+
+  let spanStart = match.node.start;
+  let spanEnd = match.node.end;
+  if (match.syntax === "stage-sequence") {
+    const parent = match.ancestors[match.ancestors.length - 1];
+    if (parent?.type !== "ExpressionStatement") {
+      throw new StudioError("unsupported", "only standalone sequence statements can be split cleanly", 422);
+    }
+    spanStart = parent.start;
+    spanEnd = parent.end;
+  }
+
+  const indent = lineIndentAt(parsed.src, spanStart);
+  const cloneText = parsed.src.slice(spanStart, spanEnd);
+  const insertOffset = spanEnd;
+  const cloneHeaderDelta = match.headerStart - spanStart;
+  const inserted = `\n${indent}${cloneText}`;
+  let working = applyEdits(parsed.src, [{ start: insertOffset, end: insertOffset, text: inserted }]);
+
+  // Patch the inserted second half first (located after the original, so original offsets never move).
+  const cloneStart = insertOffset + 1 + indent.length;
+  const clonePos = lineColOf(computeLineStarts(working), cloneStart + cloneHeaderDelta);
+  const secondPairs: [string, number][] = isSeries
+    ? [["durationInFrames", op.secondDuration]]
+    : [
+        ["from", op.from],
+        ["durationInFrames", op.secondDuration],
+      ];
+  for (const [k, v] of secondPairs) {
+    const cur = parseSourceFile(parsed.file, working);
+    const m = findTarget(cur, clonePos.line, clonePos.column);
+    if (!m) throw new StudioError("target-not-found", `split sequence clone moved while patching ${k}`, 500);
+    if (m.syntax === "stage-sequence") {
+      const obj = ((m.node.arguments as AstNode[] | undefined) ?? []).find((a) => a.type === "ObjectExpression");
+      if (!obj) throw new StudioError("unsupported", "sequence timing is not an inline object literal", 422);
+      working = applyEdits(working, [patchObjectProp(obj, working, k, v, cur)]);
+    } else {
+      working = applyEdits(working, [patchJsxProp(m.node, working, k, v, cur, true)]);
+    }
+  }
+
+  // Patch the original first half's durationInFrames.
+  const curOrig = parseSourceFile(parsed.file, working);
+  const origMatch = findTarget(curOrig, op.target.line, op.target.column);
+  if (!origMatch) throw new StudioError("target-not-found", "original sequence moved while splitting", 500);
+  if (origMatch.syntax === "stage-sequence") {
+    const obj = ((origMatch.node.arguments as AstNode[] | undefined) ?? []).find((a) => a.type === "ObjectExpression");
+    if (!obj) throw new StudioError("unsupported", "sequence timing is not an inline object literal", 422);
+    working = applyEdits(working, [patchObjectProp(obj, working, "durationInFrames", op.firstDuration, curOrig)]);
+  } else {
+    working = applyEdits(working, [patchJsxProp(origMatch.node, working, "durationInFrames", op.firstDuration, curOrig, true)]);
+  }
+
+  return finalizePatch(parsed, working, dryRun);
+}
+
 /** Applies a structured patch operation to a composition file (or imported JSON data file). */
 export function applyPatch(
   op: PatchOperation,
@@ -1274,6 +1359,7 @@ export function applyPatch(
 
   if (op.op === "setProps") return applySetProps(op, parsed, options);
   if (op.op === "setAudio" || op.op === "addAudio" || op.op === "deleteAudio") return applyAudio(op, parsed, options.dryRun === true);
+  if (op.op === "splitSequence") return applySplitSequence(op, parsed, options.dryRun === true);
 
   let edits: TextEdit[] = [];
 

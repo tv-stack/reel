@@ -50,6 +50,10 @@ tv-ui tokens are read with `useTheme().colors`, studio tokens with `useLook()`. 
 | `look.faint` | Text that matters least: ruler numbers, hints | `#a1a1a1` | `#6f6f6f` |
 | `primary` / `primaryForeground` | The main button (Export) | `#e5e5e5` / `#171717` | `#171717` / `#fafafa` |
 | `look.picture` | Behind the picture until its first frame | `#000000` | `#000000` |
+| `look.safeAction` | Action-safe (90%) dashed guide over the picture | `#ffffff59` | `#ffffff59` |
+| `look.safeTitle` | Title-safe (80%) dashed guide over the picture | `#ffffff8c` | `#ffffff8c` |
+| `look.waveform` | Audio waveform bars inside unselected clips | `#ffffff40` | `#0a0a0a38` |
+| `look.waveformActive` | Audio waveform bars inside selected clips | `#5fa1f3cc` | `#006bffcc` |
 
 ### Lines
 
@@ -149,6 +153,7 @@ fields, number fields and the code editor alike (`caret: { width: LINE, color: f
 | The timeline ruler, a clip's ends, a number field's value | `ew-resize` (`cursors.scrub`) |
 | Splitters between side-by-side panes / stacked panes | `col-resize` / `row-resize` (from tv-ui) |
 | Dragging a layer in the preview | `grabbing` (`cursors.drag`) |
+| Corner resize handles on the preview selection box | `nwse-resize` / `nesw-resize` (`cursors.nwse` / `cursors.nesw`) |
 | Disabled controls, empty space | `default` (`cursors.idle`) |
 
 Pressable controls show `pointer` from the host on their own; set `cursor` only where a target
@@ -165,7 +170,21 @@ means something else.
 
 The picture sits on `look.canvas` with a 1px `look.dot` dot every 14px: a technical grid drawn once
 into one texture, so it costs one node. The picture has a 1px `look.frame` border; the selected
-layer gets a 1px `look.accent` frame and a name tag in `look.accentSolid`.
+layer gets a 1px `look.accent` frame, 7×7 square corner resize handles (`c.surface` fill, 1px
+`look.accent` border), and a name tag in `look.accentSolid` (or a count tag when multiple layers
+are selected). While dragging or resizing, smart snap guides draw crisp 1px `look.accent` lines on
+aligned edges and centers (hold `Alt` to bypass). When the safe-area overlay is toggled on, action-safe
+(90%) and title-safe (80%) 1px dashed guides render in one live texture (`look.safeAction` and
+`look.safeTitle`) over the picture.
+
+## The timeline
+
+Each track header holds the track icon, its label, and two 20×20 square `IconButton`s for **Lock**
+and **Mute** (locked tracks prevent drag/trim/split; muted audio tracks silence playback and muted
+layer tracks hide preview output without touching source). Audio clips draw decoded monochrome/accent
+waveforms (`look.waveform` / `look.waveformActive`) in one live texture per clip. Named cue markers
+sit on the ruler in semantic theme colors (`accent`, `warning`, `destructive`, `success`) with
+click-to-seek and inline rename/recolor/delete.
 
 ## Rules
 

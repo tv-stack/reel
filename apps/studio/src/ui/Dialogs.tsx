@@ -673,6 +673,9 @@ const SHORTCUTS: [string, MessageKey][] = [
   ["← → ↑ ↓", "key_nudge"],
   ["Alt+← →", "key_clip"],
   ["Alt+Shift+← →", "key_trim"],
+  ["B", "key_split"],
+  ["M", "key_marker"],
+  ["G", "key_safeArea"],
   ["Esc", "key_escape"],
 ];
 export function ShortcutsDialog(props: { onClose: () => void }): Element {

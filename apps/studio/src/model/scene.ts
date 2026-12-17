@@ -209,9 +209,16 @@ export function buildTracks(index: SceneIndex): Track[] {
   return tracks;
 }
 
-/** The frames a dragged clip catches on: both ends of the others, the playhead and the video's ends. */
-export function snapPoints(tracks: readonly Track[], except: string, playhead: number, duration: number): number[] {
+/** The frames a dragged clip catches on: both ends of the others, the playhead, markers, and the video's ends. */
+export function snapPoints(
+  tracks: readonly Track[],
+  except: string,
+  playhead: number,
+  duration: number,
+  markers: readonly { frame: number }[] = [],
+): number[] {
   const points = new Set([0, duration, Math.round(playhead)]);
+  for (const m of markers) points.add(Math.round(m.frame));
   for (const t of tracks)
     for (const c of t.clips) {
       // A sequence inside the dragged one moves with it.

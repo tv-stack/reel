@@ -4,6 +4,7 @@
 import { ApiError, type StudioApi } from "./api/client.ts";
 import type { CompositionInfo, CreateCompositionRequest, PatchOp, PatchResult, PropBinding, RenderJob, Scene, SceneSnapshot, StudioEvent } from "./api/types.ts";
 import { data, literal, node, scene } from "./model/testing.ts";
+import type { AudioEngine } from "./player/audio.ts";
 import type { openPlayer as OpenPlayer, Player } from "./player/bridge.ts";
 import { createStudio } from "./studio.ts";
 
@@ -18,7 +19,7 @@ const etagOf = (text: string) => {
 };
 const pack = (v: unknown) => JSON.stringify(v, null, 1);
 
-export function fakeProject(source: Source, dataFile: Record<string, unknown> = {}, extraFiles: Record<string, string> = {}) {
+export function fakeProject(source: Source, dataFile: Record<string, unknown> = {}, extraFiles: Record<string, string> = {}, audio?: AudioEngine) {
   const files = new Map<string, string>([
     [FILE, pack(source)],
     [DATA, pack(dataFile)],
@@ -61,7 +62,7 @@ export function fakeProject(source: Source, dataFile: Record<string, unknown> = 
       const n = node(name, { props: { ...props, ...Object.fromEntries(fromData.map((k) => [k, values[k]])) }, bindings, ...(run ? { run } : {}) });
       return { ...n, source: { ...n.source!, line: i + 2, etag } };
     });
-    const tracks = (s.audio ?? []).map((a, index) => ({ src: a.src, from: a.from ?? 0, duration: a.duration, source: { file: FILE, index, etag, props: {} } }));
+    const tracks = (s.audio ?? []).map((a, index) => ({ ...a, src: a.src, from: a.from ?? 0, source: { file: FILE, index, etag, props: {} } }));
     const made = scene(layers, tracks as unknown as Scene["audioTracks"]);
     return { ...made, config: { ...made.config, ...s.config } };
   };
@@ -120,8 +121,21 @@ export function fakeProject(source: Source, dataFile: Record<string, unknown> = 
       } else if (op.op === "addNode") {
         s.layers.push({ name: op.name!, ...op.props });
         text = pack(s);
+      } else if (op.op === "splitSequence") {
+        const idx = op.target.line - 2;
+        const layer = s.layers[idx]!;
+        const start = layer.run![0];
+        layer.run = [start, start + op.firstDuration];
+        s.layers.splice(idx + 1, 0, { ...layer, name: `${layer.name}-2`, run: [op.from, op.from + op.secondDuration] });
+        text = pack(s);
       } else if (op.op === "setAudio") {
         Object.assign(s.audio![op.index]!, op.props);
+        text = pack(s);
+      } else if (op.op === "addAudio") {
+        s.audio = [...(s.audio ?? []), op.props as { src: string; from?: number; duration?: number }];
+        text = pack(s);
+      } else if (op.op === "deleteAudio") {
+        s.audio?.splice(op.index, 1);
         text = pack(s);
       } else if (op.op === "setConfig") {
         s.config = { ...s.config, ...op.config };
@@ -174,7 +188,7 @@ export function fakeProject(source: Source, dataFile: Record<string, unknown> = 
   };
   let clock = 0;
   const pending: (() => void)[] = [];
-  const studio = createStudio({ api, openPlayer, show: () => {}, now: () => clock, nextFrame: (f) => void pending.push(f) });
+  const studio = createStudio({ api, openPlayer, show: () => {}, audio, now: () => clock, nextFrame: (f) => void pending.push(f) });
   return {
     studio,
     patches,

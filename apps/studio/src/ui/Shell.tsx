@@ -42,8 +42,6 @@ const GalleryDialog = lazyComponent(async () => ({ default: (await loadGallery()
 const ShareDialog = lazyComponent(async () => ({ default: (await loadGallery()).ShareDialog }));
 const ProjectsDialog = lazyComponent(async () => ({ default: (await import("./Projects.tsx")).ProjectsDialog }));
 const QuestionDialog = lazyComponent(async () => ({ default: (await loadDialogs()).QuestionDialog }));
-/** The studios whose projects were already offered since they were last left with none. */
-const offered = new WeakSet<Studio>();
 
 export function Shell(props: { studio: Studio; screen: Screen; device: Device }): Element {
   const theme = useTheme();
@@ -76,7 +74,7 @@ export function Shell(props: { studio: Studio; screen: Screen; device: Device })
   else if (untrack(form) === "tablet" && panel.now() === null) panel.set("layers");
   // For the end-to-end tests: where the picture and the timeline are (a pinch, a pan), the form,
   // and the panel a phone's sheet or a tablet's column shows.
-  Object.assign(globalThis, { __studioViews: { preview: view, timeline, panel, form: () => formFactor(untrack(viewport).width) } });
+  Object.assign(globalThis, { __studioViews: { preview: view, timeline, panel, form: () => formFactor(untrack(viewport).width), dialog, setDialog } });
   const layerMenu = createLayerMenu(s, () => {
     if (untrack(form) !== "desktop") panel.set("code");
   });
@@ -257,13 +255,10 @@ export function Shell(props: { studio: Studio; screen: Screen; device: Device })
   );
   const empty = createMemo(() => !s.loading() && !s.compositions().length);
   // With no project yet, the browser's studio opens on its projects: start one, or copy an example.
-  // Once per time it is left with none: a theme or language switch draws the shell again (main.tsx),
-  // and that must not open the dialog a person has closed.
+  // Once per time it is left with none: the effect runs when `empty` changes only, and a theme or
+  // language switch changes the shell in place (main.tsx), so a dialog a person closed stays closed.
   createEffect(empty, (none) => {
-    if (!none) return void offered.delete(s);
-    if (!s.projects || offered.has(s)) return;
-    offered.add(s);
-    if (!untrack(dialog)) setDialog("projects");
+    if (none && s.projects && !untrack(dialog)) setDialog("projects");
   });
 
   return (

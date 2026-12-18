@@ -15,8 +15,9 @@ a radius or a line width of their own.
 | `fieldStyle(theme, fill?)` | The bordered field the studio draws itself (code values, swatches, problem cards) |
 | `pickerFrame(theme, look)` | A color picker that is a whole popover (`padding={0}`): `card` fill, a 1px `frame` line on all four sides, `spacing.sm` padding, `radius.md` |
 | `SANS`, `MONO` | The two type families |
-| `codeColors` | The code editor's token colors |
+| `codeColors`, `useCodeColors()` | The code editor's token colors |
 | `themeName`, `setTheme` | The theme in use, kept for the next visit |
+| `studioTheme` | The theme in use as one live object (tv-ui's `liveTheme`): `AppFrame` takes it once, and a switch recolors the app in place |
 
 ## Principles
 
@@ -468,4 +469,9 @@ worker keeps the app shell, so it opens with no network.
 - Under a finger, controls are compact (`metrics.row`, `metrics.icon`: 32px) and take taps within
   12px around them (tv-ui's touch reach); never pad a box only to catch a finger.
 - Every string goes through `t()` in English and Vietnamese.
+- A theme or language switch changes the app in place, never by drawing it again: `useTheme()`,
+  `useLook()` and `useCodeColors()` are live and `t()` reads the language, so read a token or a
+  string where it is drawn (a prop, a getter), never into a `const` at setup. A picture drawn on a
+  canvas (dots, a waveform, a curve) is drawn again in an effect that reads its colors. A list of
+  items keys by value, so items made again with new labels keep their rows and the focus.
 - A new token goes in `theme.ts` for both themes and in this file.

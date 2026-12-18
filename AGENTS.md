@@ -165,10 +165,17 @@ pnpm bench:reel                                                        # reel's 
   code pane's caret selecting the layer of its line without taking the focus (`itemAtLine`); tv-ui's tokens are in `themes`, the studio's own (`canvas`,
   `frame`, `hairline`, `accent`, `selection`, ...) in `looks`, read with `useLook()`, and the sizes, cursors, bordered field and color picker frame (`metrics`, `cursors`, `fieldStyle`, `pickerFrame`: a picker in a popover draws the frame itself, since a child with a fill covers the popover's inset border) all in `src/theme.ts`; `apps/studio/DESIGN.md` is the design system's specification. Rules of
   the app: tv-ui components only (no DOM layer), no scale on focus, colors from the theme, every
-  string through `t()` in both languages, no signal written while a component is set up, and
-  nothing that runs once per visit kept in a component's own state: a theme or language switch draws
-  the whole app again (`<Show keyed>` in `main.tsx`), so the Projects dialog that opens when there is
-  no project is remembered per studio outside `Shell` (`offered` in `ui/Shell.tsx`).
+  string through `t()` in both languages, no signal written while a component is set up, and a
+  theme or language switch that changes the app in place and never draws it again (tv-ui's rule 14):
+  `AppFrame` takes `studioTheme` once (tv-ui's `liveTheme` over `themes[themeName()]`), `useLook()`
+  and `useCodeColors()` are live the same way, and `t()` reads the language of tv-ui's `createI18n`
+  (`src/i18n/index.ts`, Vietnamese loaded when chosen). So a component reads a token or a string
+  where it draws it, never into a `const` at setup, and a picture it draws itself (the backdrop's
+  dots, a waveform, the safe area, an easing curve) is drawn again in an effect that reads the color.
+  An open dialog, its typed text and focus, the selection, the playhead, both zooms, the scroll and
+  every node then stay through a switch (`test/studio-switch.test.ts`, at 1440x900 with the mouse
+  and on a phone and a tablet each way up, which also finds no text in the old language and no
+  color of the old theme left on the canvas; `__studioSettings` switches as the top bar does).
   Anything added follows Studio's own style exactly (`apps/studio/DESIGN.md`, "Rules") and never
   falls back to a tv-ui default where Studio differs: radius 0 (tv-ui caps round shapes at
   `radius.full`, so its pills, knobs, thumbs and dots are square too), 1px borders, hover changes

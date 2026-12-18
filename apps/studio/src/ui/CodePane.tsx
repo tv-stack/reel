@@ -14,7 +14,7 @@ import { fileIconKind, projectFiles } from "../model/files.ts";
 import { canFormatFile, formatCode } from "../model/format.ts";
 import { createHighlighter, type Token, type TokenKind } from "../model/tokens.ts";
 import type { CodeFile, Studio } from "../studio.ts";
-import { codeColors, cursors, LINE as STROKE, metrics, MONO, themeName, TOUCH, useLook } from "../theme.ts";
+import { cursors, LINE as STROKE, metrics, MONO, TOUCH, useCodeColors, useLook } from "../theme.ts";
 import { FILE_ICONS } from "./Files.tsx";
 import { CLEAR, createDrag, HEADER, IconButton, Label, Note, ROW, Split, WheelArea, type WheelMove } from "./parts.tsx";
 
@@ -861,7 +861,7 @@ function Editor(props: CodePaneProps & { path: string; top: number; onRegisterFo
 /** One line's colored runs. Spaces at its start are not drawn: only its words take a texture. */
 function Line(props: { line: string; tokens: readonly { kind: TokenKind; start: number; end: number }[]; x: number; y: number; measure: (text: string) => number }): Element {
   const theme = useTheme();
-  const colors = codeColors[untrack(() => themeName())];
+  const colors = useCodeColors();
   const runs = createMemo(() => {
     const line = props.line;
     return props.tokens

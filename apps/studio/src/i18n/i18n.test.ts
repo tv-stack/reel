@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { flush } from "solid-js";
 import { en } from "./en.ts";
 import { lang, problems, propName, readyLang, setLang, t } from "./index.ts";
 import { vi } from "./vi.ts";
@@ -10,7 +11,8 @@ test("both languages have the same strings with the same values to fill in", () 
 });
 
 test("interpolation, plurals, prop names, and lazy Vietnamese switching work without i18next", async () => {
-  setLang("en");
+  await setLang("en");
+  flush();
   expect(t("openFile")).toBe("Open file");
   expect(t("formatCode")).toBe("Format code");
   expect(t("notice_formatFailed")).toBe("Could not format file");
@@ -23,10 +25,10 @@ test("interpolation, plurals, prop names, and lazy Vietnamese switching work wit
   expect(propName("fontSize")).toBe("Size");
   expect(propName("customProp")).toBe("customProp");
 
-  setLang("vi");
-  await new Promise((r) => setTimeout(r, 20));
   await readyLang();
-  expect(lang.now()).toBe("vi");
+  await setLang("vi");
+  flush();
+  expect(lang()).toBe("vi");
   expect(t("openFile")).toBe("Mở tệp");
   expect(t("formatCode")).toBe("Định dạng mã");
   expect(t("notice_formatFailed")).toBe("Không định dạng được tệp");
@@ -35,5 +37,5 @@ test("interpolation, plurals, prop names, and lazy Vietnamese switching work wit
   expect(t("resizeFileList")).toBe("Đổi cỡ danh sách tệp");
   expect(t("closeTab", { file: "scene.ts" })).toBe("Đóng scene.ts");
   expect(problems(2)).toBe("2 vấn đề");
-  setLang("en");
+  await setLang("en");
 });

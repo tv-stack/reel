@@ -62,7 +62,9 @@ is no project file. For a plain player without the editor, use [`reel preview`](
   keeps the focus so you can go on typing.
 
 Drag the lines between panes to resize them. The studio keeps the sizes, the theme (dark or light)
-and the language (English or Vietnamese).
+and the language (English or Vietnamese). Switching either changes the studio in place: an open
+dialog and what you were typing in it, the selected layer, the playhead, the zoom and the scroll all
+stay where they were.
 
 Both themes are monochrome: square corners everywhere, panels split by 1px lines, a dotted backdrop behind the picture,
 one blue for what is selected (the layer's frame, its clip, the playhead), and a fixed-width face

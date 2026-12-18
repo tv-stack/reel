@@ -212,8 +212,9 @@ export function PhoneShell(props: CompactProps): Element {
         side="bottom"
         size={sheetHeight()}
         drag={dragToClose({ pointer: true, distance: 120, label: t("close") })}
+        // No shade over the preview, which plays on above the sheet. The sheet is modal all the
+        // same (tv-ui's Sheet catches every press outside it), so a tap above closes it.
         scrim={false}
-        closeOnPressOutside={false}
         trap={false}
         closeButton={false}
         padding={[0, 0, sheetPad + props.device.insets().bottom, 0]}

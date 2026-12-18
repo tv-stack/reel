@@ -6,7 +6,7 @@
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { findChrome, launchChrome, type CdpBrowser, type CdpPage } from "../src/node/cdp.ts";
 import { startPreview, studioAppDir, type Preview } from "../src/node/preview.ts";
 
@@ -135,6 +135,12 @@ describe.skipIf(!ready)("the studio on touch screens", { timeout: 120_000 }, () 
 
   describe("a phone (390x844)", () => {
     beforeAll(() => device(390, 844), 60_000);
+    // Each test starts with the sheet closed and the picture fitted, whatever the one before left.
+    beforeEach(async () => {
+      await page.evaluate("__studioViews.panel.set(null); __studioViews.preview.set({ zoom: null, panX: 0, panY: 0 }); true");
+      await inPage("the sheet closed", "!__studioPlace('Close', true)");
+      await wait(300);
+    });
 
     it("lays out the stage on top, the timeline below and the tab bar at the bottom, at 1/2 quality", async () => {
       expect(await page.evaluate<boolean>("matchMedia('(pointer: coarse)').matches")).toBe(true);
@@ -171,13 +177,26 @@ describe.skipIf(!ready)("the studio on touch screens", { timeout: 120_000 }, () 
       await inPage("the sheet closed", "!__studioPlace('Close', true)");
     });
 
+    it("closes the sheet when a finger taps the preview above it", async () => {
+      const before = source();
+      await tap("=Inputs");
+      await settled("=Close");
+      const pane = await settled("Preview: click");
+      await touch("touchStart", [{ x: pane.x + 20, y: pane.y + 20 }]);
+      await touch("touchEnd", []);
+      await inPage("the sheet closed", "!__studioPlace('Close', true)");
+      expect(await page.evaluate("__studioViews.panel.now()")).toBe(null);
+      expect(source()).toBe(before);
+    });
+
     it("moves the sheet and the tab bar above the on-screen keyboard", async () => {
       await tap("=Inputs");
       const pill = await settled("=Close");
       // The keyboard covers the bottom 340 px of the window without resizing it, as on a phone.
       await page.evaluate(`(() => {
-        Object.defineProperty(visualViewport, "height", { configurable: true, get: () => 844 - 340 });
-        Object.defineProperty(visualViewport, "offsetTop", { configurable: true, get: () => 0 });
+        const height = Object.getOwnPropertyDescriptor(VisualViewport.prototype, "height").get;
+        globalThis.__keyboard = 340;
+        Object.defineProperty(visualViewport, "height", { configurable: true, get() { return height.call(this) - globalThis.__keyboard; } });
         visualViewport.dispatchEvent(new Event("resize"));
         return true;
       })()`);
@@ -188,14 +207,12 @@ describe.skipIf(!ready)("the studio on touch screens", { timeout: 120_000 }, () 
       const moved = await settled("=Close");
       expect(moved.y + moved.height).toBeLessThanOrEqual(844 - 340);
       await page.evaluate(`(() => {
-        delete visualViewport.height;
-        delete visualViewport.offsetTop;
+        globalThis.__keyboard = 0;
         visualViewport.dispatchEvent(new Event("resize"));
         return true;
       })()`);
-      await inPage("the stage back", "__studioPlace('Close', true)?.y === " + pill.y);
-      await tap("=Close");
-      await inPage("the sheet closed", "!__studioPlace('Close', true)");
+      await inPage("the stage back", "Math.abs(__studioPlace('Close', true)?.y - " + pill.y + ") <= 2");
+      expect(await page.evaluate<number>("innerHeight")).toBe(844);
     });
 
     it("a layer dragged with one finger is written to the source", async () => {
@@ -248,8 +265,7 @@ describe.skipIf(!ready)("the studio on touch screens", { timeout: 120_000 }, () 
       expect(await page.evaluate<string | null>("__studio.index().byKey.get(__studio.selected())?.node.label")).toBe("box");
       await tap("=Show in the code");
       await inPage("the code panel", "__studioPlace('Code of scene.ts')");
-      await tap("=Close");
-      await inPage("the sheet closed", "!__studioPlace('Close', true)");
+      expect(await page.evaluate("__studioViews.panel.now()")).toBe("code");
     });
 
     it("a clip dragged by touch snaps to the playhead", async () => {

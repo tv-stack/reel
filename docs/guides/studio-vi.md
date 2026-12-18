@@ -248,7 +248,7 @@ Studio chạy được trên điện thoại hoặc máy tính bảng ngay trong
 - **Trên điện thoại** (cửa sổ hẹp hơn 600 px) khung xem trước ở trên, rộng hết màn hình, bên dưới là
   thanh phát và một dòng thời gian ngắn. Thanh thẻ ở đáy mở **Lớp**, **Đầu vào**, **Mẫu**, **Hỏi AI**
   và **Mã** trong một tấm trượt lên trên dòng thời gian (vuốt ngang các thẻ của nó để tới bảng thuộc
-  tính, tài nguyên và tệp); kéo thanh nắm của nó xuống hoặc chạm lại thẻ để đóng. **Xuất** mở hộp
+  tính, tài nguyên và tệp); kéo thanh nắm của nó xuống hoặc chạm vào phía trên nó để đóng. **Xuất** mở hộp
   thoại xuất. **Thêm** ở thanh trên chứa Dự án, Dự án mới, Thư viện, Vấn đề, ngôn ngữ và giao diện.
 - **Trên máy tính bảng** (600 đến 1024 px) khung xem trước, thanh phát và dòng thời gian ở bên trái,
   một cột bảng ở bên phải, đổi bằng các thẻ của nó.

@@ -54,8 +54,6 @@ export function Shell(props: { studio: Studio; screen: Screen; device: Device })
 
   const view = cell<View>(FIT);
   const timeline = createTimelineView();
-  // For the end-to-end tests: where the picture and the timeline are (a pinch, a pan), and the form.
-  Object.assign(globalThis, { __studioViews: { preview: view, timeline, form: () => formFactor(untrack(viewport).width) } });
   const roomy = untrack(() => viewport().width) >= 1700;
   const size = (name: string, initial: number) => stored(`reel-studio.size.${name}`, initial, isNumber);
   const sizes = { side: size("side", 250), right: size("right", roomy ? 520 : 400), timeline: size("timeline", roomy ? 260 : 220), inspector: size("inspector", 0.48) };
@@ -73,6 +71,9 @@ export function Shell(props: { studio: Studio; screen: Screen; device: Device })
   // Opened on a phone, the sheet starts closed; a tablet's column shows layers until one is picked.
   if (untrack(form) === "phone") panel.set(null);
   else if (untrack(form) === "tablet" && panel.now() === null) panel.set("layers");
+  // For the end-to-end tests: where the picture and the timeline are (a pinch, a pan), the form,
+  // and the panel a phone's sheet or a tablet's column shows.
+  Object.assign(globalThis, { __studioViews: { preview: view, timeline, panel, form: () => formFactor(untrack(viewport).width) } });
   const layerMenu = createLayerMenu(s, () => {
     if (untrack(form) !== "desktop") panel.set("code");
   });

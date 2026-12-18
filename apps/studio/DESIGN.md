@@ -338,8 +338,8 @@ The same build lays itself out by the stage's width (`formFactor` in `model/layo
   each a 22px icon over a `sm` label, the active one's icon in `look.accent`. Layers stays lit for
   the inspector, assets and files. A tab opens its panel in a tv-ui `Sheet` docked at the bottom
   (62% of the height), with tv-ui's drag-to-close pill (a drag down of 120px, or a flick, closes it)
-  and no scrim, so the preview stays live above it; the same tab again closes it. Export opens the
-  export dialog.
+  and no shade, so the preview plays on above it. The sheet is modal: a tap above it closes it.
+  Export opens the export dialog.
 - **The panel tabs:** in the sheet and the tablet's column, a `pill` `Tabs` row of every panel
   (Layers, Inspector, Inputs, Presets, Ask AI, Code, Assets, Files) that a finger swipes sideways.
 - **The top bar** (`CompactTopBar`): the composition `Select` (names cut with an ellipsis to fit),

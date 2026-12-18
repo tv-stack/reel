@@ -599,6 +599,9 @@ export default defineComposition({
       await mouse("mouseMoved", pillX, pillY + i * 20, 1);
       await wait(16);
     }
+    // A slow runner draws the panel a few frames behind the mouse: let go once it has followed it,
+    // so the release lands on the pill.
+    await inPage("the panel under the mouse", `__studioPlace("Close")?.y >= ${closeBtn.y + 340}`, 5_000);
     await wait(100);
     const beforeRelease = await page.evaluate<{ y: number }>('__studioPlace("Close")');
     await mouse("mouseReleased", pillX, pillY + 360);

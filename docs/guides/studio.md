@@ -249,7 +249,7 @@ The studio works on a phone or a tablet in its browser, with the same projects a
 - **On a phone** (a window under 600 px wide) the preview is on top, full width, with the transport
   and a short timeline under it. A tab bar at the bottom opens **Layers**, **Inputs**, **Presets**,
   **Ask AI** and **Code** in a sheet that slides up over the timeline (swipe its tabs sideways for
-  the inspector, assets and files); drag its pill down or press the tab again to close it.
+  the inspector, assets and files); drag its pill down or tap above it to close it.
   **Export** opens the export dialog. **More** in the top bar holds Projects, New project, Gallery,
   Problems, the language and the theme.
 - **On a tablet** (600 to 1024 px) the preview, transport and timeline are on the left and one panel

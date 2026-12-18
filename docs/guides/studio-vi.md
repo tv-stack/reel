@@ -257,7 +257,10 @@ Studio chạy được trên điện thoại hoặc máy tính bảng ngay trong
 - **Trên máy tính bảng** (600 đến 1024 px) khung xem trước, thanh phát và dòng thời gian ở bên trái,
   một cột bảng ở bên phải, đổi bằng các thẻ của nó.
 - **Cảm ứng:** kéo một lớp bằng một ngón; chụm hai ngón để phóng to khung xem trước hoặc dòng thời
-  gian, và di hai ngón để kéo khung nhìn; kéo clip, hai đầu clip và khung hình chính, chúng bám vào
+  gian, và di hai ngón để kéo khung nhìn. Khi khung xem trước đã phóng to, một ngón cũng kéo hình (thả
+  tay thì hình còn trôi thêm một chút), trừ khi bắt đầu trên lớp đang chọn, lúc đó nó kéo lớp; chạm
+  một lần vẫn chọn lớp, chạm hai lần vào chỗ trống thì hình vừa khung. Khi hình vừa khung, một ngón
+  vẫn như trước; ngoài khung xem trước, vuốt vẫn cuộn như thường; kéo clip, hai đầu clip và khung hình chính, chúng bám vào
   đầu phát, điểm đánh dấu và các clip khác; vuốt danh sách, bảng và mã để cuộn. Nhấn giữ một lớp (ở
   khung xem trước, bảng lớp hoặc dòng thời gian) mở trình đơn của nó: hiện hoặc ẩn, cắt, xem trong
   mã, xóa, và ở dòng thời gian khóa và tắt tiếng track. Mọi nút đều ít nhất 44 px cho ngón tay.

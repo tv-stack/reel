@@ -256,6 +256,48 @@ describe.skipIf(!ready)("the studio on touch screens", { timeout: 120_000 }, () 
       await page.evaluate("__studioViews.preview.set({ zoom: null, panX: 0, panY: 0 })");
     });
 
+    it("zoomed in, one finger moves the picture, a tap selects and a double tap fits; at fit it drags layers as before", async () => {
+      const before = source();
+      await page.evaluate("__studio.select(null)");
+      const pane = await settled("Preview: click");
+      const c = middle(pane);
+      const k = Math.min((pane.width - 32) / 640, (pane.height - 32) / 360);
+      const zoom = k * 3;
+      await page.evaluate(`__studioViews.preview.set({ zoom: ${zoom}, panX: 0, panY: 0 })`);
+      await wait(200);
+      // A composition point's place in the pane: the picture's middle is at the pane's, moved by the pan.
+      const at = (x: number, y: number, panX = 0, panY = 0) => ({ x: c.x + (x - 320) * zoom + panX, y: c.y + (y - 180) * zoom + panY });
+      // Away from both layers: the picture moves with the finger, nothing is selected or written.
+      const from = at(300, 150);
+      await drag(from, { x: from.x + 60, y: from.y - 20 });
+      const view = await page.evaluate<{ zoom: number; panX: number; panY: number }>("__studioViews.preview.now()");
+      expect(view.zoom).toBeCloseTo(zoom);
+      expect(Math.abs(view.panX - 60)).toBeLessThanOrEqual(3);
+      expect(Math.abs(view.panY + 20)).toBeLessThanOrEqual(3);
+      expect(await page.evaluate("__studio.selected()")).toBe(null);
+      // On a layer that is not selected it moves the picture too, and leaves the layer where it is.
+      const box = at(250, 180, view.panX, view.panY);
+      await drag(box, { x: box.x + 30, y: box.y });
+      expect(await page.evaluate<number>("__studioViews.preview.now().panX")).toBeGreaterThan(view.panX + 25);
+      const moved = await page.evaluate<{ panX: number; panY: number }>("__studioViews.preview.now()");
+      // A tap selects it.
+      const box2 = at(250, 180, moved.panX, moved.panY);
+      await touch("touchStart", [box2]);
+      await touch("touchEnd", []);
+      await inPage("the box selected", "__studio.index().byKey.get(__studio.selected())?.node.label === 'box'");
+      await wait(600);
+      // A double tap away from the layers fits the picture.
+      const empty = at(300, 170, moved.panX, moved.panY);
+      for (let i = 0; i < 2; i++) {
+        await touch("touchStart", [empty]);
+        await touch("touchEnd", []);
+        await wait(80);
+      }
+      await inPage("the picture fitted", "__studioViews.preview.now().zoom === null");
+      expect(source()).toBe(before);
+      await page.evaluate("__studio.select(null)");
+    });
+
     it("a long press on a layer opens its menu, and Show in the code opens the code panel", async () => {
       await tap("=Layers");
       await settled("=Close");

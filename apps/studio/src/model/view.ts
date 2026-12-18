@@ -41,6 +41,31 @@ export function pan(view: View, dx: number, dy: number, picture: Size, pane: Siz
   return { ...view, panX: clamp(view.panX + dx, -limit(p.width, pane.width), limit(p.width, pane.width)), panY: clamp(view.panY + dy, -limit(p.height, pane.height), limit(p.height, pane.height)) };
 }
 
+/** How long a pan's glide takes to slow down by e (ms), once the finger leaves: a phone's. */
+export const PAN_GLIDE_TIME = 325;
+/** A glide stops below this speed (pixels per ms); a finger that left slower than it starts none. */
+export const PAN_GLIDE_STOP = 0.05;
+
+/**
+ * The speed a finger left with (pixels per ms), from its last moves: those within the last 100 ms
+ * before it lifted, so a finger that stopped before lifting starts no glide.
+ */
+export function releaseSpeed(moves: readonly { t: number; x: number; y: number }[], now: number): { x: number; y: number } {
+  const last = moves[moves.length - 1];
+  if (!last || now - last.t > 50) return { x: 0, y: 0 };
+  let first = last;
+  for (let i = moves.length - 1; i >= 0 && last.t - moves[i]!.t <= 100; i--) first = moves[i]!;
+  const dt = last.t - first.t;
+  return dt > 0 ? { x: (last.x - first.x) / dt, y: (last.y - first.y) / dt } : { x: 0, y: 0 };
+}
+
+/** One frame of a glide of `dt` ms at speed `v`: how far it moves, its speed after, and whether it stops. */
+export function glideStep(v: { x: number; y: number }, dt: number): { dx: number; dy: number; v: { x: number; y: number }; done: boolean } {
+  const k = Math.exp(-dt / PAN_GLIDE_TIME);
+  const next = { x: v.x * k, y: v.y * k };
+  return { dx: v.x * PAN_GLIDE_TIME * (1 - k), dy: v.y * PAN_GLIDE_TIME * (1 - k), v: next, done: Math.hypot(next.x, next.y) < PAN_GLIDE_STOP };
+}
+
 /** Zooms around a point of the pane: what is under it stays there. */
 export function zoomView(view: View, factor: number, x: number, y: number, picture: Size, pane: Size): View {
   const p = placeOf(view, picture, pane);

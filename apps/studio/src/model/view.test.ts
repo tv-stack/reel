@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { covers, fitView, sameView, VIEW_MAX_PIXELS, VIEW_MAX_SIDE } from "../../../../packages/reel/src/shared/view.ts";
-import { FIT, pan, placeOf, renderView, zoomView } from "./view.ts";
+import { FIT, glideStep, pan, PAN_GLIDE_STOP, PAN_GLIDE_TIME, placeOf, releaseSpeed, renderView, zoomView } from "./view.ts";
 
 const picture = { width: 1920, height: 1080 };
 const pane = { width: 1000, height: 600 };
@@ -58,4 +58,33 @@ test("a view never asks for a canvas past the caps, and stays in whole pixels in
   expect(sameView(v, { ...v })).toBe(true);
   expect(covers(v, { x: 10, y: 10, w: 100, h: 100 })).toBe(true);
   expect(covers(v, { x: 10, y: 0, w: 100, h: 100 })).toBe(false);
+});
+
+test("a pan glides on at the speed the finger left with and slows down, never when the finger stopped first", () => {
+  const moves = [
+    { t: 0, x: 100, y: 100 },
+    { t: 16, x: 90, y: 100 },
+    { t: 32, x: 80, y: 100 },
+    { t: 48, x: 70, y: 100 },
+  ];
+  const v = releaseSpeed(moves, 50);
+  expect(v.x).toBeCloseTo(-30 / 48);
+  expect(v.y).toBe(0);
+  // Held still for a moment before lifting: no glide.
+  expect(releaseSpeed(moves, 200)).toEqual({ x: 0, y: 0 });
+  // Each frame moves a little less than the one before, and the whole glide ends near v x T.
+  let speed = v;
+  let total = 0;
+  let previous = Infinity;
+  for (let i = 0; i < 400; i++) {
+    const step = glideStep(speed, 16);
+    expect(Math.abs(step.dx)).toBeLessThan(previous);
+    previous = Math.abs(step.dx);
+    total += step.dx;
+    speed = step.v;
+    if (step.done) break;
+  }
+  expect(Math.abs(speed.x)).toBeLessThan(PAN_GLIDE_STOP);
+  expect(total).toBeLessThan(0);
+  expect(Math.abs(total)).toBeLessThanOrEqual(Math.abs(v.x) * PAN_GLIDE_TIME);
 });

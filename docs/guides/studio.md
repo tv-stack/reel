@@ -259,7 +259,10 @@ The studio works on a phone or a tablet in its browser, with the same projects a
 - **On a tablet** (600 to 1024 px) the preview, transport and timeline are on the left and one panel
   column is on the right, switched by its tabs.
 - **Touch:** drag a layer with one finger; pinch with two to zoom the preview or the timeline, and
-  move two fingers to pan; drag clips, their ends and keyframes, which snap to the playhead, markers
+  move two fingers to pan. Once the preview is zoomed in, one finger moves the picture too (it glides
+  on when you let go), unless it starts on the selected layer, which it drags; a tap still selects a
+  layer and a double tap away from the layers fits the picture. At fit, one finger works as before;
+  outside the preview, swipes scroll as always; drag clips, their ends and keyframes, which snap to the playhead, markers
   and other clips; swipe lists, panels and code to scroll. A long press on a layer (in the preview,
   the layers or the timeline) opens its menu: show or hide, split, show in the code, delete, and on
   the timeline lock and mute its track. Every control is at least 44 px for a finger.

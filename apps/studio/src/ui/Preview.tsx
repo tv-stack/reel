@@ -3,7 +3,7 @@
 // smart snap guides (Alt bypasses), and an optional safe-area overlay.
 import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack, type Element } from "solid-js";
 import { afterSettle } from "@tv-ui/app/pixel-ratio";
-import { Box, Focusable, useBounds, useMeasureText, type HostKeyEvent, type HostNode, type HostPointerEvent } from "@tv-ui/base";
+import { Box, Focusable, useBounds, useMeasureText, useReducedMotion, type HostKeyEvent, type HostNode, type HostPointerEvent } from "@tv-ui/base";
 import { createLiveSource, LiveTexture, useTheme } from "@tv-ui/component";
 import { t, type MessageKey } from "../i18n/index.ts";
 import { cell, type Cell } from "../lib/cell.ts";
@@ -11,7 +11,7 @@ import { dragLocks, fieldState, whyLocked } from "../model/props.ts";
 import { hitTest, type Item } from "../model/scene.ts";
 import { resizeRect, SAFE_ACTION_INSET, SAFE_TITLE_INSET, snapMove, unionRects, type GuideLine, type ResizeHandle, type StageRect } from "../model/stage.ts";
 import { VIEW_MAX_PIXELS, VIEW_MAX_SIDE } from "../../../../packages/reel/src/shared/view.ts";
-import { FIT, pan, placeOf, renderView, zoomView, type View } from "../model/view.ts";
+import { FIT, glideStep, pan, PAN_GLIDE_STOP, placeOf, releaseSpeed, renderView, zoomView, type View } from "../model/view.ts";
 import type { Screen } from "../player/screen.ts";
 import type { Studio } from "../studio.ts";
 import { cursors, LINE, metrics, TOUCH, useLook } from "../theme.ts";
@@ -45,6 +45,8 @@ const H_SPEC = { prop: "h", type: "number", min: 0 } as const;
 
 type DragMode =
   | { kind: "empty" }
+  // One finger on a zoomed preview, away from the selection: it moves the picture; a tap selects.
+  | { kind: "pan"; tap: string | null; x: number; y: number; moves: { t: number; x: number; y: number }[] }
   | {
       kind: "move";
       items: { item: Item; x: number; y: number; rect: StageRect }[];
@@ -255,6 +257,7 @@ export function Preview(props: PreviewProps): Element {
       return !!o && x >= o.x && y >= o.y && x <= o.x + o.width && y <= o.y + o.height;
     },
     pinch: ({ factor, x, y, dx, dy }) => {
+      stopGlide();
       const o = origin();
       props.view.update((v) => {
         const zoomed = factor !== 1 ? zoomView(v, factor, x - o.x, y - o.y, picture(), pane()) : v;
@@ -292,8 +295,33 @@ export function Preview(props: PreviewProps): Element {
     });
   }
 
+  // After a one-finger pan, the picture glides on and slows down, as a page does on a phone; any
+  // press, wheel or pinch stops it. Its view settles like any other and is then drawn sharp.
+  const reduced = useReducedMotion();
+  let gliding = 0;
+  const stopGlide = () => {
+    if (gliding) cancelAnimationFrame(gliding);
+    gliding = 0;
+  };
+  const glide = (speed: { x: number; y: number }) => {
+    stopGlide();
+    if (untrack(reduced) || typeof requestAnimationFrame !== "function") return;
+    let v = speed;
+    let last = performance.now();
+    const frame = (now: number) => {
+      const step = glideStep(v, Math.min(64, Math.max(0, now - last)));
+      last = now;
+      v = step.v;
+      props.view.update((view) => pan(view, step.dx, step.dy, picture(), pane()));
+      gliding = step.done ? 0 : requestAnimationFrame(frame);
+    };
+    if (Math.hypot(v.x, v.y) >= PAN_GLIDE_STOP) gliding = requestAnimationFrame(frame);
+  };
+  onCleanup(stopGlide);
+
   const drag = createDrag<DragMode>({
     start(e) {
+      stopGlide();
       s.pause();
       blocked.set(null);
       setGuides([]);
@@ -343,6 +371,16 @@ export function Preview(props: PreviewProps): Element {
         r.w * r.h < (picture().width * picture().height) / 2;
       const item = keeps ? own : hitTest(index, at.x, at.y);
 
+      // Zoomed in on a touch screen, one finger moves the picture, unless it lands on what is
+      // selected (which it drags, as before); a tap still selects, and a double tap fits the picture.
+      if (e.pointerType === "touch" && !e.shift && props.view.now().zoom !== null && !(item && (curSel.includes(item.key) || s.selected.now() === item.key))) {
+        if (!item && e.clicks >= 2) {
+          fitView(props.view);
+          return { kind: "empty" };
+        }
+        return { kind: "pan", tap: item?.key ?? null, x: 0, y: 0, moves: [{ t: performance.now(), x: e.x, y: e.y }] };
+      }
+
       if (!item) {
         if (!e.shift) s.select(null);
         return { kind: "empty" };
@@ -379,6 +417,16 @@ export function Preview(props: PreviewProps): Element {
     },
     move(on, dx, dy, e) {
       if (on.kind === "empty") return;
+      if (on.kind === "pan") {
+        const ddx = dx - on.x;
+        const ddy = dy - on.y;
+        on.x = dx;
+        on.y = dy;
+        on.moves.push({ t: performance.now(), x: e.x, y: e.y });
+        if (on.moves.length > 8) on.moves.shift();
+        props.view.update((v) => pan(v, ddx, ddy, picture(), pane()));
+        return;
+      }
       const p = placeNow();
       const stage = picture();
 
@@ -461,13 +509,20 @@ export function Preview(props: PreviewProps): Element {
     },
     // A finger held on a layer opens its menu.
     longPress(on, e) {
-      if (on.kind !== "move" || !layerMenu) return;
+      const key = on.kind === "move" ? on.clickedKey : on.kind === "pan" ? on.tap : null;
+      if (!key || !layerMenu) return;
       const o = origin();
-      layerMenu.show(on.clickedKey, { x: o.x + e.x, y: o.y + e.y });
+      layerMenu.show(key, { x: o.x + e.x, y: o.y + e.y });
     },
     end(on, moved, canceled) {
       setDragging(false);
       setGuides([]);
+      if (on.kind === "pan") {
+        if (canceled) return;
+        if (!moved) s.select(on.tap);
+        else glide(releaseSpeed(on.moves, performance.now()));
+        return;
+      }
       if (canceled) {
         s.cancelDraft();
         return;
@@ -512,6 +567,7 @@ export function Preview(props: PreviewProps): Element {
   };
 
   const onWheel = ({ dx, dy, zoom, event }: WheelMove) => {
+    stopGlide();
     if (zoom) {
       const at = origin();
       props.view.update((v) => zoomView(v, Math.exp(-dy * 0.01), (event?.x ?? 0) - at.x, (event?.y ?? 0) - at.y, picture(), pane()));

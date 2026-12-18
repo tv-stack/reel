@@ -181,6 +181,13 @@ aligned edges and centers (hold `Alt` to bypass). When the safe-area overlay is 
 (90%) and title-safe (80%) 1px dashed guides render in one live texture (`look.safeAction` and
 `look.safeTitle`) over the picture.
 
+Zoom and pan. Ctrl/Cmd+wheel, a trackpad's pinch and two fingers zoom around the pointer; the wheel
+and two fingers pan. On a touch screen, once zoomed in, one finger pans too, unless it starts on the
+selected layer (which it drags), and glides on when it lifts (`PAN_GLIDE_TIME` 325 ms, stopped by
+any press, wheel or pinch, off under reduced motion); a tap selects, a double tap on no layer fits.
+At fit one finger keeps dragging layers. While anything moves the last frame is stretched; 120 ms
+after it holds still the player draws the part that shows at the screen's device pixels.
+
 ## Thumbnails
 
 Pictures of the user's files are content, not chrome, so they are the only full-color things in the

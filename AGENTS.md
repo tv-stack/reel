@@ -186,7 +186,10 @@ pnpm bench:reel                                                        # reel's 
   3840×2160, `VIEW_MAX_SIDE` 4096; `fitView`); each captured frame carries its `view`, and the
   preview's live texture is placed from it (`screen.view`). A pan inside the part drawn (half a pane
   of room around what shows) draws nothing again. A pinch, Ctrl/Cmd+wheel and Safari's gesture events
-  zoom the preview around the pointer and never the page. Captures for a thumbnail ask for the whole
+  zoom the preview around the pointer and never the page. On touch, once zoomed in, one finger pans
+  (a `pan` drag in `Preview.tsx`, unless it starts on the selected layer) and glides on (`releaseSpeed`,
+  `glideStep` in `model/view.ts`); a tap selects, a double tap on no layer fits; at fit one finger
+  drags layers as before. Captures for a thumbnail ask for the whole
   video first. Reel's SVGs rasterize at the renderer's `ratio` (`svg.ts`), so a zoomed view draws
   them sharp; renders and exports keep ratio 1.
   A finished export on touch waits in the export dialog for **Share** (`navigator.share` with the

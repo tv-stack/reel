@@ -77,6 +77,8 @@ export interface StudioOptions {
   projects?: ProjectsApi;
   /** Hands a file to the user (a download). */
   download?: (name: string, blob: Blob) => void;
+  /** The preview quality a first visit starts on (a small screen: half). Default full. */
+  defaultPreviewQuality?: PreviewQuality;
   /** The gallery's repository, `owner/repo` (and `#branch`); `tv-stack/reel-gallery` by default. */
   gallery?: string;
   /** Fetches for the GitHub import and the gallery (the page's `fetch`, or a test's). */
@@ -113,7 +115,7 @@ export function createStudio(o: StudioOptions) {
   const loop = stored("reel-studio.loop", true, isBoolean);
   const safeArea = stored("reel-studio.safeArea", false, isBoolean);
   /** The share of the video's pixels the player draws (1, 1/2, 1/4): lower is lighter on heavy compositions. */
-  const previewQuality = stored<PreviewQuality>("reel-studio.previewQuality", 1, isPreviewQuality);
+  const previewQuality = stored<PreviewQuality>("reel-studio.previewQuality", o.defaultPreviewQuality ?? 1, isPreviewQuality);
   const volume = stored("reel-studio.volume", 1, isNumber);
   const muted = stored("reel-studio.muted", false, isBoolean);
   audio?.setMaster(clamp(volume.now(), 0, 1), muted.now());

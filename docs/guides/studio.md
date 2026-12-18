@@ -242,6 +242,32 @@ service workers, WebAssembly threads or IndexedDB (some private windows) gets th
 the examples play, and edits stay in the tab. Video export needs WebCodecs (in recent desktop
 browsers); the dialog says so when it is missing.
 
+## Phones and tablets
+
+The studio works on a phone or a tablet in its browser, with the same projects and features:
+
+- **On a phone** (a window under 600 px wide) the preview is on top, full width, with the transport
+  and a short timeline under it. A tab bar at the bottom opens **Layers**, **Inputs**, **Presets**,
+  **Ask AI** and **Code** in a sheet that slides up over the timeline (swipe its tabs sideways for
+  the inspector, assets and files); drag its pill down or press the tab again to close it.
+  **Export** opens the export dialog. **More** in the top bar holds Projects, New project, Gallery,
+  Problems, the language and the theme.
+- **On a tablet** (600 to 1024 px) the preview, transport and timeline are on the left and one panel
+  column is on the right, switched by its tabs.
+- **Touch:** drag a layer with one finger; pinch with two to zoom the preview or the timeline, and
+  move two fingers to pan; drag clips, their ends and keyframes, which snap to the playhead, markers
+  and other clips; swipe lists, panels and code to scroll. A long press on a layer (in the preview,
+  the layers or the timeline) opens its menu: show or hide, split, show in the code, delete, and on
+  the timeline lock and mute its track. Every control is at least 44 px for a finger.
+- When the keyboard opens, the studio fits above it, so the field you type in stays in view.
+- The preview starts at 1/2 quality on a phone or a tablet; switch to Full in the transport.
+- A finished export waits in the export dialog: **Share** hands it to another app (or the photos
+  app) through the system's share sheet, **Save to device** downloads it.
+- Projects are kept in the browser (the File System Access API is not on phones).
+- **Install:** the online studio is an installable web app: *Add to Home Screen* (or *Install app*)
+  puts it on the home screen, where it opens full screen, and it opens with no network once it has
+  been opened once.
+
 ## Keys
 
 | Key | What it does |

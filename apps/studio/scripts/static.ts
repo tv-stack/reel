@@ -12,10 +12,11 @@
 // Paths default to the examples and the benchmark scenes. A composition whose assets are missing
 // (the examples' generated media, the benchmark's photos) or whose player fails is left out.
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
-import { dirname, extname, join, normalize, resolve, sep } from "node:path";
+import { dirname, extname, join, normalize, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { minifySync } from "vite";
 import { rolldown } from "rolldown";
@@ -61,6 +62,28 @@ const playerPage =
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".json": "application/json", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2", ".wav": "audio/wav", ".mp3": "audio/mpeg", ".mp4": "video/mp4" };
 
 /** Serves the site being built, so each player is opened as it will be published. */
+/**
+ * The installed app's shell, which the service worker keeps at install so the studio opens offline:
+ * its page, manifest, icons, fonts, scripts and styles, the presets' pictures, the examples' list
+ * and the page modules every project loads (`runtime/`). The WASM compiler and the examples' players
+ * are kept when first used. `shell.json` names them, and `sw.js` gets the build's hash, so a new
+ * build is installed with a cache of its own.
+ */
+function writeShell(): void {
+  const all = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? all(join(dir, e.name)) : [join(dir, e.name)]));
+  const files = all(out)
+    .map((f) => relative(out, f).split(sep).join("/"))
+    .filter((f) => !/^(players|project)\//.test(f) && !/\.(wasm|map)$/.test(f) && f !== "sw.js" && f !== "shell.json")
+    .toSorted();
+  const hash = createHash("sha256");
+  for (const f of files) hash.update(f).update(readFileSync(join(out, f)));
+  const version = hash.digest("hex").slice(0, 12);
+  writeFileSync(join(out, "shell.json"), JSON.stringify({ version, files }));
+  const worker = join(out, "sw.js");
+  writeFileSync(worker, readFileSync(worker, "utf8").replace("__SHELL_VERSION__", version));
+  log(`shell: ${files.length} files, version ${version}`);
+}
+
 async function serveOut(): Promise<{ url: string; close(): void }> {
   const http = createHttpServer((req, res) => {
     const path = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);
@@ -230,6 +253,7 @@ try {
   const manifest: StaticManifest = { compositions };
   writeFileSync(join(out, "compositions.json"), scrub(JSON.stringify(manifest)));
   log(`${compositions.length} compositions in ${out} (base ${base})`);
+  writeShell();
 } finally {
   await chrome.close();
   site.close();

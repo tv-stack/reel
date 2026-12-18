@@ -12,16 +12,19 @@ import { t, type MessageKey } from "../i18n/index.ts";
 import { checkShare, entryJson, projectReadme, slugOf, THUMBNAIL, uploadPage, type GalleryEntry, type ShareForm } from "../lib/gallery.ts";
 import type { Studio } from "../studio.ts";
 import { cursors, LINE, useLook } from "../theme.ts";
-import { githubMessage, useDialogPresence } from "./Dialogs.tsx";
+import { githubMessage, useDialogFit, useDialogPresence } from "./Dialogs.tsx";
 import { Label } from "./parts.tsx";
 
 const WIDTH = 640;
 const PAD = 20;
-const INNER = WIDTH - 2 * PAD;
 const CLEAR = "#00000000";
-const THUMB = { width: 160, height: 90 };
+const THUMB_WIDE = { width: 160, height: 90 };
 
 export function GalleryDialog(props: { studio: Studio; onClose: () => void; onShare: () => void }): Element {
+  const fit = useDialogFit(WIDTH, PAD);
+  const INNER = fit.inner;
+  // A phone's row is too narrow for a 160 wide picture beside the text: it gets a smaller one.
+  const THUMB = INNER < 480 ? { width: 96, height: 54 } : THUMB_WIDE;
   const theme = useTheme();
   const c = theme.colors;
   const look = useLook();
@@ -40,7 +43,9 @@ export function GalleryDialog(props: { studio: Studio; onClose: () => void; onSh
     try {
       await g.open(e);
       setOpening(null);
-      presence.close();
+      // A signal shows its write only after a flush, so `opening()` still names the entry here and
+      // the presence's own check would keep the dialog open: the copy is open, so it closes.
+      presence.close(undefined, true);
     } catch (err) {
       setOpening(null);
       setFailed({ slug: e.slug, message: githubMessage(err) });
@@ -56,9 +61,9 @@ export function GalleryDialog(props: { studio: Studio; onClose: () => void; onSh
       titleAlign="center"
       drag={dragToClose({ pointer: true, label: t("close") })}
       closeLabel={t("close")}
-      width={WIDTH}
+      width={fit.width}
       padding={PAD}
-      bodyHeight={480}
+      bodyHeight={fit.body(480)}
     >
       <Box direction="column" gap={12} width={INNER}>
         <Label width={INNER} maxLines={3} color={c.mutedForeground}>{t("galleryNote", { repo: `${g.repo.owner}/${g.repo.repo}` })}</Label>
@@ -114,6 +119,9 @@ export function GalleryDialog(props: { studio: Studio; onClose: () => void; onSh
 const ERRORS: Record<string, MessageKey> = { required: "err_required", tooLong: "err_tooLong", notGitHub: "err_notGitHub", badAuthor: "err_badAuthor" };
 
 export function ShareDialog(props: { studio: Studio; onClose: () => void }): Element {
+  const fit = useDialogFit(WIDTH, PAD);
+  const INNER = fit.inner;
+  const THUMB = INNER < 480 ? { width: 96, height: 54 } : THUMB_WIDE;
   const theme = useTheme();
   const c = theme.colors;
   const look = useLook();
@@ -178,9 +186,9 @@ export function ShareDialog(props: { studio: Studio; onClose: () => void }): Ele
       titleAlign="center"
       drag={dragToClose({ pointer: true, label: t("close") })}
       closeLabel={t("close")}
-      width={WIDTH}
+      width={fit.width}
       padding={PAD}
-      bodyHeight={520}
+      bodyHeight={fit.body(520)}
       footer={
         <>
           <Button size="sm" variant="secondary" disabled={!ok()} onPress={() => s.share.openUrl(uploadPage(s.gallery.repo))}>

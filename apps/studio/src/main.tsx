@@ -1,8 +1,8 @@
-// Starts the studio on tv-ui's app defaults (@tv-ui/app/tvstack) for a desktop: a stage of CSS pixels
-// that follows the window, no TV input modes, and the extensions the studio uses. Only this file names
-// the adapter and the renderer; everything else imports @tv-ui/* alone.
-import { createViewport } from "@tv-ui/app/viewport";
-import { createStage } from "@tv-ui/app/stage";
+// Starts the studio on tv-ui's app defaults (@tv-ui/app/tvstack): a stage of CSS pixels that follows
+// the window and the on-screen keyboard (lib/device.ts), no TV input modes, and the extensions the
+// studio uses; on a touch screen, swiping lists and the finger's own handling too. Only this file
+// names the adapter and the renderer; everything else imports @tv-ui/* alone. A native shell's web
+// view loads the same build.
 import { startTvStack } from "@tv-ui/app/tvstack";
 import { AppFrame } from "@tv-ui/app/frame";
 import { metaOf } from "@tv-ui/adapter-tvstack";
@@ -22,7 +22,9 @@ import { createAudioEngine } from "./player/audio.ts";
 import { openPlayer } from "./player/bridge.ts";
 import { createScreen } from "./player/screen.ts";
 import { createStudio } from "./studio.ts";
+import { COARSE, followDevice, HAS_TOUCH, studioStage } from "./lib/device.ts";
 import { download } from "./lib/download.ts";
+import { defaultPreviewQuality } from "./model/layout.ts";
 import { themeName, themes } from "./theme.ts";
 import { uploadFiles } from "./ui/Assets.tsx";
 import { Shell } from "./ui/Shell.tsx";
@@ -70,6 +72,7 @@ async function boot(): Promise<void> {
     audio: createAudioEngine(),
     local: !demo,
     download,
+    defaultPreviewQuality: defaultPreviewQuality(innerWidth, COARSE),
     ...(browser ? { projects: browser.projects } : {}),
     // The gallery's repository: `?gallery=owner/repo` (or `owner/repo#branch`), else the default.
     ...(new URLSearchParams(location.search).get("gallery") ? { gallery: new URLSearchParams(location.search).get("gallery")! } : {}),
@@ -82,21 +85,23 @@ async function boot(): Promise<void> {
   const [{ render, renderer }] = await Promise.all([
     startTvStack({
       theme: themes[themeName.now()],
-      stage: createStage({ desktop: true }),
+      stage: studioStage(),
       add: [overlay, image, motion, clipboard, rightClick, desktop, liveViewport, liveTexture],
-      off: ["dragScroll", "touch"],
+      // A mouse drags layers and clips, not lists; on a touch screen a swipe scrolls the list under
+      // it and glides on, as a web page does (tv-ui's dragScroll and touch).
+      off: HAS_TOUCH ? [] : ["dragScroll", "touch"],
       browser: { reloadOnResize: false, inputMode: false, preventZoom: true },
     }),
     readyLang(),
   ]);
 
   function App() {
-    createViewport({ desktop: true });
+    const device = followDevice();
     // Components read the theme once, and text its language: a switch draws the app again.
     return (
       <Show when={`${themeName()} ${lang()}`} keyed>
         <AppFrame theme={themes[themeName()]}>
-          <Shell studio={studio} screen={screen} />
+          <Shell studio={studio} screen={screen} device={device} />
         </AppFrame>
       </Show>
     );
@@ -104,9 +109,10 @@ async function boot(): Promise<void> {
   const app = render(() => <App />);
 
   // For the end-to-end test and for measuring the preview: the state, and where the focusable whose
-  // label starts with a text is drawn, so a test presses what a person would.
+  // label starts with a text (or is that text, with `exact`) is drawn, so a test presses what a
+  // person would.
   type Drawn = Parameters<typeof metaOf>[0];
-  const placeOf = (label: string) => {
+  const placeOf = (label: string, exact = false) => {
     const look = (node: Drawn): { x: number; y: number; width: number; height: number } | null => {
       // The front-most first: a dialog's button before one under it.
       for (const child of node.children.toReversed()) {
@@ -114,7 +120,7 @@ async function boot(): Promise<void> {
         if (found) return found;
       }
       const own: unknown = metaOf(node)?.props.label;
-      return typeof own === "string" && own.startsWith(label) ? (app.bounds?.(node as never) ?? null) : null;
+      return typeof own === "string" && (exact ? own === label : own.startsWith(label)) ? (app.bounds?.(node as never) ?? null) : null;
     };
     return look(renderer.root as Drawn);
   };

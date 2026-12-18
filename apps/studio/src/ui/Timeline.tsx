@@ -4,7 +4,7 @@
 // marker seek/edit, a move or a trim by where it lands, and the arrows mean the same wherever the
 // focus was.
 import { createEffect, createMemo, createSignal, For, Show, untrack, type Element } from "solid-js";
-import { Box, Focusable, HostList, type Color, type HostKeyEvent, type HostNode, type HostPointerEvent } from "@tv-ui/base";
+import { Box, Focusable, HostList, useBounds, type Color, type HostKeyEvent, type HostNode, type HostPointerEvent } from "@tv-ui/base";
 import { createLiveSource, Icon, Image, Input, LiveTexture, useTheme, type IconData } from "@tv-ui/component";
 import { chevronDown, chevronRight, clapperboard, eye, eyeOff, film, image, layoutGrid, list, lock, lockOpen, music, square, tag, trash2, volume2, volumeX, x as closeIcon } from "@tv-ui/component/icons";
 import { t } from "../i18n/index.ts";
@@ -16,28 +16,29 @@ import { clamp, clampScroll, fitZoom, follow, moveSpan, nearest, tickLabel, tick
 import { sampleWaveform, type WaveformData } from "../player/audio.ts";
 import { createThumbnail } from "../lib/thumbnails.ts";
 import type { Studio } from "../studio.ts";
-import { cursors, LINE, metrics, useLook } from "../theme.ts";
-import { CLEAR, createDrag, IconButton, Label, WheelArea, type WheelMove } from "./parts.tsx";
+import { cursors, LINE, metrics, TOUCH, useLook } from "../theme.ts";
+import { useLayerMenu } from "./LayerMenu.tsx";
+import { CLEAR, createDrag, createPinch, IconButton, Label, WheelArea, type WheelMove } from "./parts.tsx";
 
 export const RULER = metrics.ruler;
 export const TRACK = metrics.track;
 /** Room after the video's end, so its last clip can be trimmed. */
 const TAIL = 16;
-/** How near an edge of a clip a press trims it, in pixels. */
-const EDGE = 6;
+/** How near an edge of a clip a press trims it, in pixels (a finger gets a wider grip). */
+const EDGE = TOUCH ? 14 : 6;
 /** How near a point a clip's end catches, in pixels. */
-const CATCH = 8;
+const CATCH = TOUCH ? 14 : 8;
 /** Width reserved on the right of each track header for the Lock & Mute buttons. */
-const CONTROLS_W = 46;
+const CONTROLS_W = TOUCH ? 2 * metrics.icon + 6 : 46;
 /** Horizontal hit tolerance for clicking a marker pin on the ruler, in pixels. */
-const MARKER_HIT = 7;
-/** How near a keyframe diamond a press picks it, in pixels. */
-const KEY_HIT = 6;
+const MARKER_HIT = TOUCH ? 16 : 7;
+/** How near a keyframe diamond a press picks it, in pixels: under a finger, anywhere in a 44 wide target. */
+const KEY_HIT = TOUCH ? 22 : 6;
 /** A keyframe diamond's size, in pixels. */
 const DIAMOND = 11;
 /** Where a row's open/close chevron starts, and how wide it is. */
 const CHEVRON_X = 2;
-const CHEVRON_W = 18;
+const CHEVRON_W = TOUCH ? metrics.icon : 18;
 /** A keyframe: a square on its corner, as a vector icon so it stays sharp at every pixel ratio. */
 export const DIAMOND_ICON: IconData = { body: '<path d="M12 2.5 21.5 12 12 21.5 2.5 12Z"/>' };
 
@@ -79,14 +80,17 @@ type Press =
   | { on: "controls" }
   | { on: "clip"; clip: Clip; trackKey: string; part: "body" | "start" | "end" }
   | { on: "keys"; row: KeyframeRow }
-  | { on: "keyframe"; row: KeyframeRow; index: number; from: number };
+  | { on: "keyframe"; row: KeyframeRow; index: number; from: number }
+  /** A finger on empty space: it moves the timeline, as a page scrolls under a finger. */
+  | { on: "pan"; scroll: number; top: number; x: number };
 
 export function Timeline(props: { studio: Studio; view: TimelineView; width: number; height: number; ref?: (node: HostNode) => void }): Element {
   const theme = useTheme();
   const look = useLook();
   const c = theme.colors;
   const { studio: s, view } = props;
-  const labels = () => Math.min(180, Math.round(props.width * 0.25));
+  // Under a finger the track names get more of a narrow timeline.
+  const labels = () => Math.min(TOUCH ? 200 : 180, Math.round(props.width * (TOUCH ? 0.36 : 0.25)));
   const laneWidth = () => Math.max(40, props.width - labels() - TAIL);
   createEffect(laneWidth, (w) => view.width.set(w));
 
@@ -191,7 +195,7 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
     const indent = track.depth * 12;
     if (row.keys && x >= CHEVRON_X + indent && x < CHEVRON_X + indent + CHEVRON_W) return { on: "controls" };
     if (x < labels()) {
-      if (x >= labels() - CONTROLS_W) return { on: "controls" };
+      if (x >= labels() - CONTROLS_W && labels() >= CHEVRON_W + CONTROLS_W + 72) return { on: "controls" };
       return { on: "clip", clip: track.clips[0]!, trackKey: track.key, part: "body" };
     }
     const trackLocked = s.lockedTracks.now().has(track.key);
@@ -225,6 +229,47 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
     setCursor(p.on === "ruler" || (p.on === "clip" && p.part !== "body") ? cursors.scrub : p.on === "clip" ? cursors.action : cursors.idle);
   };
 
+  const layerMenu = useLayerMenu();
+  const bounds = useBounds();
+  let root: HostNode | undefined;
+  // For the end-to-end tests: where a clip and a keyframe are on the stage, so a test's finger
+  // presses what a person's would.
+  Object.assign(globalThis, {
+    __studioTimeline: {
+      clip(key: string) {
+        const b = root ? bounds(root) : null;
+        const i = rows().findIndex((r) => r.kind === "track" && r.track.clips.some((x) => x.key === key));
+        const clip = i < 0 ? null : (rows()[i] as Extract<TimelineRow, { kind: "track" }>).track.clips.find((x) => x.key === key)!;
+        if (!b || !clip) return null;
+        const span = spanOf(clip);
+        return { x: b.x + labels() + span.from * zoom() - scroll(), y: b.y + RULER + i * TRACK - top() + 2, width: span.duration * zoom(), height: TRACK - 5 };
+      },
+      keyframe(key: string, prop: string, index: number) {
+        const b = root ? bounds(root) : null;
+        const i = rows().findIndex((r) => r.kind === "keys" && r.row.item.key === key && r.row.track.prop === prop);
+        if (!b || i < 0) return null;
+        const row = (rows()[i] as Extract<TimelineRow, { kind: "keys" }>).row;
+        return { x: b.x + labels() + keyFrameOf(row, index) * zoom() - scroll(), y: b.y + RULER + i * TRACK - top() + TRACK / 2 };
+      },
+      frameX: (frame: number) => (root ? bounds(root)!.x : 0) + labels() + frame * zoom() - scroll(),
+      zoom: () => zoom(),
+    },
+  });
+  // Two fingers zoom the timeline around their middle and move it with them.
+  createPinch({
+    over: (x, y) => {
+      const b = root ? bounds(root) : null;
+      return !!b && x >= b.x + labels() && y >= b.y && x <= b.x + b.width && y <= b.y + b.height;
+    },
+    pinch: ({ factor, x, dx, dy }) => {
+      const b = root ? bounds(root) : null;
+      const next = zoomAt({ zoom: zoom(), scroll: scroll() }, factor, Math.max(0, x - (b?.x ?? 0) - labels()), laneWidth(), duration());
+      view.zoom.set(next.zoom <= fitZoom(laneWidth(), duration()) ? null : next.zoom);
+      view.scroll.set(clampScroll(next.scroll - dx, next.zoom, laneWidth(), duration()));
+      if (maxY() > 0) setScrollY(Math.max(0, Math.min(maxY(), top() - dy)));
+    },
+  });
+
   const drag = createDrag<Press>({
     start(e) {
       const p = at(e.x, e.y);
@@ -235,6 +280,7 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
         return p;
       }
       setEditingMarkerId(null);
+      if (p.on === "nothing" && e.pointerType === "touch") return { on: "pan", scroll: scroll(), top: top(), x: e.x };
       if (p.on === "ruler") {
         const targetFrame = Math.round(frameAt(e.x));
         s.seek(targetFrame, { scrub: true });
@@ -259,14 +305,19 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
           if (e.clicks === 2) s.addKeyframe(p.row.item.key, p.row.track.prop, pressed);
           else s.seek(pressed, { scrub: true });
         }
-      } else {
+      } else if (p.on === "clip") {
         s.select(p.clip.key, e.shift ? { toggle: true } : undefined);
         const source = p.clip.item?.node.source;
         if (e.clicks === 2 && source) void s.openFile(source.file, { line: source.line, column: source.column });
       }
       return p;
     },
-    move(p, dx, _dy, e) {
+    move(p, dx, dy, e) {
+      if (p.on === "pan") {
+        view.scroll.set(clampScroll(p.scroll - dx, zoom(), laneWidth(), duration()));
+        setScrollY(Math.max(0, Math.min(maxY(), p.top - dy)));
+        return;
+      }
       if (p.on === "ruler" || (p.on === "keys" && e.x >= labels())) {
         s.seek(frameAt(e.x), { scrub: true });
         return;
@@ -299,7 +350,26 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
       const edit = p.part === "body" ? moveSpan(p.clip.span, by, limits) : p.part === "start" ? trimStart(p.clip.span, by, limits) : trimEnd(p.clip.span, by, limits);
       moving.set({ key: p.clip.key, from: p.clip.span, edit });
     },
-    end(p, _moved, canceled) {
+    // A finger held on a clip opens its layer's menu.
+    longPress(p, e) {
+      if (p.on !== "clip" || !layerMenu) return;
+      const b = root ? bounds(root) : null;
+      const track = p.trackKey;
+      const label = p.clip.label;
+      layerMenu.show(p.clip.key, { x: (b?.x ?? 0) + e.x, y: (b?.y ?? 0) + e.y }, [
+        { label: `${t(s.lockedTracks.now().has(track) ? "unlockTrack" : "lockTrack")}: ${label}`, onSelect: () => s.toggleTrackLock(track) },
+        { label: `${t(s.mutedTracks.now().has(track) ? "unmuteTrack" : "muteTrack")}: ${label}`, onSelect: () => s.toggleTrackMute(track) },
+      ]);
+    },
+    end(p, moved, canceled) {
+      if (p.on === "pan") {
+        // A tap on empty space (no pan) still goes to the frame under it.
+        if (!moved && !canceled) {
+          s.select(null);
+          if (p.x >= labels()) s.seek(frameAt(p.x));
+        }
+        return;
+      }
       if (p.on === "keyframe") {
         const k = keyMoving.now();
         if (!k || canceled || k.frame === p.from) return keyMoving.set(null);
@@ -468,6 +538,7 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
   return (
     <Focusable
       ref={(n: HostNode) => {
+        root = n;
         props.ref?.(n);
       }}
       width={props.width}
@@ -496,7 +567,9 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
             const locked = createMemo(() => s.lockedTracks().has(trackKey));
             const muted = createMemo(() => s.mutedTracks().has(trackKey));
             const isAudioTrack = () => track().kind === "audio";
-            const labelW = () => Math.max(20, labels() - 32 - CHEVRON_W - CONTROLS_W - track().depth * 12);
+            // A narrow header (a phone's) leaves out Lock and Mute: a long press on the clip offers them.
+            const controls = () => labels() >= CHEVRON_W + CONTROLS_W + 72;
+            const labelW = () => Math.max(20, labels() - 32 - CHEVRON_W - (controls() ? CONTROLS_W : 0) - track().depth * 12);
             return (
               <Box y={y()} width={props.width} height={TRACK} hidden={y() < -TRACK || y() > bodyHeight()}>
                 <Box width={labels()} height={TRACK - 1} color={own() ? c.muted : c.surface} direction="row" align="center" justify="space-between" padding={[0, 2, 0, CHEVRON_X + track().depth * 12]}>
@@ -517,7 +590,7 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
                         .join(", ")}
                     </Label>
                   </Box>
-                  <Box direction="row" align="center" gap={2}>
+                  <Box direction="row" align="center" gap={2} hidden={!controls()}>
                     <IconButton
                       size={20}
                       icon={locked() ? lock : lockOpen}
@@ -586,7 +659,7 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
                           </Show>
                           <Box x={0} width={Math.min(2, w())} height={TRACK - 5} color={kindColor(clip())} />
                           <Show when={w() - labelX() > 24}>
-                            <Label x={labelX()} y={2} width={w() - labelX() - 6}>{clip().label}</Label>
+                            <Label x={labelX()} y={Math.max(2, Math.round((TRACK - 5 - theme.typography.sm.lineHeight) / 2))} width={w() - labelX() - 6}>{clip().label}</Label>
                           </Show>
                         </Box>
                       );

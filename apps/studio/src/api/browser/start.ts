@@ -1,7 +1,7 @@
 // Starts the browser backend in the static studio: the store (IndexedDB, else memory), the bundler
 // loaded on first use, the export runner, the answers to the service worker's questions, and the
 // examples of the site's manifest (`compositions.json`), which a project can be copied from.
-import { download } from "../../lib/download.ts";
+import { deliver, download } from "../../lib/download.ts";
 import { baseName } from "../../model/export.ts";
 import type { ProjectsApi } from "../projects.ts";
 import { loadManifest } from "../static.ts";
@@ -21,7 +21,7 @@ export async function startBrowserStudio(base: string, manifestUrl: string): Pro
     base: root,
     tools: loadTools,
     pageTemplate: () => (template ??= fetch(`${root}runtime/page.html`).then((r) => (r.ok ? r.text() : Promise.reject(new Error(`runtime/page.html: ${r.status}`))))),
-    exporter: createExporter({ download }),
+    exporter: createExporter({ download: deliver }),
   });
   // The service worker asks for a project's files (its page, code and public files) here.
   navigator.serviceWorker.addEventListener("message", (e: MessageEvent) => {

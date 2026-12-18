@@ -2,8 +2,19 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!-- The page never zooms (the canvas lays itself out for the window); it covers the notch and the
+         home bar, which the studio keeps clear by the safe area's insets; on Android the on-screen
+         keyboard resizes it. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#101010" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Reel Studio" />
     <title>Reel Studio</title>
-    <link rel="icon" href="data:," />
+    <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+    <link rel="manifest" href="manifest.webmanifest" />
     <!-- The page (a canvas covering the window that never scrolls) comes from @tv-ui/app's Vite preset. -->
     <style>
       :root {

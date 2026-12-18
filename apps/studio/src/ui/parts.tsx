@@ -1,10 +1,11 @@
 // Small pieces every panel uses: text in the theme's type, an icon button with its tooltip, a
 // panel's header, the wheel over a box, and a drag that reports how far it went.
-import { createEffect, createSignal, Show, untrack, type Element } from "solid-js";
+import { createEffect, createSignal, onCleanup, Show, untrack, type Element } from "solid-js";
 import { Box, Focusable, HostList, SplitPane, Text, useFocusVisible, useHost, type HostNode, type HostPointerEvent, type HostWheelEvent, type OmitProps, type SplitPaneProps } from "@tv-ui/base";
 import { Icon, noRing, Tooltip, useTheme, type IconData } from "@tv-ui/component";
 import type { Color } from "@tv-ui/base";
-import { cursors, metrics, MONO, useLook } from "../theme.ts";
+import { LONG_PRESS, LONG_PRESS_SLOP, pinchStep, type Pinch } from "../model/layout.ts";
+import { cursors, metrics, MONO, TOUCH, useLook } from "../theme.ts";
 
 export const ROW = metrics.row;
 export const HEADER = metrics.header;
@@ -64,7 +65,8 @@ export function IconButton(props: IconButtonProps): Element {
   const c = theme.colors;
   const visible = useFocusVisible();
   const [focused, setFocused] = createSignal(false);
-  const size = () => props.size ?? 26;
+  // Under a finger no icon button is smaller than a touch target.
+  const size = () => (TOUCH ? Math.max(props.size ?? 0, metrics.icon) : (props.size ?? metrics.icon));
   const look = useLook();
   const ink = () => (focused() && visible() ? c.focusForeground! : props.primary ? c.primaryForeground : props.active ? look.accent : c.foreground);
   return (
@@ -198,34 +200,165 @@ export interface DragHandlers<T> {
   move?(on: T, dx: number, dy: number, e: HostPointerEvent): void;
   /** `moved`: it went far enough to be a drag. */
   end?(on: T, moved: boolean, canceled: boolean): void;
+  /**
+   * A finger held still for `LONG_PRESS` on what `start` took: the press ends there (canceled) and
+   * this gets it, with the point on the stage's own coordinates of the node (the event's `x`, `y`).
+   */
+  longPress?(on: T, e: HostPointerEvent): void;
 }
-/** Pixels a press may wander and still be a click. */
+/** Pixels a press may wander and still be a click; a finger wobbles more than a mouse. */
 const SLOP = 3;
+const TOUCH_SLOP = 8;
+
+/** The drags going on now: a second finger (a pinch) ends them. */
+const pressing = new Set<() => void>();
+/** Ends every press going on as canceled: a pinch takes over from the first finger's drag. */
+export function cancelPresses(): void {
+  for (const cancel of pressing) cancel();
+}
 
 export function createDrag<T>(h: DragHandlers<T>): Drag {
-  let on: { what: T; x: number; y: number; moved: boolean } | null = null;
+  let on: { what: T; x: number; y: number; moved: boolean; slop: number } | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cancel = () => {
+    clearTimeout(timer);
+    pressing.delete(cancel);
+    const was = on;
+    on = null;
+    if (was) h.end?.(was.what, was.moved, true);
+  };
   return {
     onPointerDown(e) {
       if (e.button) return false;
       const what = h.start(e);
-      on = what === null ? null : { what, x: e.x, y: e.y, moved: false };
+      const touch = e.pointerType === "touch";
+      on = what === null ? null : { what, x: e.x, y: e.y, moved: false, slop: touch ? TOUCH_SLOP : SLOP };
+      clearTimeout(timer);
+      if (on) pressing.add(cancel);
+      if (on && touch && h.longPress) {
+        const held = on;
+        timer = setTimeout(() => {
+          if (on !== held || held.moved) return;
+          cancel();
+          h.longPress!(held.what, e);
+        }, LONG_PRESS);
+      }
       return what !== null;
     },
     onPointerMove(e) {
       if (!on) return false;
       const dx = e.x - on.x;
       const dy = e.y - on.y;
-      if (!on.moved && Math.hypot(dx, dy) < SLOP) return true;
+      if (!on.moved && Math.hypot(dx, dy) < on.slop) return true;
+      if (!on.moved) clearTimeout(timer);
       on.moved = true;
       h.move?.(on.what, dx, dy, e);
       return true;
     },
     onPointerUp(e) {
+      clearTimeout(timer);
+      pressing.delete(cancel);
       const was = on;
       on = null;
       if (was) h.end?.(was.what, was.moved, !!e.canceled);
     },
   };
+}
+
+/** A press held this long without moving opens the menu of what is under the finger. */
+export function longPress(open: (e: HostPointerEvent) => void): Drag & { fired: () => boolean } {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let start = { x: 0, y: 0 };
+  let fired = false;
+  return {
+    fired: () => fired,
+    onPointerDown(e) {
+      fired = false;
+      clearTimeout(timer);
+      if (e.pointerType !== "touch") return false;
+      start = { x: e.x, y: e.y };
+      timer = setTimeout(() => {
+        timer = undefined;
+        fired = true;
+        open(e);
+      }, LONG_PRESS);
+      return false;
+    },
+    onPointerMove(e) {
+      if (timer && Math.hypot(e.x - start.x, e.y - start.y) > LONG_PRESS_SLOP) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      return false;
+    },
+    onPointerUp() {
+      clearTimeout(timer);
+      timer = undefined;
+    },
+  };
+}
+
+/** A pinch or a two-finger pan, step by step, in the stage's coordinates. */
+export interface PinchHandlers {
+  /** Whether two fingers that land at these points start a pinch here (they are over the pane). */
+  over(x: number, y: number): boolean;
+  pinch(step: ReturnType<typeof pinchStep>): void;
+}
+
+/**
+ * Two fingers on a pane: each move gives how much they spread (zoom) and how far their middle went
+ * (pan). The renderer's pointer sees one finger at a time, so this listens to the page's own pointer
+ * events, before tv-ui does: the second finger is kept from it, and the first finger's press (a
+ * drag on a layer) is canceled. Lasts as long as the component.
+ */
+export function createPinch(h: PinchHandlers): void {
+  if (typeof addEventListener !== "function") return;
+  const fingers = new Map<number, { x: number; y: number }>();
+  let last: Pinch | null = null;
+  const pair = (): Pinch | null => {
+    const [a, b] = [...fingers.values()];
+    return a && b ? { a: { ...a }, b: { ...b } } : null;
+  };
+  const down = (e: PointerEvent) => {
+    if (e.pointerType !== "touch") return;
+    if (!fingers.size && !h.over(e.clientX, e.clientY)) return;
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (fingers.size === 2) {
+      cancelPresses();
+      last = pair();
+    }
+    if (fingers.size >= 2) e.stopImmediatePropagation();
+  };
+  const move = (e: PointerEvent) => {
+    if (!fingers.has(e.pointerId)) return;
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (fingers.size < 2 || !last) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    const now = pair();
+    if (!now) return;
+    untrack(() => h.pinch(pinchStep(last!, now)));
+    last = now;
+  };
+  const up = (e: PointerEvent) => {
+    if (!fingers.has(e.pointerId)) return;
+    const pinching = last !== null;
+    fingers.delete(e.pointerId);
+    if (fingers.size < 2) last = null;
+    // The second finger's press never reached tv-ui, so neither does its release.
+    if (pinching && fingers.size === 1) e.stopImmediatePropagation();
+  };
+  const options = { capture: true, passive: false };
+  addEventListener("pointerdown", down, options);
+  addEventListener("pointermove", move, options);
+  addEventListener("pointerup", up, options);
+  addEventListener("pointercancel", up, options);
+  onCleanup(() => {
+    removeEventListener("pointerdown", down, options);
+    removeEventListener("pointermove", move, options);
+    removeEventListener("pointerup", up, options);
+    removeEventListener("pointercancel", up, options);
+  });
 }
 
 export { Show };

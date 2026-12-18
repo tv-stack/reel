@@ -32,7 +32,7 @@ export function pickFiles(done: (files: File[]) => void): void {
 }
 export const uploadFiles = (s: Studio, files: readonly File[]) => void (files.length && s.upload(files.map((f) => ({ name: f.name, data: f }))));
 
-export function Assets(props: { studio: Studio; width: number; height: number; header: Element; ref?: (node: HostNode) => void }): Element {
+export function Assets(props: { studio: Studio; width: number; height: number; header?: Element; ref?: (node: HostNode) => void }): Element {
   const theme = useTheme();
   const c = theme.colors;
   const { studio: s } = props;

@@ -125,7 +125,8 @@ off its middle (`off-center`, with the pixels to move).
   The online studio does the same on projects kept in the browser (no server); a project there is
   the same `scene.ts` with `public/`, downloaded as a zip. A project in a public GitHub folder
   (`scene.ts` at its top, assets in `public/`) opens in either studio from its address, and can be
-  listed in the gallery (tv-stack/reel-gallery).
+  listed in the gallery (tv-stack/reel-gallery). Both work on a phone or a tablet too (touch,
+  bottom sheets, sharing the export), and the online one installs as a web app.
   Plain values and imported JSON are what a person can edit there: prefer them to computed ones
   for texts, places and sizes.
 - Values a person should change (a title, a color, a number): put them in `props` on the

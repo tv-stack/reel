@@ -154,8 +154,13 @@ describe.skipIf(!ready)("a theme and language switch keeps the studio as it is",
         __studioViews.preview.set({ zoom: 2, panX: 30, panY: -20 });
         __studioViews.setDialog("new-project");
       })()`);
-      await press(en.projectName, size.touch);
-      await inPage("the name field editing", "document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA'");
+      // A slow machine may still be sliding the sheet in when the first press lands: press again until the field edits.
+      const editing = "document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA'";
+      for (let i = 0; i < 5 && !(await page.evaluate<boolean>(`!!(${editing})`)); i++) {
+        await press(en.projectName, size.touch);
+        await until("the name field editing", () => page.evaluate<boolean>(`!!(${editing})`), 3000).catch(() => {});
+      }
+      await inPage("the name field editing", editing);
       await page.call("Input.insertText", { text: folder });
       await wait(400);
 

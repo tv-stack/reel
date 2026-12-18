@@ -16,6 +16,8 @@ import { changedInputs, inputRows, type InputValue } from "./model/inputs.ts";
 import { presetById, presetCode, uniqueName } from "./model/presets.ts";
 import type { AudioEngine, WaveformData } from "./player/audio.ts";
 import type { ProjectsApi, ProjectSummary } from "./api/projects.ts";
+import type { PulledProject } from "./lib/github.ts";
+import { galleryRepo, rawUrl, readIndex, type GalleryEntry } from "./lib/gallery.ts";
 import type { openPlayer as OpenPlayer, Player } from "./player/bridge.ts";
 
 /** One write of an edit, with the versions of the files it was made from. */
@@ -75,6 +77,10 @@ export interface StudioOptions {
   projects?: ProjectsApi;
   /** Hands a file to the user (a download). */
   download?: (name: string, blob: Blob) => void;
+  /** The gallery's repository, `owner/repo` (and `#branch`); `tv-stack/reel-gallery` by default. */
+  gallery?: string;
+  /** Fetches for the GitHub import and the gallery (the page's `fetch`, or a test's). */
+  fetch?: (input: string, init?: RequestInit) => Promise<Response>;
 }
 
 /** How long an edit made by steps (arrow keys, typing in a field) waits for the next one before it is written. */
@@ -326,6 +332,7 @@ export function createStudio(o: StudioOptions) {
             player = opened;
             version = info.version;
           }
+          if (grabs.length) for (const grab of grabs.splice(0)) grab(bitmap);
           o.show(bitmap);
           meter(at);
           first?.();
@@ -1603,6 +1610,119 @@ export function createStudio(o: StudioOptions) {
     return created;
   }
 
+  /**
+   * Makes a project of files pulled from somewhere else (a GitHub address, a gallery entry): the
+   * composition with its code and data in one create (they build together), then its assets as
+   * uploads, then it opens. The same for the server and the browser's projects. A taken name gets
+   * a number. Throws what went wrong, for the dialog to show.
+   */
+  async function importProject(pulled: PulledProject): Promise<CompositionInfo> {
+    if (!local) throw new Error(translate("demoOnly", { what: translate("demoCreate") }));
+    const entry = pulled.files.find((f) => f.path === pulled.entry);
+    if (!entry || typeof entry.data !== "string") throw new Error(`${pulled.entry} is missing`);
+    const files: Record<string, string> = {};
+    for (const f of pulled.files) if (f.path !== pulled.entry && typeof f.data === "string") files[f.path] = f.data;
+    let created: CompositionInfo | null = null;
+    for (let n = 1; !created; n++) {
+      try {
+        created = await api.createComposition({ name: n === 1 ? pulled.name : `${pulled.name}-${n}`, template: "code", code: entry.data, fileName: pulled.entry, files });
+      } catch (e) {
+        if (!(e instanceof ApiError) || e.code !== "project-exists" || n >= 20) throw e;
+      }
+    }
+    for (const f of pulled.files) if (f.path.startsWith("public/") && f.data instanceof Blob) await api.upload(created.id, f.path.slice("public/".length), f.data, true);
+    compositions.set(await api.compositions());
+    if (o.projects) projectList.set(await o.projects.list().catch(() => projectList.now()));
+    await open(created.id);
+    say("created", "success", created.name);
+    return created;
+  }
+  /** Pulls a project from a GitHub address (a repository, a folder, a scene.ts) and opens it. */
+  async function importFromGitHub(address: string): Promise<CompositionInfo> {
+    const { pullGitHubProject } = await import("./lib/github.ts");
+    return importProject(await pullGitHubProject(address, o.fetch));
+  }
+
+  // ---- The gallery, and sharing to it ----
+
+  const fetcher = o.fetch ?? ((input: string, init?: RequestInit) => globalThis.fetch(input, init));
+  const galleryAt = galleryRepo(o.gallery);
+  /** The gallery's entries: null until read, an error's message when it could not be. */
+  const galleryList = cell<readonly GalleryEntry[] | string | null>(null);
+  const gallery = {
+    repo: galleryAt,
+    entries: galleryList as Cell<readonly GalleryEntry[] | string | null>,
+    thumbnail: (e: GalleryEntry) => rawUrl(galleryAt, e.thumbnail),
+    async read(): Promise<void> {
+      try {
+        const res = await fetcher(`${rawUrl(galleryAt, "index.json")}?t=${Math.floor(Date.now() / 60_000)}`);
+        if (!res.ok) throw new Error(`${galleryAt.owner}/${galleryAt.repo}: ${res.status}`);
+        galleryList.set(readIndex(await res.json()));
+      } catch (e) {
+        galleryList.set(messageOf(e));
+      }
+    },
+    open: (e: GalleryEntry) => importFromGitHub(e.url),
+  };
+  /** Frames the player sends, handed to whoever waits for the next one (a thumbnail) before the preview takes it. */
+  const grabs: ((bitmap: ImageBitmap) => void)[] = [];
+  /** The frame at the playhead as a JPEG, `width` by `height` (covering, centered), under `maxBytes` when it can be. */
+  function captureFrame(size: { width: number; height: number; maxBytes: number }): Promise<Blob | null> {
+    if (!player) return Promise.resolve(null);
+    const shot = new Promise<Blob | null>((resolve) => {
+      grabs.push((bitmap) => {
+        const canvas = new OffscreenCanvas(size.width, size.height);
+        const g = canvas.getContext("2d")!;
+        const k = Math.max(size.width / bitmap.width, size.height / bitmap.height);
+        const w = bitmap.width * k;
+        const h = bitmap.height * k;
+        g.drawImage(bitmap, (size.width - w) / 2, (size.height - h) / 2, w, h);
+        void (async () => {
+          for (const quality of [0.86, 0.75, 0.6, 0.45]) {
+            const blob = await canvas.convertToBlob({ type: "image/jpeg", quality });
+            if (blob.size <= size.maxBytes || quality === 0.45) return resolve(blob);
+          }
+        })().catch(() => resolve(null));
+      });
+    });
+    player.draw(frame.now());
+    return shot;
+  }
+  /** The open project as a zip a person can push to a repository: its code, data and assets, and a README. */
+  async function projectZip(readme: string): Promise<{ name: string; blob: Blob } | null> {
+    const info = current();
+    const id = currentId.now();
+    if (!info || !id) return null;
+    const { readZip, writeZip } = await import("./lib/zip.ts");
+    const enc = new TextEncoder();
+    const files = new Map<string, Uint8Array>();
+    const base = (info.name.includes("/") ? info.name.split("/").at(-2)! : info.name).replace(/\.[jt]sx?$/, "") || "project";
+    if (o.projects) {
+      // The browser keeps every file of the project: take them all.
+      for (const f of await readZip((await o.projects.exportZip(id)).blob)) files.set(f.path, f.data);
+    } else {
+      // On disk: the entry, its JSON data and the modules the scene's nodes come from, and the assets.
+      const sources = new Set([info.entry, ...info.data, ...(index.now()?.all ?? []).map((i) => i.node.source?.file).filter((f): f is string => !!f)]);
+      for (const path of sources) {
+        const file = await api.readFile(id, path).catch(() => null);
+        if (file) files.set(path, enc.encode(file.text));
+      }
+      for (const a of assets.now()) {
+        const url = assetUrl(a.src);
+        const res = url ? await fetcher(url).catch(() => null) : null;
+        if (res?.ok) files.set(`public/${a.src.replace(/^\/+/, "")}`, new Uint8Array(await res.arrayBuffer()));
+      }
+    }
+    files.set("README.md", enc.encode(readme));
+    return { name: `${base}.zip`, blob: await writeZip([...files].map(([path, data]) => ({ path, data }))) };
+  }
+  const share = {
+    captureFrame,
+    projectZip,
+    download: (name: string, blob: Blob) => o.download?.(name, blob),
+    openUrl,
+  };
+
   let stopEvents: (() => void) | null = null;
   /** Reads the compositions, opens one (by name or the first) and follows the server. */
   async function start(name?: string): Promise<void> {
@@ -2031,6 +2151,9 @@ export function createStudio(o: StudioOptions) {
     stop,
     open,
     createComposition,
+    importFromGitHub,
+    gallery,
+    share,
     play,
     pause,
     toggle: () => (playing.now() ? pause() : play()),

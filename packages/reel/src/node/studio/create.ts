@@ -25,6 +25,11 @@ export interface CreateProjectRequest {
   code?: string;
   /** Original filename when importing a file (helps choose `.ts` vs `.tsx`). */
   fileName?: string;
+  /**
+   * With `code`: the project's other text files (its JSON data, its other modules), by path inside
+   * the project folder, written before the first build (a project pulled from a repository).
+   */
+  files?: Record<string, string>;
 }
 
 export interface PreparedProject {
@@ -39,6 +44,8 @@ export interface PreparedProject {
   /** Source text to write into `entry`. */
   code: string;
   template: ProjectTemplate;
+  /** The other text files, by absolute path. */
+  files: { path: string; text: string }[];
 }
 
 const VALID_TEMPLATES = new Set<ProjectTemplate>(["blank", "title", "motion", "code"]);
@@ -54,6 +61,37 @@ const MAX_HEIGHT = 4320;
 const MIN_FPS = 1;
 const MAX_FPS = 120;
 const MAX_FRAMES = 36000;
+const MAX_FILES = 200;
+const MAX_FILES_BYTES = 2 * 1024 * 1024;
+const TEXT_FILE_RE = /\.(?:[cm]?[jt]sx?|json|md|txt|css|html|ya?ml)$/i;
+
+/** A project's extra text files, checked: relative paths inside the folder, text kinds, a size limit. */
+export function prepareFiles(dir: string, entryName: string, raw: unknown): { path: string; text: string }[] {
+  if (raw === undefined || raw === null) return [];
+  if (typeof raw !== "object" || Array.isArray(raw)) throw new StudioError("path-invalid", "files must be an object of path to text", 400);
+  const out: { path: string; text: string }[] = [];
+  let bytes = 0;
+  for (const [rel, text] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof text !== "string") throw new StudioError("path-invalid", `file ${JSON.stringify(rel)} must be text`, 400);
+    const segments = rel.replace(/^\.\//, "").split("/");
+    if (!rel || rel.startsWith("/") || rel.includes("\\") || rel.includes("\0") || segments.some((s) => !s || s === "." || s === ".." || s.startsWith(".") || RESERVED_SEGMENTS.has(s.toLowerCase()))) {
+      throw new StudioError("path-invalid", `invalid file path: ${JSON.stringify(rel)}`, 400);
+    }
+    if (!TEXT_FILE_RE.test(rel)) throw new StudioError("path-invalid", `not a code or data file: ${JSON.stringify(rel)}`, 400);
+    if (segments.join("/") === entryName) continue;
+    if (/\.json$/i.test(rel)) {
+      try {
+        JSON.parse(text);
+      } catch (err) {
+        throw new StudioError("syntax-error", `invalid JSON in ${rel}: ${(err as Error).message}`, 400);
+      }
+    }
+    bytes += new TextEncoder().encode(text).length;
+    if (out.length >= MAX_FILES || bytes > MAX_FILES_BYTES) throw new StudioError("path-invalid", `too many or too large files (at most ${MAX_FILES}, ${MAX_FILES_BYTES} bytes)`, 413);
+    out.push({ path: join(dir, ...segments), text });
+  }
+  return out;
+}
 
 /** Validates a project name / relative folder path strictly inside `root` without touching disk. */
 export function validateProjectName(root: string, rawName: unknown): { dir: string; relDir: string; segments: string[] } {
@@ -453,7 +491,7 @@ export function prepareProject(root: string, request: CreateProjectRequest): Pre
   }
   if (template === "code") {
     const { code, entryName } = validateImportedCode(request.code, request.fileName);
-    return { dir, relDir, entryName, entry: join(dir, entryName), code, template };
+    return { dir, relDir, entryName, entry: join(dir, entryName), code, template, files: prepareFiles(dir, entryName, request.files) };
   }
   const width = parseIntInRange(request.width, 1920, "width", MIN_DIM, MAX_WIDTH, true);
   const height = parseIntInRange(request.height, 1080, "height", MIN_DIM, MAX_HEIGHT, true);
@@ -462,5 +500,5 @@ export function prepareProject(root: string, request: CreateProjectRequest): Pre
   const background = normalizeBackground(request.background);
   const title = titleFromName(segments[segments.length - 1]!);
   const code = generateProjectCode({ template, title, width, height, fps, durationInFrames, background });
-  return { dir, relDir, entryName: "scene.ts", entry: join(dir, "scene.ts"), code, template };
+  return { dir, relDir, entryName: "scene.ts", entry: join(dir, "scene.ts"), code, template, files: [] };
 }

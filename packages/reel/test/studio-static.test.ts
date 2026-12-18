@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { ALL_FORMATS, BufferSource, Input } from "mediabunny";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { findChrome, launchChrome, type CdpBrowser, type CdpPage } from "../src/node/cdp.ts";
+import { FAKE_GALLERY, FAKE_PROJECT, installFakeGitHub } from "./fixtures/github-fake.ts";
 
 const site = fileURLToPath(new URL("../../../apps/studio/dist-static/", import.meta.url));
 const BASE = "/reel-studio/";
@@ -150,11 +151,72 @@ export default defineComposition({
     await click("Inspector");
   });
 
+  it("imports a project from a GitHub address: its code, data and public files", async () => {
+    await idle();
+    await page.evaluate(installFakeGitHub({ "ada/films": FAKE_PROJECT, "tv-stack/reel-gallery": FAKE_GALLERY }));
+    await click("New project");
+    await click("From GitHub");
+    await click("GitHub address");
+    await page.call("Input.insertText", { text: "https://github.com/ada/films/tree/main/videos/neon" });
+    await click("Import from GitHub");
+    await until("the pulled project rendered", '__studio.current()?.name === "neon" && __studio.index()?.all.some((i) => i.node.label === "headline")');
+    expect(await page.evaluate("__studio.assets().map((a) => a.src)")).toEqual(["/dot.png"]);
+    expect(await page.evaluate("__studio.error()")).toBeNull();
+    // The project's files, read from its zip's central directory (name length at 28, name at 46).
+    const files = await page.evaluate<string[]>(`__studio.projects.api.exportZip(__studio.currentId()).then(async (z) => {
+      const b = new Uint8Array(await z.blob.arrayBuffer()), v = new DataView(b.buffer), out = [];
+      for (let i = 0; i + 46 < b.length; i++) if (v.getUint32(i, true) === 0x02014b50) out.push(new TextDecoder().decode(b.subarray(i + 46, i + 46 + v.getUint16(i + 28, true))));
+      return out.sort();
+    })`);
+    expect(files).toEqual(["data.json", "public/dot.png", "scene.ts"]);
+  });
+
+  it("opens a copy of a gallery entry with the same pull", async () => {
+    await idle();
+    await click("Gallery");
+    await click("Open a copy: Neon");
+    await until("the entry's project rendered", '__studio.current()?.name === "neon-2" && __studio.index()?.all.some((i) => i.node.label === "headline")');
+    expect((await page.evaluate<string[]>("globalThis.__githubCalls")).some((c) => /reel-gallery\/main\/index\.json/.test(c))).toBe(true);
+  });
+
+  it("prepares a gallery entry: the project's zip, the entry's two files, and GitHub's upload page", async () => {
+    await idle();
+    // Downloads by name: the link the studio clicks, and the blob behind its address.
+    await page.evaluate(`(() => {
+      const urls = new Map(), make = URL.createObjectURL;
+      URL.createObjectURL = (b) => { const u = make(b); urls.set(u, b); return u; };
+      globalThis.__downloads = []; globalThis.__opened = [];
+      globalThis.open = (u) => (globalThis.__opened.push(u), null);
+      const click = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () { if (this.download) return void globalThis.__downloads.push({ name: this.download, blob: urls.get(this.href) }); return click.call(this); };
+      return true;
+    })()`);
+    await click("Gallery");
+    await click("Share to gallery");
+    await click("Download project");
+    await until("the project's zip", "globalThis.__downloads.length === 1");
+    expect(await page.evaluate("globalThis.__downloads[0].name")).toBe("neon-2.zip");
+    await click("GitHub user name");
+    await type("ada");
+    await click("Repository address (or its project folder)");
+    await page.call("Input.insertText", { text: "https://github.com/ada/neon" });
+    await click("Download entry files");
+    await until("the entry's two files", "globalThis.__downloads.length === 3");
+    expect(await page.evaluate("globalThis.__downloads.map((d) => d.name)")).toEqual(["neon-2.zip", "ada-neon-2.json", "ada-neon-2.jpg"]);
+    const entry = JSON.parse(await page.evaluate<string>("globalThis.__downloads[1].blob.text()"));
+    expect(entry).toEqual({ title: "neon-2", author: "ada", description: "", url: "https://github.com/ada/neon", thumbnail: "ada-neon-2.jpg" });
+    expect(await page.evaluate("[globalThis.__downloads[2].blob.type, globalThis.__downloads[2].blob.size > 1000 && globalThis.__downloads[2].blob.size <= 200 * 1024]")).toEqual(["image/jpeg", true]);
+    await click("Open the upload page");
+    expect(await page.evaluate("globalThis.__opened")).toEqual(["https://github.com/tv-stack/reel-gallery/upload/main/entries"]);
+    await key("Escape");
+    await wait(400);
+  });
+
   it("keeps the projects and their edits after a reload", async () => {
     await open();
-    await until("both projects listed", "__studio.compositions().length === 2");
+    await until("every project listed", "__studio.compositions().length === 4");
     const names = await page.evaluate<string[]>("__studio.projects.list().map((p) => p.name).sort()");
-    expect(names).toEqual(["ai-answer", "first-video"]);
+    expect(names).toEqual(["ai-answer", "first-video", "neon", "neon-2"]);
     await page.evaluate('__studio.open(__studio.compositions().find((c) => c.name === "ai-answer").id)');
     await until("the edit kept", '__studio.code()?.text.includes("Lower third") && __studio.index()?.all.some((i) => i.node.label === "Lower third")');
   });

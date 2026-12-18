@@ -7,7 +7,7 @@ import { createBrowserBackend, entryOf, folderName, type Tools } from "./backend
 import type { Rolldown } from "./compiler.ts";
 import { setParser } from "./shims/rolldown-utils.ts";
 import { memoryStore } from "./store.ts";
-import { readZip } from "./zip.ts";
+import { readZip } from "../../lib/zip.ts";
 
 let tools: Tools;
 beforeAll(async () => {

@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { findChrome, launchChrome, type CdpBrowser, type CdpPage } from "../src/node/cdp.ts";
 import { startPreview, studioAppDir, type Preview } from "../src/node/preview.ts";
+import { FAKE_PROJECT, installFakeGitHub } from "./fixtures/github-fake.ts";
 
 const example = fileURLToPath(new URL("../../../examples/title-intro/scene.ts", import.meta.url));
 const chartsExample = fileURLToPath(new URL("../../../examples/charts/scene.ts", import.meta.url));
@@ -551,6 +552,18 @@ export default defineComposition({
     await inPage("original scene back", '__studio.currentId() === "0" && __studio.index()');
     await click("Inspector");
     expect(errors).toEqual([]);
+  });
+
+  it("imports a project from a GitHub address into a folder: code, data and public files", async () => {
+    await inPage("no write going on", "!__studio.busy() && !__studio.loading()");
+    await page.evaluate(installFakeGitHub({ "ada/films": FAKE_PROJECT }));
+    await page.evaluate('__studio.importFromGitHub("https://github.com/ada/films/blob/main/videos/neon/scene.ts")');
+    await until("the pulled folder on disk", () => existsSync(join(dir, "neon/scene.ts")) && existsSync(join(dir, "neon/public/dot.png")));
+    expect(JSON.parse(readFileSync(join(dir, "neon/data.json"), "utf8"))).toEqual({ title: "Pulled from GitHub" });
+    expect(existsSync(join(dir, "neon/node_modules"))).toBe(false);
+    await inPage("the pulled project rendered", '__studio.current()?.name.endsWith("neon/scene.ts") && __studio.index()?.all.some((i) => i.node.label === "headline") && !__studio.error()');
+    await page.evaluate('__studio.open("0")');
+    await inPage("original scene back", '__studio.currentId() === "0" && __studio.index()');
   });
 
   it("dialogs show centered titles with a drag-to-close pill that closes when dragged down", async () => {

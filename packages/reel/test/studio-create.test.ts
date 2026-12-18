@@ -14,6 +14,7 @@ import { startPreview, type Preview } from "../src/node/preview.ts";
 import { launch } from "../src/node/session.ts";
 import {
   generateProjectCode,
+  prepareFiles,
   prepareProject,
   stripCodeFence,
   validateImportedCode,
@@ -328,5 +329,38 @@ describe.skipIf(!hasChrome())("generated templates and imported code pass reel c
     } finally {
       await session.close();
     }
+  });
+});
+
+describe("a project's other files (a project pulled from a repository)", () => {
+  const CODE = 'import { defineComposition } from "@js-stack/reel";\nexport default defineComposition({ width: 640, height: 360, fps: 30, durationInFrames: 30, setup() {} });\n';
+  it("are checked and placed inside the project's folder", () => {
+    const p = prepareProject("/root", { name: "pulled", template: "code", code: CODE, fileName: "scene.ts", files: { "data.json": "{}", "lib/colors.ts": "export const a = 1;", "scene.ts": "ignored: the code wins" } });
+    expect(p.files).toEqual([
+      { path: join("/root", "pulled", "data.json"), text: "{}" },
+      { path: join("/root", "pulled", "lib", "colors.ts"), text: "export const a = 1;" },
+    ]);
+    expect(prepareProject("/root", { name: "plain", template: "title" }).files).toEqual([]);
+  });
+
+  it("refuse paths outside the folder, assets, other kinds and bad JSON", () => {
+    const code = (files: unknown) => {
+      try {
+        prepareFiles("/root/p", "scene.ts", files);
+        return "ok";
+      } catch (e) {
+        return (e as StudioError).code;
+      }
+    };
+    expect(code({ "../x.ts": "" })).toBe("path-invalid");
+    expect(code({ "/etc/x.ts": "" })).toBe("path-invalid");
+    expect(code({ "public/a.json": "{}" })).toBe("path-invalid");
+    expect(code({ "node_modules/a.js": "" })).toBe("path-invalid");
+    expect(code({ ".env.json": "{}" })).toBe("path-invalid");
+    expect(code({ "a.png": "x" })).toBe("path-invalid");
+    expect(code({ "a.json": "{" })).toBe("syntax-error");
+    expect(code({ "a.ts": 1 })).toBe("path-invalid");
+    expect(code(["a.ts"])).toBe("path-invalid");
+    expect(code(undefined)).toBe("ok");
   });
 });

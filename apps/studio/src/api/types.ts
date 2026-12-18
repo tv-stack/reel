@@ -186,6 +186,8 @@ export interface CreateCompositionRequest {
   template?: ProjectTemplate;
   code?: string;
   fileName?: string;
+  /** With `code`: the project's other text files by path (its JSON data, other modules). */
+  files?: Record<string, string>;
 }
 
 /** `video` an MP4, `webm` a VP9 WebM (with alpha), `gif` an animated GIF, `sequence` a folder of PNG frames, `still` one frame, `sheet` a contact sheet. */

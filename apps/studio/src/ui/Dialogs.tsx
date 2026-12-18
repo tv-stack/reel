@@ -22,6 +22,7 @@ import {
 import { parseColor, shortColor } from "../model/props.ts";
 import type { Question, Studio } from "../studio.ts";
 import { keys } from "./Bars.tsx";
+import { parseGitHubUrl } from "../lib/github.ts";
 import { Label } from "./parts.tsx";
 import { fieldStyle, LINE, metrics, MONO } from "../theme.ts";
 
@@ -87,14 +88,30 @@ function pickCodeFile(done: (file: { name: string; text: string }) => void): voi
   input.click();
 }
 
-export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /** Opens on a tab: a template, or code to import (an AI chat's answer). Read once. */ mode?: "template" | "code" }): Element {
+/** What a failed GitHub import says: the error's code picks the sentence, its time the reset. */
+export function githubMessage(e: unknown): string {
+  const code = (e as { code?: string } | null)?.code;
+  if (code === "github-rate-limit") {
+    const reset = (e as { reset?: number }).reset;
+    return t("github_rateLimit", { time: reset ? new Date(reset).toLocaleTimeString() : t("github_later") });
+  }
+  if (code === "github-url" || code === "github-not-found" || code === "github-no-scene" || code === "github-too-big") {
+    return `${t(`github_${code.slice(7).replace(/-(\w)/g, (_, ch: string) => ch.toUpperCase())}` as MessageKey)} (${(e as Error).message})`;
+  }
+  return e instanceof Error ? e.message : String(e);
+}
+
+type NewMode = "template" | "code" | "github";
+
+export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /** Opens on a tab: a template, code to import (an AI chat's answer), or a GitHub address. Read once. */ mode?: NewMode }): Element {
   const theme = useTheme();
   const c = theme.colors;
   const mono = { ...theme, typography: { ...theme.typography, fontFamily: MONO } };
   const half = (NEW_INNER - 12) / 2;
   const third = (NEW_INNER - 24) / 3;
 
-  const [mode, setMode] = createSignal<"template" | "code">(untrack(() => props.mode) ?? "template");
+  const [mode, setMode] = createSignal<NewMode>(untrack(() => props.mode) ?? "template");
+  const [address, setAddress] = createSignal("");
   const [name, setName] = createSignal("");
   const [touchedName, setTouchedName] = createSignal(false);
   const [template, setTemplate] = createSignal<Exclude<ProjectTemplate, "code">>("title");
@@ -127,7 +144,9 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /
   });
   const colorError = createMemo(() => (mode() === "template" && !isValidHex(background()) ? t("projectColorInvalid") : undefined));
   const codeError = createMemo(() => (mode() === "code" && touchedCode() && !code().trim() ? t("projectCodeEmpty") : undefined));
+  const addressOk = createMemo(() => parseGitHubUrl(address()) !== null);
   const canSubmit = createMemo(() => {
+    if (mode() === "github") return !submitting() && addressOk();
     if (submitting() || nameProblem() !== null) return false;
     if (mode() === "code") return code().trim().length > 0;
     return dimProblem() === null && isValidHex(background()) && frames() >= 1 && frames() <= 36000;
@@ -169,6 +188,20 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /
   const swatchColor = () => (parseColor(background()) ?? "#101014ff") as Color;
 
   const submit = async () => {
+    if (mode() === "github") {
+      if (!canSubmit()) return;
+      setSubmitting(true);
+      setServerError(null);
+      try {
+        await props.studio.importFromGitHub(address());
+        presence.close(props.onClose, true);
+      } catch (e) {
+        setServerError({ message: githubMessage(e) });
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
     setTouchedName(true);
     if (mode() === "code") setTouchedCode(true);
     if (!canSubmit()) return;
@@ -176,7 +209,7 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /
     setServerError(null);
     try {
       const request = buildCreateRequest({
-        mode: mode(),
+        mode: mode() as "template" | "code",
         name: name(),
         template: template(),
         width: width(),
@@ -221,7 +254,7 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /
             {t("cancel")}
           </Button>
           <Button size="sm" disabled={!canSubmit()} onPress={() => void submit()}>
-            {submitting() ? t("creatingProject") : t(mode() === "code" ? "importProject" : "createProject")}
+            {submitting() ? t(mode() === "github" ? "importingGitHub" : "creatingProject") : t(mode() === "code" ? "importProject" : mode() === "github" ? "importGitHub" : "createProject")}
           </Button>
         </>
       }
@@ -233,13 +266,31 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /
           items={[
             { value: "template", label: t("newProjectTabTemplate") },
             { value: "code", label: t("newProjectTabCode") },
+            { value: "github", label: t("newProjectTabGitHub") },
           ]}
           value={mode()}
           onValueChange={(v) => {
-            setMode(v as "template" | "code");
+            setMode(v as NewMode);
             setServerError(null);
           }}
         />
+        <Show when={mode() === "github"}>
+          <Label width={NEW_INNER} maxLines={3} color={c.mutedForeground}>{t("githubNote")}</Label>
+          <Input
+            size="sm"
+            label={t("githubAddress")}
+            placeholder="https://github.com/owner/repo/tree/main/my-video"
+            width={NEW_INNER}
+            value={address()}
+            error={address().trim() && !addressOk() ? t("github_url") : undefined}
+            onValueChange={(v) => {
+              setAddress(v);
+              setServerError(null);
+            }}
+            onSubmit={() => void submit()}
+          />
+        </Show>
+        <Show when={mode() !== "github"}>
         <Input
           size="sm"
           label={t("projectName")}
@@ -255,6 +306,7 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /
           }}
           onSubmit={() => mode() === "template" && void submit()}
         />
+        </Show>
         <Show when={mode() === "template"}>
           <HostList orientation="horizontal" scroll="none" gap={12}>
             <Select

@@ -418,6 +418,9 @@ whatever the width:
   sideways, the keyboard up; `useDialogFit`'s `fits`, from the panel's and the body's layouts), so
   its footer stays in view; a body that always scrolls keeps under 70% of the height and the room
   the screen has.
+- **Notices:** toasts come at the top center on touch (bottom right with a mouse), so they never
+  cover a docked dialog's buttons or the tab bar. A finished export's Share takes the focus, so a
+  scrolling dialog body brings it into view.
 - **Fields:** a color field is the text field with the swatch after it, so its label lines up with
   the other fields'.
 - **Gestures:** a finger drags a layer, a clip, a clip's end or a keyframe (with the same snapping

@@ -12,7 +12,7 @@ import { formFactor } from "../model/layout.ts";
 import { FIT, type View } from "../model/view.ts";
 import type { Screen } from "../player/screen.ts";
 import type { Studio } from "../studio.ts";
-import { metrics, useLook } from "../theme.ts";
+import { metrics, TOUCH, useLook } from "../theme.ts";
 import { Assets } from "./Assets.tsx";
 import { TOP, TopBar, TRANSPORT, TransportBar, type DialogName } from "./Bars.tsx";
 import { CodePane } from "./CodePane.tsx";
@@ -207,7 +207,9 @@ export function Shell(props: { studio: Studio; screen: Screen; device: Device })
 
   // ---- Notices ----
 
-  const toaster = createToaster({ placement: "bottom-right", max: 3 });
+  // Under a finger the notices come at the top: a dialog docks at the bottom as a sheet, with its
+  // buttons there, and the phone's tab bar is there too.
+  const toaster = createToaster({ placement: TOUCH ? "top-center" : "bottom-right", max: 3 });
   createEffect(
     () => s.notice(),
     (n) => {

@@ -776,7 +776,8 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
             <Box direction="column" gap={8} width={INNER}>
               <Label width={INNER} maxLines={3} color={c.foreground}>{t("exportReady", { file: file().name.split("/").pop() ?? file().name })}</Label>
               <HostList orientation="horizontal" scroll="none" gap={8}>
-                <Button size="sm" onPress={() => void shareFile(file().name, file().blob).then((how) => how !== "canceled" && ready.set(null))}>
+                {/* It takes the focus as it comes, so a body that scrolls (a phone) brings it into view. */}
+                <Button size="sm" autofocus onPress={() => void shareFile(file().name, file().blob).then((how) => how !== "canceled" && ready.set(null))}>
                   {t("shareFile")}
                 </Button>
                 <Button

@@ -51,21 +51,25 @@ export function useDialogFit(width: number, pad: number = PAD): DialogFit {
   const [chrome, setChrome] = createSignal(0, { ownedWrite: true });
   const [content, setContent] = createSignal(0, { ownedWrite: true });
   let shown: number | undefined;
-  const room = () => Math.max(MIN_BODY, viewport().height - theme.spacing.xl - chrome());
+  const room = () => Math.max(metrics.dialogBody, viewport().height - theme.spacing.xl - chrome());
   const give = (height: number | undefined) => (shown = height);
   return {
     width: w,
     inner: w - 2 * pad,
     // A body that scrolls keeps under 70% of the stage, so its header and its pill stay in view.
-    body: (height: number) => give(Math.max(MIN_BODY, Math.min(height, Math.round(stage.height * 0.7), room()))) as number,
+    body: (height: number) => give(Math.max(metrics.dialogBody, Math.min(height, Math.round(stage.height * 0.7), room()))) as number,
     fits: () => give(content() > room() ? room() : undefined),
     layout: (l: HostLayout) => setChrome(Math.max(0, l.height - (shown ?? content()))),
     content: (l: HostLayout) => setContent(l.height),
   };
 }
 
-/** The least a body that scrolls shows. */
-const MIN_BODY = 120;
+/**
+ * The eased height of a dialog, where a mouse works it. A touch screen docks it at the bottom as a
+ * sheet whose body `useDialogFit` keeps on the screen; it measures the panel's height around the body,
+ * which an eased panel caps at the screen's height and so hides. There the height follows at once.
+ */
+const RESIZE = () => (COARSE ? undefined : dialogResize());
 
 /** A dialog's size on this screen (`useDialogFit`). */
 export interface DialogFit {
@@ -160,11 +164,12 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /
   const c = theme.colors;
   const look = useLook();
   const mono = { ...theme, typography: { ...theme.typography, fontFamily: MONO } };
-  const half = (NEW_INNER - 12) / 2;
+  const gap = metrics.formGap;
+  const half = (NEW_INNER - gap) / 2;
   // Three fields to a row while each has room for its number and both steppers; on a phone, the rate
   // and the seconds share a row and the frames go below.
-  const narrow = (NEW_INNER - 24) / 3 < 150;
-  const third = narrow ? half : (NEW_INNER - 24) / 3;
+  const narrow = (NEW_INNER - 2 * gap) / 3 < metrics.fieldMin;
+  const third = narrow ? half : (NEW_INNER - 2 * gap) / 3;
 
   const [mode, setMode] = createSignal<NewMode>(untrack(() => props.mode) ?? "template");
   const [address, setAddress] = createSignal("");
@@ -315,8 +320,8 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /
       title={t("newProjectTitle")}
       titleAlign="center"
       drag={dragToClose({ pointer: true, label: t("close") })}
-      // Its height changes with its tab or its list: eased on the theme's motion, not a jump.
-      resize={dialogResize()}
+      // Its height changes with its tab or its list: eased on the theme's motion, not a jump (see RESIZE).
+      resize={RESIZE()}
       closeLabel={t("close")}
       width={NEW_WIDTH}
       padding={PAD}
@@ -333,7 +338,7 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /
         </>
       }
     >
-      <Box direction="column" gap={12} width={NEW_INNER} onLayout={fit.content}>
+      <Box direction="column" gap={gap} width={NEW_INNER} onLayout={fit.content}>
         <Tabs
           size="sm"
           variant="pill"
@@ -383,7 +388,7 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /
         />
         </Show>
         <Show when={mode() === "template"}>
-          <HostList orientation="horizontal" scroll="none" gap={12}>
+          <HostList orientation="horizontal" scroll="none" gap={metrics.formGap}>
             <Select
               size="sm"
               width={half}
@@ -411,7 +416,7 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /
             />
           </HostList>
           <ThemeProvider theme={mono}>
-            <HostList orientation="horizontal" scroll="none" gap={12}>
+            <HostList orientation="horizontal" scroll="none" gap={metrics.formGap}>
               <NumberInput
                 size="sm"
                 width={half}
@@ -447,7 +452,7 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /
             </HostList>
           </ThemeProvider>
           <Show when={dimError()}>{(msg) => <Label width={NEW_INNER} color={c.destructive}>{msg()}</Label>}</Show>
-          <HostList orientation="horizontal" scroll="none" gap={12}>
+          <HostList orientation="horizontal" scroll="none" gap={metrics.formGap}>
             <Select
               size="sm"
               width={third}
@@ -602,7 +607,7 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
   const [gifScale, setGifScale] = createSignal(0.5);
   const [seqScale, setSeqScale] = createSignal(1);
   const [alpha, setAlpha] = createSignal(true);
-  const half = (INNER - 12) / 2;
+  const half = (INNER - metrics.formGap) / 2;
   const running = createMemo(() => s.jobs().some((j) => j.status === "running"));
   // Stop goes away when the export ends. If it had the focus, Close takes it, so the keys stay in the dialog.
   const active = useActiveNode();
@@ -659,8 +664,8 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
       title={t("exportTitle")}
       titleAlign="center"
       drag={dragToClose({ pointer: true, label: t("close") })}
-      // Its height changes with its tab or its list: eased on the theme's motion, not a jump.
-      resize={dialogResize()}
+      // Its height changes with its tab or its list: eased on the theme's motion, not a jump (see RESIZE).
+      resize={RESIZE()}
       closeLabel={t("close")}
       width={fit.width}
       padding={PAD}
@@ -677,7 +682,7 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
         </>
       }
     >
-      <Box direction="column" gap={12} width={INNER} onLayout={fit.content}>
+      <Box direction="column" gap={metrics.formGap} width={INNER} onLayout={fit.content}>
         <Tabs
           size="sm"
           variant="pill"
@@ -697,7 +702,7 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
         </Show>
         <Input size="sm" label={t(kind() === "sequence" ? "outputFolder" : "output")} width={INNER} value={output()} onValueChange={setOutput} />
         <Show when={isRange(kind())}>
-          <HostList orientation="horizontal" scroll="none" gap={12}>
+          <HostList orientation="horizontal" scroll="none" gap={metrics.formGap}>
             <Select
               size="sm"
               width={half}
@@ -714,7 +719,7 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
             </Show>
           </HostList>
           <Show when={range() === "part"}>
-            <HostList orientation="horizontal" scroll="none" gap={12}>
+            <HostList orientation="horizontal" scroll="none" gap={metrics.formGap}>
               <NumberInput size="sm" width={half} label={t("fromFrame")} min={0} max={last} decimals={0} value={from()} onValueChange={(v) => v !== null && setFrom(v)} />
               <NumberInput size="sm" width={half} label={t("toFrame")} min={0} max={last} decimals={0} value={to()} onValueChange={(v) => v !== null && setTo(v)} />
             </HostList>
@@ -747,7 +752,7 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
           />
         </Show>
         <Show when={kind() === "gif"}>
-          <HostList orientation="horizontal" scroll="none" gap={12}>
+          <HostList orientation="horizontal" scroll="none" gap={metrics.formGap}>
             <Select
               size="sm"
               width={half}
@@ -760,7 +765,7 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
           </HostList>
         </Show>
         <Show when={kind() === "still"}>
-          <HostList orientation="horizontal" scroll="none" gap={12}>
+          <HostList orientation="horizontal" scroll="none" gap={metrics.formGap}>
             <NumberInput size="sm" width={half} label={t("frameNumber")} min={0} max={last} decimals={0} value={frame()} onValueChange={(v) => v !== null && setFrame(v)} />
             <QualitySelect />
           </HostList>
@@ -862,8 +867,8 @@ export function ProblemsDialog(props: { studio: Studio; onClose: () => void }): 
       title={t("problemsTitle")}
       titleAlign="center"
       drag={dragToClose({ pointer: true, label: t("close") })}
-      // Its height changes with its tab or its list: eased on the theme's motion, not a jump.
-      resize={dialogResize()}
+      // Its height changes with its tab or its list: eased on the theme's motion, not a jump (see RESIZE).
+      resize={RESIZE()}
       closeLabel={t("close")}
       width={W}
       padding={PAD}

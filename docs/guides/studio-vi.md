@@ -264,7 +264,7 @@ Studio chạy được trên điện thoại hoặc máy tính bảng ngay trong
   đầu phát, điểm đánh dấu và các clip khác; vuốt danh sách, bảng và mã để cuộn. Nhấn giữ một lớp (ở
   khung xem trước, bảng lớp hoặc dòng thời gian) mở trình đơn của nó: hiện hoặc ẩn, cắt, xem trong
   mã, xóa, và ở dòng thời gian khóa và tắt tiếng track. Các nút vẫn gọn, và một cú chạm ngay cạnh một nút nhỏ
-  (trong vòng 12 px) vẫn nhấn được nó. Một hộp thoại cao hơn màn hình thì cuộn, và các nút của nó luôn hiện.
+  (trong vòng 12 px) vẫn nhấn được nó, trừ khi có một nút đang tắt ở gần hơn: chạm vào một nút mờ thì không có gì xảy ra. Một hộp thoại cao hơn màn hình thì cuộn, và các nút của nó luôn hiện.
 - Khi bàn phím mở, studio thu lại phía trên nó, nên ô đang gõ vẫn nhìn thấy được.
 - Khung xem trước bắt đầu ở chất lượng 1/2 trên điện thoại và máy tính bảng; chọn Đầy đủ ở thanh phát.
 - Một bản xuất xong chờ trong hộp thoại xuất: **Chia sẻ** gửi nó sang ứng dụng khác (hoặc ứng dụng

@@ -406,8 +406,9 @@ whatever the width:
 - **Density:** compact like the desktop, a step larger: a finger's target comes from tv-ui's touch
   reach, not from the size of what is drawn. A tap that lands on nothing pressable presses the
   control nearest it within 12px (`TOUCH_REACH`), in the layer it lands in (a dialog's or a sheet's
-  panel included), so a 32px button with room around it takes taps over 56px. Rows that touch each
-  other keep their own 32px each. Never pad a control's box only to catch a finger.
+  panel included), so a 32px button with room around it takes taps over 56px. A tap on a disabled
+  control, or nearer one than any other (a disabled Redo beside Undo), presses nothing. Rows that
+  touch each other keep their own 32px each. Never pad a control's box only to catch a finger.
 - **Type:** `sm` 14/20, `md` 15/20, `lg` 18/24. **Spacing:** `xs` 6, `sm` 10, `md` 14, `lg` 20,
   `xl` 32, so a small button, tab, select and field are 20 + 2 × 6 = 32px tall: as tall as a row.
 - **Metrics:** top bar 44, transport 40, panel header 36; row 32; `icon` 32 (every `IconButton`'s
@@ -417,7 +418,14 @@ whatever the width:
 - **Dialogs:** a dialog's body scrolls when the panel would not fit the screen (a phone held
   sideways, the keyboard up; `useDialogFit`'s `fits`, from the panel's and the body's layouts), so
   its footer stays in view; a body that always scrolls keeps under 70% of the height and the room
-  the screen has.
+  the screen has, and never under `metrics.dialogBody` (120). Docked, a dialog's height follows its
+  content at once: the eased height (`dialogResize`) is for a mouse, since it caps the panel at the
+  screen and hides the height the fit measures. Fields go three to a row while each is at least
+  `metrics.fieldMin` (150) wide, `metrics.formGap` (12) apart; else two, and the third below.
+- **Panel headers:** the side pane is never narrower than its tabs, the space after them and its
+  header's tools (`headerTabsRoom` in `parts.tsx`: two icon buttons), so on a tablet held sideways
+  the tabs never run into the Delete and + buttons. A layer row's glyphs are `metrics.glyph` with
+  `metrics.glyphGap` between them, and a press within `metrics.expandCatch` of its indent toggles it.
 - **Notices:** toasts come at the top center on touch (bottom right with a mouse), so they never
   cover a docked dialog's buttons or the tab bar. A finished export's Share takes the focus, so a
   scrolling dialog body brings it into view.

@@ -1,7 +1,7 @@
 // Small pieces every panel uses: text in the theme's type, an icon button with its tooltip, a
 // panel's header, the wheel over a box, and a drag that reports how far it went.
 import { createEffect, createSignal, onCleanup, Show, untrack, type Element } from "solid-js";
-import { Box, Focusable, HostList, SplitPane, Text, useFocusVisible, useHost, type HostNode, type HostPointerEvent, type HostWheelEvent, type OmitProps, type SplitPaneProps } from "@tv-ui/base";
+import { Box, Focusable, HostList, SplitPane, Text, useFocusVisible, useHost, type HostKeyEvent, type HostNode, type HostPointerEvent, type HostWheelEvent, type OmitProps, type SplitPaneProps } from "@tv-ui/base";
 import { Icon, noRing, Tooltip, useTheme, type IconData } from "@tv-ui/component";
 import type { Color } from "@tv-ui/base";
 import { LONG_PRESS, LONG_PRESS_SLOP, pinchStep, type Pinch } from "../model/layout.ts";
@@ -57,6 +57,8 @@ export interface IconButtonProps {
   onHover?: (hovered: boolean) => void;
   side?: "top" | "bottom";
   ref?: (node: HostNode) => void;
+  /** A key it takes before its press: a menu's trigger opens on the ContextMenu key and Shift+F10. */
+  onKeyDown?: (e: HostKeyEvent) => boolean;
 }
 
 /** A square button with an icon; its label shows in a tooltip and is announced. */
@@ -81,6 +83,7 @@ export function IconButton(props: IconButtonProps): Element {
         label={props.label}
         disabled={props.disabled}
         onPress={() => props.onPress()}
+        onKeyDown={(e) => props.onKeyDown?.(e) ?? false}
         onFocusChange={setFocused}
         onHover={props.onHover ? (e) => props.onHover!(!!e) : undefined}
         cursor={props.disabled ? cursors.idle : cursors.action}
@@ -100,13 +103,20 @@ export function IconButton(props: IconButtonProps): Element {
 }
 
 /** A panel's title bar, with its buttons at the end. */
+/** A header's padding at its start and its end, and the space between its tools. */
+const HEADER_START = 12;
+const HEADER_END = 6;
+const TOOL_GAP = 2;
+/** The room a header's tools take at its end: at most two icon buttons, the space between them and the end padding. */
+export const HEADER_TOOLS = 2 * metrics.icon + TOOL_GAP + HEADER_END;
+
 export function Header(props: { title: string; width: number; children?: Element; /** In place of the title: the tabs of a pane that has several. */ lead?: Element }): Element {
   const theme = useTheme();
   return (
     <Box width={props.width} height={HEADER} color={theme.colors.surface}>
-      <Box width={props.width} height={HEADER - 1} direction="row" align="center" justify="space-between" padding={[0, 6, 0, 12]}>
+      <Box width={props.width} height={HEADER - 1} direction="row" align="center" justify="space-between" padding={[0, HEADER_END, 0, HEADER_START]}>
         {props.lead ?? <Label color={theme.colors.mutedForeground}>{props.title}</Label>}
-        <Box direction="row" align="center" gap={2}>
+        <Box direction="row" align="center" gap={TOOL_GAP}>
           {props.children}
         </Box>
       </Box>
@@ -115,14 +125,17 @@ export function Header(props: { title: string; width: number; children?: Element
   );
 }
 
+/** The width a pane needs for tabs `tabs` wide, `gap` after them, and its header's tools. */
+export const headerTabsRoom = (tabs: number, gap: number): number => HEADER_START + tabs + gap + HEADER_TOOLS;
+
 /**
  * A pane's tabs over the header of whichever of its panels shows, where that header's `lead` goes. One
  * bar for all the panels, so a switch keeps it, and its sliding indicator moves instead of starting
  * again in a new bar. The panels get `header={<HeaderSpace />}`: no title under the tabs.
  */
-export function HeaderTabs(props: { children: Element }): Element {
+export function HeaderTabs(props: { children: Element; /** Told the tabs' width, so the pane keeps room for them and the header's tools. */ onWidth?: (width: number) => void }): Element {
   return (
-    <Box x={12} height={HEADER - 1} direction="row" align="center">
+    <Box x={HEADER_START} height={HEADER - 1} direction="row" align="center" onLayout={(l) => props.onWidth?.(l.width)}>
       {props.children}
     </Box>
   );

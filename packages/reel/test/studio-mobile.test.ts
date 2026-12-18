@@ -271,6 +271,34 @@ describe.skipIf(!ready)("the studio on touch screens", { timeout: 120_000 }, () 
       await idle();
     });
 
+    it("a tap on the dimmed Redo, or nearer it than Undo, does nothing", async () => {
+      await idle();
+      const before = source();
+      await page.evaluate("__studio.seek(60)");
+      const pane = await settled("Preview: click");
+      const k = Math.min((pane.width - 32) / 640, (pane.height - 32) / 360);
+      const at = { x: pane.x + pane.width / 2 + (180 - 320) * k, y: pane.y + pane.height / 2 + (150 - 180) * k };
+      await drag(at, { x: at.x, y: at.y + 20 });
+      await until("the source to change", () => source() !== before);
+      await idle();
+      const edited = source();
+      // Undo is on, Redo is off: a finger on Redo, just inside its edge or just outside it, presses nothing.
+      const undo = await settled("Undo");
+      const redo = await settled("=Redo");
+      expect(redo.x).toBeGreaterThan(undo.x + undo.width);
+      const y = redo.y + redo.height / 2;
+      for (const x of [redo.x + 2, redo.x - 1, redo.x + redo.width / 2]) {
+        await touch("touchStart", [{ x, y }]);
+        await touch("touchEnd", []);
+        await wait(400);
+        expect(source(), `a tap at ${x}`).toBe(edited);
+      }
+      expect(await page.evaluate<number>("__studio.history.now().past.length")).toBeGreaterThan(0);
+      await page.evaluate("__studio.undo()");
+      await until("the source back", () => source() === before);
+      await idle();
+    });
+
     it("two fingers zoom and pan the preview, and do not move the layer under them", async () => {
       const before = source();
       expect(await page.evaluate("__studioViews.preview.now().zoom")).toBe(null);

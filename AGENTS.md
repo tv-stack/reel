@@ -181,8 +181,10 @@ pnpm bench:reel                                                        # reel's 
   panes) and sizes for a finger where `(pointer: coarse)` matches (`TOUCH` in `theme.ts`: a compact
   density a step above the desktop's, 32px rows, controls and icon buttons, `metrics.icon`,
   `metrics.tabBar`; a finger's target comes from tv-ui's touch reach, a tap within 12px of a control
-  pressing it, never from padding). A dialog's body scrolls when its panel would not fit the screen
-  (`useDialogFit`'s `fits` and `layout` in `ui/Dialogs.tsx`). `followDevice()`
+  pressing it unless a disabled one is nearer, never from padding). A dialog's body scrolls when its
+  panel would not fit the screen (`useDialogFit`'s `fits` and `layout` in `ui/Dialogs.tsx`; docked on
+  touch, no eased `dialogResize`, whose cap would hide the height it measures), and the side pane
+  keeps room for its tabs and its header's tools (`headerTabsRoom` in `ui/parts.tsx`). `followDevice()`
   (`lib/device.ts`) keeps the stage the window's size above the on-screen keyboard
   (`visualViewport`) and reads the safe area's insets; the canvas draws at most 2 device pixels per
   CSS pixel and the preview quality starts at 1/2 on touch and narrow screens. Swipe and inertia

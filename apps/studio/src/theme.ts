@@ -218,6 +218,16 @@ export const metrics = {
   /** A dialog's width and its padding. */
   dialog: 480,
   dialogPad: 24,
+  /** The least a dialog's scrolling body shows. */
+  dialogBody: 120,
+  /** The space between a dialog's fields, and the least width of one of three side by side (its number and both steppers). */
+  formGap: 12,
+  fieldMin: 150,
+  /** A layer row's small glyphs (the expand mark, the kind) and the space between them. */
+  glyph: TOUCH ? 14 : 12,
+  glyphGap: 2,
+  /** How far right of a layer row's indent a press still toggles its expand mark. */
+  expandCatch: TOUCH ? 26 : 18,
   /** The code editor's type size, line height and the strip of problems under it. */
   codeSize: TOUCH ? 13 : 12,
   codeLine: TOUCH ? 20 : 18,

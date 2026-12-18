@@ -24,7 +24,7 @@ import { Presets } from "./Presets.tsx";
 import { Layers, removeSelected } from "./Layers.tsx";
 import { createLayerMenu } from "./LayerMenu.tsx";
 import { isPanel, PhoneShell, TabletShell, type PanelName } from "./Mobile.tsx";
-import { HeaderSpace, HeaderTabs, Note, Split } from "./parts.tsx";
+import { HeaderSpace, HeaderTabs, headerTabsRoom, Note, Split } from "./parts.tsx";
 import { Preview } from "./Preview.tsx";
 import { createTimelineView, Timeline, zoomTimeline } from "./Timeline.tsx";
 
@@ -85,7 +85,10 @@ export function Shell(props: { studio: Studio; screen: Screen; device: Device })
   const leftWidth = () => Math.max(0, W() - right() - BAR);
   const below = () => clampSize(sizes.timeline(), 90, H() - 240);
   const above = () => H() - below() - BAR - TRANSPORT;
-  const side = () => clampSize(sizes.side(), 240, leftWidth() - 320);
+  // The side pane keeps room for its tabs and its header's tools (a finger's larger buttons, a longer language).
+  const [tabsWidth, setTabsWidth] = createSignal(0, { ownedWrite: true });
+  const sideMin = () => Math.max(240, headerTabsRoom(tabsWidth(), theme.spacing.sm));
+  const side = () => clampSize(sizes.side(), sideMin(), leftWidth() - 320);
   const previewWidth = () => leftWidth() - side() - BAR;
   const inspector = () => clampSize(H() * sizes.inspector(), 140, H() - BAR - 160);
 
@@ -323,7 +326,7 @@ export function Shell(props: { studio: Studio; screen: Screen; device: Device })
                     handleSize={BAR}
                     label={t("resizePane")}
                     size={side()}
-                    minSize={240}
+                    minSize={sideMin()}
                     minSecondSize={320}
                     onSizeChange={(v) => sizes.side.set(v)}
                     first={
@@ -338,7 +341,7 @@ export function Shell(props: { studio: Studio; screen: Screen; device: Device })
                         >
                           <Layers studio={s} width={side()} height={above()} header={<HeaderSpace />} ref={(n: HostNode) => at("layers", n)} />
                         </Show>
-                        <HeaderTabs>{tabs()}</HeaderTabs>
+                        <HeaderTabs onWidth={setTabsWidth}>{tabs()}</HeaderTabs>
                       </Box>
                     }
                     second={<Preview studio={s} screen={props.screen} view={view} width={previewWidth()} height={above()} ref={(n: HostNode) => at("preview", n)} />}

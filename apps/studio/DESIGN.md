@@ -115,7 +115,11 @@ Sizes come from tv-ui's desktop scale: `sm` 12/16 (rows, labels), `md` 14/20 (bo
   needs a radius; a `Box` with none is already square.
 - **Scrollbars:** 6px thin rounded pill thumbs (`thickness: 6`, `hoverThickness: 6`, `minThumb: 32`)
   on a transparent track (`#00000000`). Hover changes the thumb color only (`#ffffff33` → `#ffffff66`
-  dark, `#0000002e` → `#00000059` light) and never widens the bar.
+  dark, `#0000002e` → `#00000059` light) and never widens the bar. A bar never draws over content:
+  a list whose rows reach the pane's edge (layers, assets, files, the code's file list) is
+  `metrics.scrollGutter` (8) narrower than its pane, and the bar sits in that strip at the right
+  edge; a padded panel (the inspector, inputs, presets, Ask AI) already ends its fields further in,
+  and the code leaves the bar's width plus 4 beside its text.
 - **Lines:** `borderWidth` and `LINE` are 1. A divider is a 1px `Box`; a border is
   `{ width: LINE, color }`.
 - **Inset borders:** a border without `offset` is drawn inside the box, so a bordered control is
@@ -206,7 +210,9 @@ is kept for the next visit.
 ## Export
 
 The dialog's tabs, one per kind, in a `pill` `Tabs` row: **Video** (MP4), **WebM**, **GIF**,
-**PNG frames**, **Still**, **Sheet**. Under the tabs, a one-line note on what the kind makes, the
+**PNG frames**, **Still**, **Sheet**. The selected tab's fill slides to the next one (tv-ui's
+`tabsIndicator()`, the theme's 200 ms ease-out) when the row fits the dialog; on a phone, where the
+row is wider than the dialog and scrolls, it switches at once. Under the tabs, a one-line note on what the kind makes, the
 output field (**Folder** for PNG frames), then the kind's options as half-width `Select`s and number
 fields in rows of two: frames and **Quality** (Low, Medium, High, Maximum); then for Video what it is
 made for, for WebM the **Background** (keep transparency or opaque), for GIF frames per second and
@@ -301,7 +307,11 @@ rests; a dragged handle redraws the curve as it moves and writes on release.
 ## The side tabs
 
 The pane above the code has a `pill` `Tabs` row in its `Header`: **Inspector**, **Inputs**,
-**Presets**, **Ask AI**. The choice is kept for the next visit. Every panel scrolls on its own and
+**Presets**, **Ask AI**. The choice is kept for the next visit. The selected tab's fill slides from
+tab to tab (`indicator={tabsIndicator()}`, over the theme's motion), as in the left pane's
+**Layers**, **Assets**, **Files** and the New project dialog's tabs. Each pane's row is one bar for all
+its panels (`HeaderTabs` over the shown panel's header, whose
+`lead` is `HeaderSpace`), so a switch moves the fill instead of drawing a new bar. Every panel scrolls on its own and
 uses the inspector's fields, gaps and type.
 
 - **Inputs**: one bordered field per input prop, by its kind (text, long text, number, a `range` row
@@ -342,6 +352,7 @@ The same build lays itself out by the stage's width (`formFactor` in `model/layo
   Export opens the export dialog.
 - **The panel tabs:** in the sheet and the tablet's column, a `pill` `Tabs` row of every panel
   (Layers, Inspector, Inputs, Presets, Ask AI, Code, Assets, Files) that a finger swipes sideways.
+  It is wider than the panel and scrolls, so its fill switches at once: no sliding indicator.
 - **The top bar** (`CompactTopBar`): the composition `Select` (names cut with an ellipsis to fit),
   Undo, Redo, on a tablet Problems and Export, and a **More** `IconButton` (`ellipsisVertical`) with
   a tv-ui `Menu`: Projects, New project, Gallery, Problems (phone), Language, Theme, and

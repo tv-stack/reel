@@ -254,6 +254,8 @@ interface CodeFileListProps {
 }
 
 function CodeFileList(props: CodeFileListProps): Element {
+  // The rows leave the scroll bar its strip at the right, so it never covers one.
+  const rowWidth = () => props.width - metrics.scrollGutter;
   const theme = useTheme();
   const c = theme.colors;
   const [listNode, setListNode] = createSignal<HostNode | undefined>(undefined, { ownedWrite: true });
@@ -265,7 +267,7 @@ function CodeFileList(props: CodeFileListProps): Element {
           ref={(n: HostNode) => setListNode(() => n)}
           orientation="vertical"
           scroll="edge"
-          width={props.width}
+          width={rowWidth()}
           height={props.height}
           selected={activeIndex()}
         >
@@ -273,7 +275,7 @@ function CodeFileList(props: CodeFileListProps): Element {
             {(path) => (
               <CodeFileRow
                 path={path()}
-                width={props.width}
+                width={rowWidth()}
                 active={props.activePath === path()}
                 dirty={props.dirtyFiles.has(path())}
                 onSelect={() => props.onSelect(path())}

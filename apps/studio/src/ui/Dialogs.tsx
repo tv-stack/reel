@@ -1,8 +1,9 @@
 // The dialogs: new project (from template or pasted/imported code), export with its progress, the
 // problems, the keyboard shortcuts, and the questions only the user can answer.
 import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack, type Element } from "solid-js";
-import { Box, Focusable, HostList, useActiveNode, useFocus, useViewport, type Color, type HostNode } from "@tv-ui/base";
+import { Box, Focusable, HostList, useActiveNode, useFocus, useMeasureText, useViewport, type Color, type HostNode } from "@tv-ui/base";
 import { Button, ColorPicker, Dialog, Input, NumberInput, Popover, Progress, Select, Tabs, ThemeProvider, useTheme } from "@tv-ui/component";
+import { tabsIndicator } from "@tv-ui/component/tabs/indicator";
 import { dragToClose } from "@tv-ui/component/dialog/drag";
 import { ApiError } from "../api/client.ts";
 import type { ExportKind, ExportQuality, ProjectTemplate, RenderJob, RenderRequest } from "../api/types.ts";
@@ -276,6 +277,7 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /
         <Tabs
           size="sm"
           variant="pill"
+          indicator={tabsIndicator()}
           items={[
             { value: "template", label: t("newProjectTabTemplate") },
             { value: "code", label: t("newProjectTabCode") },
@@ -529,6 +531,15 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
   const fit = useDialogFit(WIDTH);
   const INNER = fit.inner;
   const theme = useTheme();
+  const measure = useMeasureText();
+  // The selected kind's fill slides between the tabs when they all show. On a phone the row is wider
+  // than the dialog and scrolls, and a sliding fill does not follow a scrolled row: it switches there.
+  const tabsFit = untrack(() => {
+    const font = { fontFamily: theme.typography.fontFamily, fontSize: theme.typography.sm.fontSize };
+    const pad = theme.spacing.sm;
+    const tabs = EXPORT_KINDS.reduce((sum, k) => sum + measure(t(TAB[k]), font) + 2 * pad, 0);
+    return tabs + pad * (EXPORT_KINDS.length - 1) <= INNER;
+  });
   const c = theme.colors;
   const { studio: s } = props;
   const name = untrack(() => baseName(s.current()?.name ?? ""));
@@ -622,6 +633,7 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
         <Tabs
           size="sm"
           variant="pill"
+          indicator={tabsFit ? tabsIndicator() : undefined}
           width={INNER}
           items={EXPORT_KINDS.map((k) => ({ value: k, label: t(TAB[k]) }))}
           value={kind()}

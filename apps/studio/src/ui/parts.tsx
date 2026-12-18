@@ -115,6 +115,22 @@ export function Header(props: { title: string; width: number; children?: Element
   );
 }
 
+/**
+ * A pane's tabs over the header of whichever of its panels shows, where that header's `lead` goes. One
+ * bar for all the panels, so a switch keeps it, and its sliding indicator moves instead of starting
+ * again in a new bar. The panels get `header={<HeaderSpace />}`: no title under the tabs.
+ */
+export function HeaderTabs(props: { children: Element }): Element {
+  return (
+    <Box x={12} height={HEADER - 1} direction="row" align="center">
+      {props.children}
+    </Box>
+  );
+}
+
+/** A header's `lead` that keeps its title out, for a pane whose {@link HeaderTabs} draw over it. */
+export const HeaderSpace = (): Element => <Box width={0} height={0} />;
+
 /** A muted note in the middle of an empty panel. */
 export function Note(props: { text: string; width: number; y?: number }): Element {
   const theme = useTheme();

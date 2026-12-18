@@ -212,6 +212,11 @@ export const metrics = {
   codeSize: TOUCH ? 14 : 12,
   codeLine: TOUCH ? 22 : 18,
   codeStrip: 26,
+  /**
+   * The strip a scrolling list leaves free at its right for its scroll bar (the theme's 6 px bar and
+   * 2 px of air), so the bar never draws over a row: the rows are this much narrower than the pane.
+   */
+  scrollGutter: 8,
   /** The step of the preview's dot grid. */
   dotStep: 14,
 } as const;

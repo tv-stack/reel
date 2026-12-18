@@ -7,7 +7,6 @@ import { desktopDarkTheme, desktopLightTheme, type ThemeTokens } from "@tv-ui/co
 import type { Color } from "@tv-ui/base";
 import { stored } from "./lib/cell.ts";
 import { COARSE } from "./lib/device.ts";
-import { TOUCH_TARGET } from "./model/layout.ts";
 
 export type ThemeName = "dark" | "light";
 
@@ -22,20 +21,27 @@ export const LINE = 1;
 // Square corners everywhere: panels, controls, pills, dialogs and popovers alike. Every frame is
 // 1px: a focused field turns its border the ring color, a hovered one the muted text color.
 /**
- * Whether the studio is sized for a finger: a coarse main pointer (a phone, a tablet). Read once:
- * controls are then at least 44 pixels (`TOUCH_TARGET`) on their short side.
+ * Whether the studio is sized for a finger: a coarse main pointer (a phone, a tablet). Read once.
+ * The touch density keeps the picture compact (32-pixel controls and rows, type a step above the
+ * desktop's) and lets tv-ui's `touch` extension give each control its finger's target: a tap that
+ * misses presses the control nearest it within `TOUCH_REACH` (12 pixels), so a 32-pixel button with
+ * room around it takes taps over 56, more than `TOUCH_TARGET` (44). Rows that touch each other keep
+ * their own 32 pixels each.
  */
 export const TOUCH = COARSE;
+
+/** The touch density's control: 20-pixel lines and 6 pixels above and below, 32 pixels tall. */
+const TOUCH_CONTROL = 32;
 
 const geometry = {
   borderWidth: LINE,
   radius: { sm: 0, md: 0, lg: 0, full: 0 },
-  // Under a finger the type is a step larger and a control's padding 12, so a small button, a tab,
-  // a select and a field are 20 + 2 x 12 = 44 pixels tall.
+  // Under a finger the type is a step above the desktop's and a small control 20 + 2 x 6 = 32 pixels
+  // tall, as tall as a row: a button, a tab, a select and a field fill their row.
   typography: TOUCH
-    ? { fontFamily: SANS, sm: { fontSize: 14, lineHeight: 20 }, md: { fontSize: 16, lineHeight: 24 }, lg: { fontSize: 20, lineHeight: 28 } }
+    ? { fontFamily: SANS, sm: { fontSize: 14, lineHeight: 20 }, md: { fontSize: 15, lineHeight: 20 }, lg: { fontSize: 18, lineHeight: 24 } }
     : { ...desktopDarkTheme.typography, fontFamily: SANS },
-  ...(TOUCH ? { spacing: { xs: (TOUCH_TARGET - 20) / 2, sm: 12, md: 16, lg: 20, xl: 32 } } : {}),
+  ...(TOUCH ? { spacing: { xs: (TOUCH_CONTROL - 20) / 2, sm: 10, md: 14, lg: 20, xl: 32 } } : {}),
 } as const;
 
 /** The dark theme: near-black panels, white text, the accent a lighter blue. */
@@ -182,35 +188,49 @@ export const looks: Record<ThemeName, StudioLook> = {
   },
 };
 
-/** Sizes of the shell, in CSS pixels: bars, rows, tracks, dialogs and the code's lines. */
+/**
+ * Sizes of the shell, in CSS pixels: bars, rows, tracks, dialogs and the code's lines. Under a finger
+ * they are a little larger than a mouse's and no larger: the reach of a tap (see {@link TOUCH}) makes
+ * up the rest of a finger's target.
+ */
 export const metrics = {
   /** The top bar. */
-  topBar: TOUCH ? TOUCH_TARGET + 8 : 40,
+  topBar: TOUCH ? 44 : 40,
   /** The transport bar under the preview. */
-  transport: TOUCH ? TOUCH_TARGET + 8 : 36,
+  transport: TOUCH ? 40 : 36,
   /** A panel's title bar. */
-  header: TOUCH ? TOUCH_TARGET + 8 : 32,
-  /** A list row: layers, inspector fields. */
-  row: TOUCH ? TOUCH_TARGET : 24,
-  /** An icon button's side. */
-  icon: TOUCH ? TOUCH_TARGET : 26,
+  header: TOUCH ? 36 : 32,
+  /** A list row: layers, inspector fields; a control is as tall. */
+  row: TOUCH ? TOUCH_CONTROL : 24,
+  /** An icon button's side (its glyph is 60% of it). */
+  icon: TOUCH ? TOUCH_CONTROL : 26,
   /** The phone's bottom tab bar (above the home bar's inset). */
-  tabBar: 56,
+  tabBar: 52,
   /** An asset row (two lines). */
-  assetRow: TOUCH ? 52 : 38,
+  assetRow: TOUCH ? 44 : 38,
   /** The square picture at the start of an asset row. */
-  assetThumb: TOUCH ? 40 : 30,
+  assetThumb: TOUCH ? 34 : 30,
   /** The timeline's ruler and one of its tracks. */
-  ruler: TOUCH ? 32 : 24,
-  track: TOUCH ? TOUCH_TARGET : 26,
+  ruler: TOUCH ? 26 : 24,
+  track: TOUCH ? TOUCH_CONTROL : 26,
   /** The grab area of a splitter; its line is LINE wide in the middle. */
   splitter: 5,
   /** A dialog's width and its padding. */
   dialog: 480,
   dialogPad: 24,
+  /** The least a dialog's scrolling body shows. */
+  dialogBody: 120,
+  /** The space between a dialog's fields, and the least width of one of three side by side (its number and both steppers). */
+  formGap: 12,
+  fieldMin: 150,
+  /** A layer row's small glyphs (the expand mark, the kind) and the space between them. */
+  glyph: TOUCH ? 14 : 12,
+  glyphGap: 2,
+  /** How far right of a layer row's indent a press still toggles its expand mark. */
+  expandCatch: TOUCH ? 26 : 18,
   /** The code editor's type size, line height and the strip of problems under it. */
-  codeSize: TOUCH ? 14 : 12,
-  codeLine: TOUCH ? 22 : 18,
+  codeSize: TOUCH ? 13 : 12,
+  codeLine: TOUCH ? 20 : 18,
   codeStrip: 26,
   /**
    * The strip a scrolling list leaves free at its right for its scroll bar (the theme's 6 px bar and

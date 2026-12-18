@@ -14,7 +14,7 @@ import { fileIconKind, projectFiles } from "../model/files.ts";
 import { canFormatFile, formatCode } from "../model/format.ts";
 import { createHighlighter, type Token, type TokenKind } from "../model/tokens.ts";
 import type { CodeFile, Studio } from "../studio.ts";
-import { codeColors, cursors, LINE as STROKE, metrics, MONO, themeName, useLook } from "../theme.ts";
+import { codeColors, cursors, LINE as STROKE, metrics, MONO, themeName, TOUCH, useLook } from "../theme.ts";
 import { FILE_ICONS } from "./Files.tsx";
 import { CLEAR, createDrag, HEADER, IconButton, Label, Note, ROW, Split, WheelArea, type WheelMove } from "./parts.tsx";
 
@@ -29,7 +29,8 @@ const CLOSE_SIZE = 18;
 const CLOSE_GAP = 4;
 const DIRTY_DOT = 6;
 const DIRTY_GAP = 6;
-const PICKER_SIZE = 24;
+// The header's icon buttons: an icon button is never smaller than `metrics.icon` under a finger.
+const PICKER_SIZE = TOUCH ? metrics.icon : 24;
 const ACTIONS_GAP = 4;
 const FORMAT_ICON: IconData = { body: '<path d="M4 6h16"/><path d="M8 10h12"/><path d="M8 14h12"/><path d="M4 18h16"/>' };
 const PANEL_RIGHT: IconData = { body: '<rect width="18" height="18" x="3" y="3"/><path d="M15 3v18"/>' };

@@ -64,10 +64,6 @@ describe.skipIf(!ready)("the studio app", { timeout: 90_000 }, () => {
     await mouse("mousePressed", x, y, 1);
     await mouse("mouseReleased", x, y);
   };
-  const shot = async (name: string) => {
-    writeFileSync(join(dir, `diag-${name}.png`), Buffer.from(await page.screenshot(1440, 900)));
-    console.log("DIAG", name, await page.evaluate<string>(`JSON.stringify({ coarse: matchMedia("(pointer: coarse)").matches, anyCoarse: matchMedia("(any-pointer: coarse)").matches, fine: matchMedia("(any-pointer: fine)").matches, touch: navigator.maxTouchPoints, close: __studioPlace("Close"), safe: __studioPlace("Safe area"), w: innerWidth, h: innerHeight })`));
-  };
   const key = async (name: string, modifiers = 0) => {
     const code = KEYS[name] ?? name.toUpperCase().charCodeAt(0);
     const text = modifiers ? undefined : name === "Enter" ? "\r" : name.length === 1 ? name : undefined;
@@ -581,7 +577,6 @@ export default defineComposition({
     await click("Keyboard shortcuts");
     await inPage("shortcuts dialog open", dialogOpenExpr);
     await wait(450);
-    await shot("open");
     const closeBtn = await page.evaluate<{ x: number; y: number; width: number; height: number }>('__studioPlace("Close")');
     // The slim 24px drag pill sits directly above the header, centered in the 1440px viewport.
     const [pillX, pillY] = [720, closeBtn.y - 12];
@@ -607,18 +602,16 @@ export default defineComposition({
     // A slow runner draws the panel a few frames behind the mouse: let go once it has followed it,
     // so the release lands on the pill.
     await inPage("the panel under the mouse", `__studioPlace("Close")?.y >= ${closeBtn.y + 340}`, 5_000);
-    await wait(100);
+    // And holds still there for a moment before the release: let go while the runner is still
+    // working through the moves, the panel sprang back on CI.
+    await wait(600);
     const beforeRelease = await page.evaluate<{ y: number }>('__studioPlace("Close")');
-    await shot("before");
     await mouse("mouseReleased", pillX, pillY + 360);
     // Mid-flight (60ms into the 220ms fall) the dialog is still mounted and lower than where it was
     // let go. A slow runner can read it after the fall has ended: then only the dialog's own button
     // counts (a toast's "Close" on the right is not it), and the fall is not checked.
     await wait(60);
     const midFall = await page.evaluate<{ x: number; y: number } | null>('(() => { const r = __studioPlace("Close"); return r && r.x < 1000 ? r : null; })()');
-    await shot("mid");
-    await wait(600);
-    await shot("after");
     if (midFall) expect(midFall.y).toBeGreaterThan(beforeRelease.y);
     await inPage("shortcuts dialog closed by drag", `!(${dialogOpenExpr})`);
   });
@@ -652,7 +645,6 @@ export default defineComposition({
 
     // 1. Safe Area overlay toggle via TransportBar button & G shortcut.
     expect(await page.evaluate<boolean>("__studio.safeArea()")).toBe(false);
-    await shot("safe");
     await click("Safe area guides: off");
     await inPage("safe area enabled", "__studio.safeArea() === true");
     await click("Safe area guides: on");

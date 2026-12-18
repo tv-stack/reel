@@ -42,6 +42,8 @@ const GalleryDialog = lazyComponent(async () => ({ default: (await loadGallery()
 const ShareDialog = lazyComponent(async () => ({ default: (await loadGallery()).ShareDialog }));
 const ProjectsDialog = lazyComponent(async () => ({ default: (await import("./Projects.tsx")).ProjectsDialog }));
 const QuestionDialog = lazyComponent(async () => ({ default: (await loadDialogs()).QuestionDialog }));
+/** The studios whose projects were already offered since they were last left with none. */
+const offered = new WeakSet<Studio>();
 
 export function Shell(props: { studio: Studio; screen: Screen; device: Device }): Element {
   const theme = useTheme();
@@ -255,8 +257,13 @@ export function Shell(props: { studio: Studio; screen: Screen; device: Device })
   );
   const empty = createMemo(() => !s.loading() && !s.compositions().length);
   // With no project yet, the browser's studio opens on its projects: start one, or copy an example.
+  // Once per time it is left with none: a theme or language switch draws the shell again (main.tsx),
+  // and that must not open the dialog a person has closed.
   createEffect(empty, (none) => {
-    if (none && s.projects && !untrack(dialog)) setDialog("projects");
+    if (!none) return void offered.delete(s);
+    if (!s.projects || offered.has(s)) return;
+    offered.add(s);
+    if (!untrack(dialog)) setDialog("projects");
   });
 
   return (

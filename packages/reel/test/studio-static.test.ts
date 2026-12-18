@@ -109,6 +109,24 @@ describe.skipIf(!ready)("the static studio", { timeout: 120_000 }, () => {
     await wait(400);
   });
 
+  it("keeps the projects closed when the language or the theme changes", async () => {
+    // A switch of either draws the app again; with no project open, that must not reopen the
+    // projects a person has just closed.
+    const projectsShown = '__studioPlace("Import zip") || __studioPlace("Nhập zip")';
+    await until("the projects closed", `!(${projectsShown})`);
+    for (const [press, after] of [
+      ["Language", "Ngôn ngữ"],
+      ["Ngôn ngữ", "Language"],
+      ["Light theme", "Dark theme"],
+      ["Dark theme", "Light theme"],
+    ]) {
+      await click(press);
+      await until(`"${after}" on the screen`, `__studioPlace(${JSON.stringify(after)})`);
+      await wait(600);
+      expect(await page.evaluate<boolean>(`!!(${projectsShown})`), `after "${press}"`).toBe(false);
+    }
+  });
+
   it("makes a new project from a template and opens it", async () => {
     await idle();
     await click("New project");

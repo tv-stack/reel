@@ -14,7 +14,7 @@ import { liveViewport } from "@tv-ui/adapter-tvstack/live-viewport";
 import { motion } from "@tv-ui/adapter-tvstack/motion";
 import { overlay } from "@tv-ui/adapter-tvstack/overlay";
 import { rightClick } from "@tv-ui/adapter-tvstack/right-click";
-import { Show } from "solid-js";
+import { createEffect, Show } from "solid-js";
 import { createApi } from "./api/client.ts";
 import { createStaticApi } from "./api/static.ts";
 import { lang, readyLang, t } from "./i18n/index.ts";
@@ -97,6 +97,12 @@ async function boot(): Promise<void> {
 
   function App() {
     const device = followDevice();
+    // The preview draws its frames at the canvas's own device pixels, and again when they change
+    // (a browser zoom, another screen).
+    createEffect(
+      () => device().pixelRatio,
+      (ratio) => screen.pixelRatio.set(ratio),
+    );
     // Components read the theme once, and text its language: a switch draws the app again.
     return (
       <Show when={`${themeName()} ${lang()}`} keyed>

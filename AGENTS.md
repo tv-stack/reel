@@ -177,6 +177,21 @@ pnpm bench:reel                                                        # reel's 
   CSS pixel and the preview quality starts at 1/2 on touch and narrow screens. Swipe and inertia
   come from tv-ui's `dragScroll` and `touch` extensions, on where the device has a touch screen.
   `createPinch` and `longPress` (`ui/parts.tsx`) add two-finger zoom and pan and the layer menu.
+  **Sharp when zoomed.** The preview asks the player for the part of the video it shows at the
+  size it shows it times the screen's pixel ratio and the preview quality (`renderView` in
+  `model/view.ts`, `studio.previewView`), once the zoom, the pan or the pixel ratio has held still
+  for `VIEW_SETTLE` (120 ms, `afterSettle` from `@tv-ui/app/pixel-ratio`); meanwhile the last frame is
+  stretched. The player (`src/studio/frame.ts`, command `view`) resizes its canvas with
+  `@tv-stack/renderer/resize` and moves the root, capped by `src/shared/view.ts` (`VIEW_MAX_PIXELS`
+  3840×2160, `VIEW_MAX_SIDE` 4096; `fitView`); each captured frame carries its `view`, and the
+  preview's live texture is placed from it (`screen.view`). A pan inside the part drawn (half a pane
+  of room around what shows) draws nothing again. A pinch, Ctrl/Cmd+wheel and Safari's gesture events
+  zoom the preview around the pointer and never the page. On touch, once zoomed in, one finger pans
+  (a `pan` drag in `Preview.tsx`, unless it starts on the selected layer) and glides on (`releaseSpeed`,
+  `glideStep` in `model/view.ts`); a tap selects, a double tap on no layer fits; at fit one finger
+  drags layers as before. Captures for a thumbnail ask for the whole
+  video first. Reel's SVGs rasterize at the renderer's `ratio` (`svg.ts`), so a zoomed view draws
+  them sharp; renders and exports keep ratio 1.
   A finished export on touch waits in the export dialog for **Share** (`navigator.share` with the
   file) or **Save to device** (`lib/download.ts`). Nothing in it is a native API, so a native web
   view shell can load the same build. Its browser test is `packages/reel/test/studio-mobile.test.ts`

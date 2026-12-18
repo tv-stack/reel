@@ -1,15 +1,17 @@
 // The preview: the composition's own frames as a live texture, so tv-ui's menus and dialogs draw
 // above them, with multi-select boxes, corner resize handles (Shift preserves aspect ratio),
 // smart snap guides (Alt bypasses), and an optional safe-area overlay.
-import { createEffect, createMemo, createSignal, For, Show, untrack, type Element } from "solid-js";
-import { Box, Focusable, useBounds, useMeasureText, type HostKeyEvent, type HostNode, type HostPointerEvent } from "@tv-ui/base";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack, type Element } from "solid-js";
+import { afterSettle } from "@tv-ui/app/pixel-ratio";
+import { Box, Focusable, useBounds, useMeasureText, useReducedMotion, type HostKeyEvent, type HostNode, type HostPointerEvent } from "@tv-ui/base";
 import { createLiveSource, LiveTexture, useTheme } from "@tv-ui/component";
 import { t, type MessageKey } from "../i18n/index.ts";
 import { cell, type Cell } from "../lib/cell.ts";
 import { dragLocks, fieldState, whyLocked } from "../model/props.ts";
 import { hitTest, type Item } from "../model/scene.ts";
 import { resizeRect, SAFE_ACTION_INSET, SAFE_TITLE_INSET, snapMove, unionRects, type GuideLine, type ResizeHandle, type StageRect } from "../model/stage.ts";
-import { FIT, pan, placeOf, zoomView, type View } from "../model/view.ts";
+import { VIEW_MAX_PIXELS, VIEW_MAX_SIDE } from "../../../../packages/reel/src/shared/view.ts";
+import { FIT, glideStep, pan, PAN_GLIDE_STOP, placeOf, releaseSpeed, renderView, zoomView, type View } from "../model/view.ts";
 import type { Screen } from "../player/screen.ts";
 import type { Studio } from "../studio.ts";
 import { cursors, LINE, metrics, TOUCH, useLook } from "../theme.ts";
@@ -24,6 +26,9 @@ export interface PreviewProps {
   height: number;
   ref?: (node: HostNode) => void;
 }
+
+/** How long the preview's zoom, pan or pixel ratio holds still before the player draws it again, sharp, in ms. */
+export const VIEW_SETTLE = 120;
 
 /** Screen-pixel snap reach for smart alignment guides while dragging or resizing. */
 const SNAP_PX = 6;
@@ -40,6 +45,8 @@ const H_SPEC = { prop: "h", type: "number", min: 0 } as const;
 
 type DragMode =
   | { kind: "empty" }
+  // One finger on a zoomed preview, away from the selection: it moves the picture; a tap selects.
+  | { kind: "pan"; tap: string | null; x: number; y: number; moves: { t: number; x: number; y: number }[] }
   | {
       kind: "move";
       items: { item: Item; x: number; y: number; rect: StageRect }[];
@@ -72,6 +79,24 @@ export function Preview(props: PreviewProps): Element {
   const pane = () => ({ width: props.width, height: props.height });
   const place = createMemo(() => placeOf(props.view(), picture(), pane()));
   const placeNow = () => placeOf(props.view.now(), s.config.now() ?? { width: 1920, height: 1080 }, pane());
+  // Where the player's last frame goes: the part of the video it holds, at the place the view gives
+  // that part. While a zoom or a pan moves, that frame is stretched or moved as it is; once the view
+  // holds still for VIEW_SETTLE ms, the player draws what shows at the pane's own device pixels.
+  const shown = createMemo(() => {
+    const p = place();
+    const v = props.screen.view();
+    if (!v) return p;
+    return { x: p.x + v.x * p.scale, y: p.y + v.y * p.scale, width: v.w * p.scale, height: v.h * p.scale, scale: p.scale };
+  });
+  const sharpen = afterSettle(() => {
+    const want = renderView(placeNow(), pane(), s.config.now() ?? { width: 1920, height: 1080 }, props.screen.pixelRatio.now(), s.previewQuality.now());
+    s.previewView(want.view, want.shown);
+  }, VIEW_SETTLE);
+  createEffect(
+    () => [place(), props.screen.pixelRatio(), s.previewQuality()] as const,
+    () => sharpen(),
+  );
+  onCleanup(() => sharpen.cancel());
   const blocked = cell<string | null>(null);
   const [dragging, setDragging] = createSignal(false);
   const [guides, setGuides] = createSignal<readonly GuideLine[]>([]);
@@ -232,6 +257,7 @@ export function Preview(props: PreviewProps): Element {
       return !!o && x >= o.x && y >= o.y && x <= o.x + o.width && y <= o.y + o.height;
     },
     pinch: ({ factor, x, y, dx, dy }) => {
+      stopGlide();
       const o = origin();
       props.view.update((v) => {
         const zoomed = factor !== 1 ? zoomView(v, factor, x - o.x, y - o.y, picture(), pane()) : v;
@@ -240,8 +266,62 @@ export function Preview(props: PreviewProps): Element {
     },
   });
 
+  // A trackpad's pinch in Safari comes as gesture events, never as a wheel with Ctrl: they zoom the
+  // picture around the pointer too, and the page itself never scales.
+  if (typeof addEventListener === "function") {
+    type Gesture = UIEvent & { scale: number; clientX: number; clientY: number };
+    let last = 1;
+    const start = (e: Event) => {
+      e.preventDefault();
+      last = 1;
+    };
+    const change = (e: Event) => {
+      e.preventDefault();
+      const g = e as Gesture;
+      const factor = g.scale / (last || 1);
+      last = g.scale;
+      if (!(factor > 0) || factor === 1) return;
+      const o = pane0 ? bounds(pane0) : null;
+      if (!o || g.clientX < o.x || g.clientY < o.y || g.clientX > o.x + o.width || g.clientY > o.y + o.height) return;
+      props.view.update((v) => zoomView(v, factor, g.clientX - o.x, g.clientY - o.y, picture(), pane()));
+    };
+    addEventListener("gesturestart", start);
+    addEventListener("gesturechange", change);
+    addEventListener("gestureend", start);
+    onCleanup(() => {
+      removeEventListener("gesturestart", start);
+      removeEventListener("gesturechange", change);
+      removeEventListener("gestureend", start);
+    });
+  }
+
+  // After a one-finger pan, the picture glides on and slows down, as a page does on a phone; any
+  // press, wheel or pinch stops it. Its view settles like any other and is then drawn sharp.
+  const reduced = useReducedMotion();
+  let gliding = 0;
+  const stopGlide = () => {
+    if (gliding) cancelAnimationFrame(gliding);
+    gliding = 0;
+  };
+  const glide = (speed: { x: number; y: number }) => {
+    stopGlide();
+    if (untrack(reduced) || typeof requestAnimationFrame !== "function") return;
+    let v = speed;
+    let last = performance.now();
+    const frame = (now: number) => {
+      const step = glideStep(v, Math.min(64, Math.max(0, now - last)));
+      last = now;
+      v = step.v;
+      props.view.update((view) => pan(view, step.dx, step.dy, picture(), pane()));
+      gliding = step.done ? 0 : requestAnimationFrame(frame);
+    };
+    if (Math.hypot(v.x, v.y) >= PAN_GLIDE_STOP) gliding = requestAnimationFrame(frame);
+  };
+  onCleanup(stopGlide);
+
   const drag = createDrag<DragMode>({
     start(e) {
+      stopGlide();
       s.pause();
       blocked.set(null);
       setGuides([]);
@@ -291,6 +371,16 @@ export function Preview(props: PreviewProps): Element {
         r.w * r.h < (picture().width * picture().height) / 2;
       const item = keeps ? own : hitTest(index, at.x, at.y);
 
+      // Zoomed in on a touch screen, one finger moves the picture, unless it lands on what is
+      // selected (which it drags, as before); a tap still selects, and a double tap fits the picture.
+      if (e.pointerType === "touch" && !e.shift && props.view.now().zoom !== null && !(item && (curSel.includes(item.key) || s.selected.now() === item.key))) {
+        if (!item && e.clicks >= 2) {
+          fitView(props.view);
+          return { kind: "empty" };
+        }
+        return { kind: "pan", tap: item?.key ?? null, x: 0, y: 0, moves: [{ t: performance.now(), x: e.x, y: e.y }] };
+      }
+
       if (!item) {
         if (!e.shift) s.select(null);
         return { kind: "empty" };
@@ -327,6 +417,16 @@ export function Preview(props: PreviewProps): Element {
     },
     move(on, dx, dy, e) {
       if (on.kind === "empty") return;
+      if (on.kind === "pan") {
+        const ddx = dx - on.x;
+        const ddy = dy - on.y;
+        on.x = dx;
+        on.y = dy;
+        on.moves.push({ t: performance.now(), x: e.x, y: e.y });
+        if (on.moves.length > 8) on.moves.shift();
+        props.view.update((v) => pan(v, ddx, ddy, picture(), pane()));
+        return;
+      }
       const p = placeNow();
       const stage = picture();
 
@@ -409,13 +509,20 @@ export function Preview(props: PreviewProps): Element {
     },
     // A finger held on a layer opens its menu.
     longPress(on, e) {
-      if (on.kind !== "move" || !layerMenu) return;
+      const key = on.kind === "move" ? on.clickedKey : on.kind === "pan" ? on.tap : null;
+      if (!key || !layerMenu) return;
       const o = origin();
-      layerMenu.show(on.clickedKey, { x: o.x + e.x, y: o.y + e.y });
+      layerMenu.show(key, { x: o.x + e.x, y: o.y + e.y });
     },
     end(on, moved, canceled) {
       setDragging(false);
       setGuides([]);
+      if (on.kind === "pan") {
+        if (canceled) return;
+        if (!moved) s.select(on.tap);
+        else glide(releaseSpeed(on.moves, performance.now()));
+        return;
+      }
       if (canceled) {
         s.cancelDraft();
         return;
@@ -460,6 +567,7 @@ export function Preview(props: PreviewProps): Element {
   };
 
   const onWheel = ({ dx, dy, zoom, event }: WheelMove) => {
+    stopGlide();
     if (zoom) {
       const at = origin();
       props.view.update((v) => zoomView(v, Math.exp(-dy * 0.01), (event?.x ?? 0) - at.x, (event?.y ?? 0) - at.y, picture(), pane()));
@@ -497,9 +605,9 @@ export function Preview(props: PreviewProps): Element {
       style={{ color: look.canvas, $hover: {} }}
     >
       <WheelArea width={props.width} height={props.height} onWheel={onWheel} />
-      <Dots width={props.width} height={props.height} color={look.dot} />
+      <Dots width={props.width} height={props.height} color={look.dot} ratio={props.screen.pixelRatio()} />
       <Box x={place().x} y={place().y} width={place().width} height={place().height} color={look.picture} border={{ width: LINE, color: look.frame, offset: 0 }} />
-      <LiveTexture source={props.screen.source} x={place().x} y={place().y} width={place().width} height={place().height} fit="fill" />
+      <LiveTexture source={props.screen.source} x={shown().x} y={shown().y} width={shown().width} height={shown().height} fit="fill" />
 
       <Show when={s.safeArea()}>
         <SafeAreaOverlay
@@ -507,6 +615,7 @@ export function Preview(props: PreviewProps): Element {
           y={place().y}
           width={place().width}
           height={place().height}
+          ratio={props.screen.pixelRatio()}
           actionColor={look.safeAction}
           titleColor={look.safeTitle}
           backingColor={look.picture}
@@ -604,15 +713,16 @@ export function Preview(props: PreviewProps): Element {
  * Title-safe (80%) and action-safe (90%) 1px dashed guides drawn into a single live texture over
  * the preview picture (falls back to 1px hairline boxes when OffscreenCanvas is unavailable).
  */
-function SafeAreaOverlay(props: { x: number; y: number; width: number; height: number; actionColor: string; titleColor: string; backingColor: string }): Element {
+function SafeAreaOverlay(props: { x: number; y: number; width: number; height: number; ratio: number; actionColor: string; titleColor: string; backingColor: string }): Element {
   const source = createLiveSource(null);
   const [drawn, setDrawn] = createSignal(false, { ownedWrite: true });
-  const ratio = typeof devicePixelRatio === "number" ? devicePixelRatio : 1;
 
   createEffect(
-    () => ({ width: Math.max(1, Math.round(props.width)), height: Math.max(1, Math.round(props.height)), action: props.actionColor, title: props.titleColor, backing: props.backingColor }),
+    () => ({ width: Math.max(1, Math.round(props.width)), height: Math.max(1, Math.round(props.height)), ratio: props.ratio, action: props.actionColor, title: props.titleColor, backing: props.backingColor }),
     (want) => {
       if (typeof OffscreenCanvas === "undefined") return;
+      // The device's pixels, but never a canvas past the view's cap (a picture zoomed in far).
+      const ratio = Math.min(want.ratio, Math.sqrt(VIEW_MAX_PIXELS / (want.width * want.height)), VIEW_MAX_SIDE / Math.max(want.width, want.height));
       const cw = Math.max(1, Math.round(want.width * ratio));
       const ch = Math.max(1, Math.round(want.height * ratio));
       const canvas = new OffscreenCanvas(cw, ch);
@@ -689,15 +799,15 @@ const DOT_TILE = 256;
  * The preview's backdrop: a 1px dot every 14 pixels, drawn once into a canvas a little larger than
  * the pane and shown as one live texture, so a technical grid costs one node and one upload.
  */
-function Dots(props: { width: number; height: number; color: string }): Element {
+function Dots(props: { width: number; height: number; color: string; ratio: number }): Element {
   const source = createLiveSource(null);
-  const [size, setSize] = createSignal({ width: 0, height: 0 }, { ownedWrite: true });
-  const ratio = typeof devicePixelRatio === "number" ? devicePixelRatio : 1;
+  const [size, setSize] = createSignal({ width: 0, height: 0, ratio: 0 }, { ownedWrite: true });
   createEffect(
-    () => ({ width: props.width, height: props.height }),
+    () => ({ width: props.width, height: props.height, ratio: props.ratio }),
     (want) => {
       const have = untrack(size);
-      if (want.width <= have.width && want.height <= have.height) return;
+      const ratio = want.ratio;
+      if (want.width <= have.width && want.height <= have.height && ratio === have.ratio) return;
       if (typeof OffscreenCanvas === "undefined") return;
       const width = Math.max(have.width, Math.ceil(want.width / DOT_TILE) * DOT_TILE);
       const height = Math.max(have.height, Math.ceil(want.height / DOT_TILE) * DOT_TILE);
@@ -709,7 +819,7 @@ function Dots(props: { width: number; height: number; color: string }): Element 
       for (let y = DOT_STEP / 2; y < height; y += DOT_STEP)
         for (let x = DOT_STEP / 2; x < width; x += DOT_STEP) g.fillRect(Math.round(x * ratio), Math.round(y * ratio), dot, dot);
       source.update(canvas);
-      setSize({ width, height });
+      setSize({ width, height, ratio });
     },
   );
   return (

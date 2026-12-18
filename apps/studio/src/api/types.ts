@@ -2,7 +2,7 @@
 // (packages/reel/src/studio/protocol.ts); the rest mirrors src/node/studio in packages/reel.
 import type { AudioTrackSnapshot, NodeSnapshot, StudioConfig } from "../../../../packages/reel/src/studio/protocol.ts";
 
-export type { AudioTrackSnapshot, NodePropsSnapshot, NodeSnapshot, PlayerMessage, Rect, SceneSnapshot, StudioCommand, StudioConfig } from "../../../../packages/reel/src/studio/protocol.ts";
+export type { AudioTrackSnapshot, NodePropsSnapshot, NodeSnapshot, PlayerMessage, PreviewView, Rect, SceneSnapshot, StudioCommand, StudioConfig } from "../../../../packages/reel/src/studio/protocol.ts";
 
 /** An error the server or the player reports, with its place in the source when known. */
 export interface ReelProblem {

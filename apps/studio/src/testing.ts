@@ -2,7 +2,7 @@
 // project's scene.ts is JSON (each layer's props), so a patch is a real edit of its text with a real
 // etag, and data.json holds the props a layer takes from data.
 import { ApiError, type StudioApi } from "./api/client.ts";
-import type { CompositionInfo, CreateCompositionRequest, EasingSpec, KeyframeTrack, PatchOp, PatchResult, PropBinding, RenderJob, RenderRequest, Scene, SceneSnapshot, StudioEvent } from "./api/types.ts";
+import type { CompositionInfo, CreateCompositionRequest, EasingSpec, KeyframeTrack, PatchOp, PatchResult, PreviewView, PropBinding, RenderJob, RenderRequest, Scene, SceneSnapshot, StudioEvent } from "./api/types.ts";
 import { data, literal, node, scene } from "./model/testing.ts";
 import type { AudioEngine } from "./player/audio.ts";
 import type { openPlayer as OpenPlayer, Player } from "./player/bridge.ts";
@@ -34,6 +34,8 @@ export function fakeProject(source: Source, dataFile: Record<string, unknown> = 
   const renderRequests: RenderRequest[] = [];
   const drawn: number[] = [];
   const overrides: unknown[] = [];
+  /** The views the preview asked the player for (a zoomed preview: the part shown, at its size). */
+  const views: PreviewView[] = [];
   /** The options each player was opened with (the preview's scale). */
   const playerOptions: { scale?: number; props?: Record<string, unknown> }[] = [];
   const opened: string[] = [];
@@ -208,10 +210,12 @@ export function fakeProject(source: Source, dataFile: Record<string, unknown> = 
   const openPlayer: typeof OpenPlayer = async (_url, _version, events, given = {}) => {
     playerOptions.push(given);
     let last = 0;
+    let shown: PreviewView | undefined;
     const draw = (frame: number) => {
       last = frame;
       drawn.push(frame);
-      queueMicrotask(() => events.onFrame({ close() {} } as ImageBitmap, frame));
+      const at = shown;
+      queueMicrotask(() => events.onFrame({ close() {} } as ImageBitmap, frame, at));
     };
     const player: Player = {
       config: build().config,
@@ -222,6 +226,11 @@ export function fakeProject(source: Source, dataFile: Record<string, unknown> = 
       },
       clear() {
         overrides.push("clear");
+        draw(last);
+      },
+      view(next) {
+        shown = next;
+        views.push(next);
         draw(last);
       },
       inspect: async () => build() as unknown as SceneSnapshot,
@@ -252,6 +261,7 @@ export function fakeProject(source: Source, dataFile: Record<string, unknown> = 
     failCreate: (err: ApiError | null) => void (createError = err),
     overrides,
     playerOptions,
+    views,
     opened,
     copied,
     drawn,

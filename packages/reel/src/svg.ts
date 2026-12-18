@@ -222,7 +222,7 @@ export function arcPath(cx: number, cy: number, r: number, start: number, end: n
 
 /**
  * After every pose, points `node` at the raster of `markup()` at the size it is drawn at (its
- * size times the scales of it and its parents, rounded up to a step). `null`: nothing to draw.
+ * size times the scales of it and its parents and the canvas's pixel ratio, rounded up to a step). `null`: nothing to draw.
  */
 export function follow(stage: Stage, node: Node, markup: () => string | null): void {
   stage.onFrame(() => {
@@ -232,7 +232,8 @@ export function follow(stage: Stage, node: Node, markup: () => string | null): v
       node.src = null;
       return;
     }
-    let s = 1;
+    // The canvas's pixels per composition pixel too (1 in a render; more in a zoomed studio preview).
+    let s = stage.renderer.ratio || 1;
     for (let n: Node | null = node; n; n = n.parent) s *= n.scale;
     // Steps of 2^(1/4): a zoom from 1 to 2 rasterizes at most four sizes.
     const step = s > 1 ? 2 ** (Math.ceil(Math.log2(s) * 4 - 1e-9) / 4) : 1;

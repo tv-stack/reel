@@ -29,7 +29,11 @@ ngay ở khung xem trước. Không có file dự án riêng. Nếu chỉ cần 
   nguyên tỉ lệ rộng/cao). Khi kéo hoặc đổi cỡ, **đường căn thông minh** tự bắt vào tâm khung, mép khung
   và các lớp khác bằng đường 1px màu xanh (giữ `Alt`/`Option` để tạm bỏ bắt dính). Bật **khung vùng
   an toàn** (`G` hoặc nút trên thanh điều khiển) để xem khung hành động 90% và khung chữ 80%. Khi đã
-  phóng to, con lăn di chuyển hình; chụm hai ngón hoặc `ctrl` cùng con lăn để phóng to, thu nhỏ.
+  phóng to, con lăn di chuyển hình; chụm hai ngón (trên màn hình hoặc bàn di chuột) hoặc `ctrl` hay `⌘`
+  cùng con lăn để phóng to, thu nhỏ quanh con trỏ; bản thân trang không bao giờ phóng to. Trong lúc
+  phóng, khung cuối được kéo giãn; khi dừng tay, trình phát vẽ lại phần đang hiện theo đúng điểm ảnh
+  của màn hình, nên chữ, đường kẻ và SVG luôn sắc nét ở mọi mức phóng (tối đa 3840×2160 điểm ảnh mỗi
+  lần). Nó cũng vẽ lại khi tỉ lệ điểm ảnh của màn hình đổi (phóng to trình duyệt, chuyển màn hình).
   **Chất lượng xem trước** trên thanh điều khiển (**Đầy đủ**, **1/2**, **1/4**) vẽ hình với ít điểm ảnh
   hơn cho composition nặng (làm mờ, nhiều ảnh, video lồng): trình phát mở lại ở tỉ lệ đó, đúng khung
   đang xem. Chọn, kéo, đổi cỡ và bắt dính vẫn tính theo điểm ảnh gốc của video, nên giá trị ghi vào mã
@@ -253,7 +257,10 @@ Studio chạy được trên điện thoại hoặc máy tính bảng ngay trong
 - **Trên máy tính bảng** (600 đến 1024 px) khung xem trước, thanh phát và dòng thời gian ở bên trái,
   một cột bảng ở bên phải, đổi bằng các thẻ của nó.
 - **Cảm ứng:** kéo một lớp bằng một ngón; chụm hai ngón để phóng to khung xem trước hoặc dòng thời
-  gian, và di hai ngón để kéo khung nhìn; kéo clip, hai đầu clip và khung hình chính, chúng bám vào
+  gian, và di hai ngón để kéo khung nhìn. Khi khung xem trước đã phóng to, một ngón cũng kéo hình (thả
+  tay thì hình còn trôi thêm một chút), trừ khi bắt đầu trên lớp đang chọn, lúc đó nó kéo lớp; chạm
+  một lần vẫn chọn lớp, chạm hai lần vào chỗ trống thì hình vừa khung. Khi hình vừa khung, một ngón
+  vẫn như trước; ngoài khung xem trước, vuốt vẫn cuộn như thường; kéo clip, hai đầu clip và khung hình chính, chúng bám vào
   đầu phát, điểm đánh dấu và các clip khác; vuốt danh sách, bảng và mã để cuộn. Nhấn giữ một lớp (ở
   khung xem trước, bảng lớp hoặc dòng thời gian) mở trình đơn của nó: hiện hoặc ẩn, cắt, xem trong
   mã, xóa, và ở dòng thời gian khóa và tắt tiếng track. Mọi nút đều ít nhất 44 px cho ngón tay.

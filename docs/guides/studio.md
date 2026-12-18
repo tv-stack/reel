@@ -27,7 +27,11 @@ is no project file. For a plain player without the editor, use [`reel preview`](
   the width/height aspect ratio). While dragging or resizing, **smart snap guides** catch stage edges,
   stage center, and sibling edges/centers with 1px blue alignment lines (hold `Alt`/`Option` to bypass).
   Toggle the **safe area** overlay (`G` or transport button) to show 90% action-safe and 80% title-safe
-  guides. The wheel moves the picture once it is zoomed, and a pinch or `ctrl` with the wheel zooms it.
+  guides. The wheel moves the picture once it is zoomed, and a pinch (a finger's or a trackpad's) or
+  `ctrl` or `⌘` with the wheel zooms it around the pointer; the page itself never zooms. While you
+  zoom, the last frame is stretched; once you stop, the player draws the part that shows at the
+  screen's own pixels, so text, lines and SVGs stay sharp at any zoom (up to 3840×2160 pixels at
+  once). It draws again when the screen's pixel ratio changes too (a browser zoom, another screen).
   The **preview quality** in the transport bar (**Full**, **1/2**, **1/4**) draws the picture with
   fewer pixels, for heavy compositions (blurs, many images, video clips): the player opens again at
   that scale on the same frame. Selection, drags, resizes and snapping still work in the video's own
@@ -255,7 +259,10 @@ The studio works on a phone or a tablet in its browser, with the same projects a
 - **On a tablet** (600 to 1024 px) the preview, transport and timeline are on the left and one panel
   column is on the right, switched by its tabs.
 - **Touch:** drag a layer with one finger; pinch with two to zoom the preview or the timeline, and
-  move two fingers to pan; drag clips, their ends and keyframes, which snap to the playhead, markers
+  move two fingers to pan. Once the preview is zoomed in, one finger moves the picture too (it glides
+  on when you let go), unless it starts on the selected layer, which it drags; a tap still selects a
+  layer and a double tap away from the layers fits the picture. At fit, one finger works as before;
+  outside the preview, swipes scroll as always; drag clips, their ends and keyframes, which snap to the playhead, markers
   and other clips; swipe lists, panels and code to scroll. A long press on a layer (in the preview,
   the layers or the timeline) opens its menu: show or hide, split, show in the code, delete, and on
   the timeline lock and mute its track. Every control is at least 44 px for a finger.

@@ -512,6 +512,30 @@ test("the preview quality opens the player again at that scale and keeps the fra
   await p.settle();
 });
 
+test("a zoomed preview asks the player for the part it shows, once, and again after the player opens anew", async () => {
+  const p = await opened();
+  const s = p.studio;
+  await p.settle();
+  const part = { x: 400, y: 200, w: 900, h: 500, scale: 2.5 };
+  s.previewView(part, { x: 600, y: 300, w: 400, h: 250 });
+  await p.settle();
+  expect(p.views).toEqual([part]);
+  // A pan within the part drawn at the same scale draws nothing again.
+  s.previewView({ ...part, x: 410 }, { x: 610, y: 300, w: 400, h: 250 });
+  await p.settle();
+  expect(p.views).toHaveLength(1);
+  // Another scale (a zoom, another pixel ratio) does.
+  s.previewView({ ...part, scale: 3 }, { x: 600, y: 300, w: 400, h: 250 });
+  await p.settle();
+  expect(p.views.at(-1)).toEqual({ ...part, scale: 3 });
+  // A new player (the preview's quality) gets the view the preview wants.
+  const before = p.views.length;
+  s.setPreviewQuality(0.5);
+  await p.settle();
+  expect(p.views.length).toBe(before + 1);
+  expect(p.views.at(-1)).toEqual({ ...part, scale: 3 });
+});
+
 test("public files resolve against the composition's player folder; the player's own sources do not", async () => {
   const p = await opened();
   const s = p.studio;

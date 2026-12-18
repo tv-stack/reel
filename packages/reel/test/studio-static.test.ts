@@ -209,7 +209,8 @@ export default defineComposition({
     );
     const input = new Input({ source: new BufferSource(Buffer.from(base64, "base64")), formats: ALL_FORMATS });
     expect((await input.getPrimaryVideoTrack())?.codec).toBe("avc");
-    expect((await input.getPrimaryAudioTrack())?.codec).toBe("aac");
+    // AAC where the browser has an AAC encoder (not Chromium on Linux), else Opus, as in `reel render`.
+    expect(["aac", "opus"]).toContain((await input.getPrimaryAudioTrack())?.codec);
   });
 
   it("ran without an error on the page", () => expect(errors).toEqual([]));

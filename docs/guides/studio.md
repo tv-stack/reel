@@ -203,8 +203,8 @@ The studio also runs as a static site, with no `reel studio` behind it
   Solid and React, and files of the project; any other package is a bundle error at its line.
 - Every edit (dragging, the inspector, keyframes and easing, split, markers, input props, presets,
   saved code) is written into the project in the browser, with undo.
-- **Export** makes the same files in the page with WebCodecs: MP4 (H.264, AAC), WebM (VP9 with
-  alpha, Opus), GIF, PNG frames (as a zip), a still and a sheet, with progress and stop, and
+- **Export** makes the same files in the page with WebCodecs: MP4 (H.264, AAC, or Opus where the
+  browser has no AAC encoder), WebM (VP9 with alpha, Opus), GIF, PNG frames (as a zip), a still and a sheet, with progress and stop, and
   downloads them. Frames are drawn by the same page runtime as `reel render`.
 
 What stays local: `reel check`'s report, hardware encoding and `--deterministic` renders, and files

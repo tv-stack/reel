@@ -203,8 +203,8 @@ dựng nó). Mọi thứ ở trên đều chạy được ở đó, trên các d
   con, Solid và React, và các tệp của dự án; gói khác là lỗi đóng gói ở đúng dòng đó.
 - Mọi chỉnh sửa (kéo, bảng thuộc tính, khung hình chính và gia tốc, cắt, đánh dấu, prop đầu vào,
   mẫu, mã đã lưu) được ghi vào dự án trong trình duyệt, có hoàn tác.
-- **Xuất** tạo cùng các tệp ngay trong trang bằng WebCodecs: MP4 (H.264, AAC), WebM (VP9 có alpha,
-  Opus), GIF, khung PNG (trong một tệp zip), ảnh tĩnh và bảng khung, có tiến độ và nút dừng, rồi tải
+- **Xuất** tạo cùng các tệp ngay trong trang bằng WebCodecs: MP4 (H.264, AAC, hoặc Opus khi trình
+  duyệt không có bộ mã hóa AAC), WebM (VP9 có alpha, Opus), GIF, khung PNG (trong một tệp zip), ảnh tĩnh và bảng khung, có tiến độ và nút dừng, rồi tải
   về. Khung hình được vẽ bằng cùng runtime trang như `reel render`.
 
 Những gì vẫn cần máy: báo cáo của `reel check`, mã hóa phần cứng và render `--deterministic`, và

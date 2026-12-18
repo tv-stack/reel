@@ -166,6 +166,14 @@ pnpm bench:reel                                                        # reel's 
   `frame`, `hairline`, `accent`, `selection`, ...) in `looks`, read with `useLook()`, and the sizes, cursors and bordered field (`metrics`, `cursors`, `fieldStyle`) all in `src/theme.ts`; `apps/studio/DESIGN.md` is the design system's specification. Rules of
   the app: tv-ui components only (no DOM layer), no scale on focus, colors from the theme, every
   string through `t()` in both languages, and no signal written while a component is set up.
+  Anything added follows Studio's own style exactly (`apps/studio/DESIGN.md`, "Rules") and never
+  falls back to a tv-ui default where Studio differs: radius 0 (tv-ui caps round shapes at
+  `radius.full`, so its pills, knobs, thumbs and dots are square too), 1px borders, hover changes
+  the background with no ring (a `Focusable`'s fill goes through `style`, so the theme's hover
+  reaches it; a destructive menu entry takes `destructive: true`), icons not characters, the pointer
+  cursor on actions (`grab`/`grabbing` on a drag pill), only `metrics`, `theme.spacing` and
+  `theme.typography` for sizes, no one-off literals; a gap in a tv-ui component is fixed in tv-ui.
+  Compare screenshots with the existing screens (desktop and a 390x844 phone) before a PR.
   Its browser test is `packages/reel/test/studio-app.test.ts`; `pnpm test` skips it when the app is
   not built.
   **Phones and tablets.** The same build lays out by the stage's width (`formFactor`: phone under

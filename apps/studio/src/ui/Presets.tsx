@@ -92,7 +92,7 @@ function PresetRow(props: { preset: Preset; width: number; disabled: boolean; on
       style={{ radius: theme.radius.sm, color: CLEAR, alpha: 1, $hover: { color: c.muted }, $focus: { color: c.focus }, $disabled: { alpha: 0.4 } }}
     >
       <Box width={THUMB.width + 2 * LINE} height={THUMB.height + 2 * LINE} color={c.muted} border={{ width: LINE, color: look.frame }} clip>
-        <Image x={LINE} y={LINE} width={THUMB.width} height={THUMB.height} src={presetThumb(props.preset.id)} fit="cover" radius={0} color={c.muted} alt={name()} />
+        <Image x={LINE} y={LINE} width={THUMB.width} height={THUMB.height} src={presetThumb(props.preset.id)} fit="cover" radius={theme.radius.sm} color={c.muted} alt={name()} />
       </Box>
       <Box width={text()} direction="column" gap={2}>
         <Label width={text()} color={c.foreground}>{name()}</Label>

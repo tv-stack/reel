@@ -112,8 +112,10 @@ Sizes come from tv-ui's desktop scale: `sm` 12/16 (rows, labels), `md` 14/20 (bo
 ## Geometry
 
 - **Radius:** `radius.sm`, `md`, `lg` and `full` are all 0. Write `theme.radius.sm` where a style
-  needs a radius; a `Box` with none is already square.
-- **Scrollbars:** 6px thin rounded pill thumbs (`thickness: 6`, `hoverThickness: 6`, `minThumb: 32`)
+  needs a radius (`theme.radius.full` for what tv-ui draws round: a thumb, a knob, a dot); a `Box`
+  with none is already square. tv-ui caps every round shape at `radius.full` (`roundRadius`), so
+  its pills, knobs, thumbs, dots, toasts' bars and menus are square here too.
+- **Scrollbars:** 6px thin square thumbs (`thickness: 6`, `hoverThickness: 6`, `minThumb: 32`)
   on a transparent track (`#00000000`). Hover changes the thumb color only (`#ffffff33` → `#ffffff66`
   dark, `#0000002e` → `#00000059` light) and never widens the bar. A bar never draws over content:
   a list whose rows reach the pane's edge (layers, assets, files, the code's file list) is
@@ -139,6 +141,7 @@ Sizes come from tv-ui's desktop scale: `sm` 12/16 (rows, labels), `md` 14/20 (bo
 | Rest | Muted fill, a 1px `border` |
 | Hover | The fill tints (`muted` or `secondary`) or the border turns `mutedForeground`. No ring, no scale |
 | Pressed | The hover color |
+| Destructive (Delete in a menu) | Text in `destructive`; hovered, a faint `destructive` fill (`destructive: true` on the menu entry) |
 | Keyboard focus | A 1px `ring` (blue) border; a focused button fills with `focus` |
 | Selected | `look.accent` frame, `look.selection` fill |
 | Disabled | Alpha 0.4, the default cursor |
@@ -157,11 +160,14 @@ fields, number fields and the code editor alike (`caret: { width: LINE, color: f
 | The timeline ruler, a clip's ends, a number field's value | `ew-resize` (`cursors.scrub`) |
 | Splitters between side-by-side panes / stacked panes | `col-resize` / `row-resize` (from tv-ui) |
 | Dragging a layer in the preview | `grabbing` (`cursors.drag`) |
+| A dialog's or sheet's drag pill (its strip above the title) | `grab`, `grabbing` while it drags, `grab` again once let go (from tv-ui's `dragToClose`) |
 | Corner resize handles on the preview selection box | `nwse-resize` / `nesw-resize` (`cursors.nwse` / `cursors.nesw`) |
 | Disabled controls, empty space | `default` (`cursors.idle`) |
 
 Pressable controls show `pointer` from the host on their own; set `cursor` only where a target
-means something else.
+means something else. Every action has a hover look: a `Focusable` gives its fill through `style`
+(never a bare `color` prop), so the theme's hover tint reaches it, or sets its own `$hover` (a
+background change, never a ring); swatches and thumbnails sit in a cell whose background changes.
 
 ## Iconography
 
@@ -273,7 +279,13 @@ and **Mute** (locked tracks prevent drag/trim/split; muted audio tracks silence 
 layer tracks hide preview output without touching source). Audio clips draw decoded monochrome/accent
 waveforms (`look.waveform` / `look.waveformActive`) in one live texture per clip. Named cue markers
 sit on the ruler in semantic theme colors (`accent`, `warning`, `destructive`, `success`) with
-click-to-seek and inline rename/recolor/delete.
+click-to-seek and inline rename/recolor/delete. A double click on a flag (or on the ruler, which adds
+one) opens the marker's popup: a `look.card` box with a 1px `look.frame` border, `spacing.xs` inside
+and between its two rows, the name's field (its label inside the frame) over one row of
+`metrics.icon` cells (the four colors, Delete and Close), the field as wide as the row. It sits under
+the ruler beside the marker, on the side that leaves the playhead clear (`markerPopupPlace` in
+`model/time.ts`), so the ruler, the flag and the playhead stay in sight; where neither side has room
+(a phone) it spans the pane at its bottom.
 
 ### Keyframe tracks
 
@@ -414,8 +426,17 @@ worker keeps the app shell, so it opens with no network.
 
 ## Rules
 
-- Colors, radii and line widths come from the theme, `useLook()` or `LINE`. A literal color is
-  allowed only for what the user makes (a new layer's color, the color picker's swatches).
+- **The app's own style, always.** Anything added follows this design system exactly and never
+  falls back to a tv-ui default where Studio differs: radius 0, 1px borders, hover changes the
+  background with no outer ring, icons (never characters) on buttons, the pointer cursor on
+  actions, and the sizes and type of `metrics`, `theme.spacing` and `theme.typography`. When a tv-ui
+  component draws its own default (a round pill, a menu item with no hover), fix it in tv-ui so the
+  theme reaches it, not with a one-off override here.
+- Colors, radii, line widths and sizes come from the theme, `useLook()`, `metrics` or `LINE`; no
+  one-off literal values. A literal color is allowed only for what the user makes (a new layer's
+  color, the color picker's swatches).
+- Before a change to the UI goes out, compare its screenshots with the existing screens (desktop and
+  a 390x844 phone) and fix what does not match.
 - tv-ui components only; no DOM layer.
 - No scale on focus or hover; no shadows.
 - Every control a finger presses is at least 44px on touch (`metrics.icon`, `metrics.row`).

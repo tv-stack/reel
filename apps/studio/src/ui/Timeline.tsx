@@ -12,7 +12,7 @@ import { cell, isBoolean, stored, type Cell } from "../lib/cell.ts";
 import { keyframeFrame, keyframeFrames, keyframeRange, sameKeyframe, timelineRows, trackKeyOf, type KeyframeRef, type KeyframeRow, type TimelineRow } from "../model/keyframes.ts";
 import { clipLocks } from "../model/props.ts";
 import { buildTracks, snapPoints, type Clip, type Item, type Track } from "../model/scene.ts";
-import { clamp, clampScroll, fitZoom, follow, moveSpan, nearest, tickLabel, ticks, trimEnd, trimStart, zoomAt, type Edit, type MarkerColor, type Span, type TimelineMarker } from "../model/time.ts";
+import { clamp, clampScroll, fitZoom, follow, markerPopupPlace, moveSpan, nearest, tickLabel, ticks, trimEnd, trimStart, zoomAt, type Edit, type MarkerColor, type Span, type TimelineMarker } from "../model/time.ts";
 import { sampleWaveform, type WaveformData } from "../player/audio.ts";
 import { createThumbnail } from "../lib/thumbnails.ts";
 import type { Studio } from "../studio.ts";
@@ -724,58 +724,69 @@ export function Timeline(props: { studio: Studio; view: TimelineView; width: num
       </Box>
 
       <Show when={editingMarker()}>
-        {(m) => (
-          <Box
-            x={Math.min(Math.max(labels() + 4, labels() + Math.round(m().frame * zoom() - scroll()) - 10), Math.max(labels() + 4, props.width - 280))}
-            y={RULER + 2}
-            width={Math.min(272, Math.max(180, props.width - labels() - 8))}
-            height={32}
-            direction="row"
-            align="center"
-            gap={4}
-            padding={[0, 6]}
-            color={look.card}
-            border={{ width: LINE, color: look.frame }}
-          >
-            <Input
-              size="sm"
-              width={112}
-              label={t("markerName")}
-              value={m().label}
-              onValueChange={(v) => s.updateMarker(m().id, { label: v })}
-              onSubmit={() => setEditingMarkerId(null)}
-            />
-            <HostList orientation="horizontal" scroll="none" gap={3} align="center">
-              <For each={MARKER_COLORS}>
-                {(col) => (
-                  <Focusable
-                    width={14}
-                    height={14}
-                    cursor={cursors.action}
-                    label={`${t("markerColor")}: ${col}`}
-                    onPress={() => s.updateMarker(m().id, { color: col })}
-                    style={{
-                      color: markerColorOf(col),
-                      border: { width: LINE, color: m().color === col ? c.foreground : look.frame },
-                      $hover: { border: { width: LINE, color: c.foreground } },
-                      $focus: { border: { width: LINE, color: c.ring } },
-                    }}
-                  />
-                )}
-              </For>
-            </HostList>
-            <IconButton
-              size={22}
-              icon={trash2}
-              label={t("markerDelete")}
-              onPress={() => {
-                s.removeMarker(m().id);
-                setEditingMarkerId(null);
-              }}
-            />
-            <IconButton size={22} icon={closeIcon} label={t("close")} onPress={() => setEditingMarkerId(null)} />
-          </Box>
-        )}
+        {(m) => {
+          // Sizes from the theme: one row of icon-sized cells (four colors, delete, close) under the
+          // name's field, the field as wide as the row, the frame `spacing.xs` around both.
+          const gap = theme.spacing.xs;
+          const swatch = metrics.icon;
+          const inner = MARKER_COLORS.length * swatch + 2 * swatch + (MARKER_COLORS.length + 1) * gap;
+          const sm = theme.typography.sm;
+          const width = inner + 2 * gap + 2 * LINE;
+          const height = sm.lineHeight + gap + (sm.lineHeight + 2 * gap) + gap + swatch + 2 * gap + 2 * LINE;
+          const place = () => {
+            const lane = labels() + 1;
+            // A lane narrower than the popup (a phone): the whole pane.
+            const from = width > props.width - lane ? 0 : lane;
+            return markerPopupPlace({ left: from, right: props.width, top: RULER, bottom: props.height, markerX: lane + Math.round(m().frame * zoom() - scroll()), playX: lane + Math.round(playX()), width, height, gap });
+          };
+          return (
+            <Box
+              x={place().x}
+              y={place().y}
+              width={width}
+              height={height}
+              direction="column"
+              gap={gap}
+              padding={gap}
+              color={look.card}
+              border={{ width: LINE, color: look.frame }}
+            >
+              <Input size="sm" width={inner} label={t("markerName")} value={m().label} onValueChange={(v) => s.updateMarker(m().id, { label: v })} onSubmit={() => setEditingMarkerId(null)} />
+              <HostList orientation="horizontal" scroll="none" width={inner} height={swatch} gap={gap} align="center">
+                <For each={MARKER_COLORS}>
+                  {(col) => (
+                    <Focusable
+                      width={swatch}
+                      height={swatch}
+                      justify="center"
+                      align="center"
+                      cursor={cursors.action}
+                      label={`${t("markerColor")}: ${col}`}
+                      onPress={() => s.updateMarker(m().id, { color: col })}
+                      style={{ radius: theme.radius.sm, color: CLEAR, $hover: { color: c.muted }, $focus: { color: c.focus } }}
+                    >
+                      <Box
+                        width={Math.round(swatch * 0.6)}
+                        height={Math.round(swatch * 0.6)}
+                        color={markerColorOf(col)}
+                        border={{ width: LINE, color: m().color === col ? c.foreground : look.frame }}
+                      />
+                    </Focusable>
+                  )}
+                </For>
+                <IconButton
+                  icon={trash2}
+                  label={t("markerDelete")}
+                  onPress={() => {
+                    s.removeMarker(m().id);
+                    setEditingMarkerId(null);
+                  }}
+                />
+                <IconButton icon={closeIcon} label={t("close")} onPress={() => setEditingMarkerId(null)} />
+              </HostList>
+            </Box>
+          );
+        }}
       </Show>
     </Focusable>
   );
@@ -823,6 +834,7 @@ export function clipPicture(clip: Clip, assetUrl: (src: string) => string | null
  * along the clip as a strip, under the name. Each is a tv-ui Image of the same address (one decode).
  */
 function ClipThumbs(props: { src: string; width: number; tile: number }): Element {
+  const theme = useTheme();
   const look = useLook();
   const count = () => Math.max(1, Math.min(MAX_THUMBS, Math.floor((props.width - 3) / (props.tile + 1))));
   return (
@@ -835,7 +847,7 @@ function ClipThumbs(props: { src: string; width: number; tile: number }): Elemen
             height={THUMB_H}
             src={props.src}
             fit="cover"
-            radius={0}
+            radius={theme.radius.sm}
             color={look.frame}
             alpha={i() === 0 ? 1 : 0.28}
           />

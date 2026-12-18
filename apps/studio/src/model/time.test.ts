@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { audioProps, clampScroll, follow, moveSpan, packLanes, splitAudioProps, splitSpan, stepFrame, tickSteps, ticks, timecode, trimEnd, trimStart, zoomAt, MAX_ZOOM } from "./time.ts";
+import { audioProps, clampScroll, markerPopupPlace, follow, moveSpan, packLanes, splitAudioProps, splitSpan, stepFrame, tickSteps, ticks, timecode, trimEnd, trimStart, zoomAt, MAX_ZOOM } from "./time.ts";
 
 test("time codes count minutes, seconds and frames", () => {
   expect(timecode(0, 30)).toBe("0:00:00");
@@ -84,4 +84,19 @@ test("splitSpan and splitAudioProps cut clips strictly inside their span and adv
     first: { duration: 1, fadeOut: null },
     second: { src: "/m.mp3", from: 60, trimStart: 2, duration: 2, volume: 0.8, fadeOut: 1, playbackRate: 1.5 },
   });
+});
+
+test("a marker's popup sits under the ruler beside the marker, on the side that leaves the playhead clear; with no room on either side, at the pane's bottom", () => {
+  const pane = { left: 100, right: 1000, top: 24, bottom: 300, width: 200, height: 70, gap: 4 };
+  // Right of the marker by default, under the ruler.
+  expect(markerPopupPlace({ ...pane, markerX: 300, playX: 150 })).toEqual({ x: 304, y: 28 });
+  // The playhead would be under it on the right: the left.
+  expect(markerPopupPlace({ ...pane, markerX: 500, playX: 600 })).toEqual({ x: 296, y: 28 });
+  // No room on the right: the left.
+  expect(markerPopupPlace({ ...pane, markerX: 900, playX: 150 })).toEqual({ x: 696, y: 28 });
+  // Both sides would cover the playhead: the right still, the playhead's head is in the ruler.
+  expect(markerPopupPlace({ ...pane, left: 100, right: 720, markerX: 500, playX: 400 })).toEqual({ x: 504, y: 28 });
+  // A phone's narrow lane: across it, at the bottom, inside the pane.
+  const phone = markerPopupPlace({ ...pane, left: 60, right: 380, width: 300, markerX: 200, playX: 120 });
+  expect(phone).toEqual({ x: 60, y: 226 });
 });

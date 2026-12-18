@@ -826,7 +826,7 @@ function Editor(props: CodePaneProps & { path: string; top: number; onRegisterFo
             cursor={cursors.idle}
             {...drag}
             style={{
-              radius: sbWidth / 2,
+              radius: theme.radius.full,
               color: sb?.thumb ?? c.secondary,
               $hover: { color: sb?.thumbActive ?? c.mutedForeground },
               $focus: { color: sb?.thumbActive ?? c.mutedForeground },

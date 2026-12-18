@@ -211,8 +211,8 @@ is kept for the next visit.
 
 The dialog's tabs, one per kind, in a `pill` `Tabs` row: **Video** (MP4), **WebM**, **GIF**,
 **PNG frames**, **Still**, **Sheet**. The selected tab's fill slides to the next one (tv-ui's
-`tabsIndicator()`, the theme's 200 ms ease-out) when the row fits the dialog; on a phone, where the
-row is wider than the dialog and scrolls, it switches at once. Under the tabs, a one-line note on what the kind makes, the
+`tabsIndicator()`, the theme's 200 ms ease-out); on a phone, where the row is wider than the dialog
+and scrolls, the fill scrolls with the tabs and a kind picked out of view scrolls into it. Under the tabs, a one-line note on what the kind makes, the
 output field (**Folder** for PNG frames), then the kind's options as half-width `Select`s and number
 fields in rows of two: frames and **Quality** (Low, Medium, High, Maximum); then for Video what it is
 made for, for WebM the **Background** (keep transparency or opaque), for GIF frames per second and
@@ -352,7 +352,9 @@ The same build lays itself out by the stage's width (`formFactor` in `model/layo
   Export opens the export dialog.
 - **The panel tabs:** in the sheet and the tablet's column, a `pill` `Tabs` row of every panel
   (Layers, Inspector, Inputs, Presets, Ask AI, Code, Assets, Files) that a finger swipes sideways.
-  It is wider than the panel and scrolls, so its fill switches at once: no sliding indicator.
+  It is wider than the panel and scrolls (`width` and `clip`); its fill slides with `tabsIndicator()`,
+  scrolls with the tabs, and a panel picked out of view by the app
+  scrolls into view as the fill slides there. A label takes the selected ink as the fill covers it.
 - **The top bar** (`CompactTopBar`): the composition `Select` (names cut with an ellipsis to fit),
   Undo, Redo, on a tablet Problems and Export, and a **More** `IconButton` (`ellipsisVertical`) with
   a tv-ui `Menu`: Projects, New project, Gallery, Problems (phone), Language, Theme, and

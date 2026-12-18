@@ -146,6 +146,9 @@ async function boot(): Promise<void> {
   });
 
   await started;
+  // The installed app's shell is kept for offline use only now, so a first visit's slow network
+  // fetches the studio's own files first.
+  browser?.keepShell();
 }
 
 void boot();

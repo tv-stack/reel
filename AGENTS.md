@@ -207,12 +207,16 @@ pnpm bench:reel                                                        # reel's 
   the page modules once (`runtime/`: `@js-stack/reel` and its subpaths, the renderer, Solid, React,
   the studio frame and the CLI's page runtime, named in `src/shared/modules.ts`), `runtime/page.html`
   (the player page with an import map), `sw.js` (`src/sw/worker.ts`) and `shell.json` (the app
-  shell's files and a version from their hash, written into `sw.js`): the worker caches the shell
-  on install and serves it when the network is gone, so the installed web app
+  shell's files and a version from their hash, written into `sw.js`): the worker installs and takes
+  the page with nothing to download first, caches the shell once the studio has started under it
+  (`keepShell` in `boot.ts`, `shell.json` kept last so a cut-short copy is finished on the next
+  visit) and serves it when the network is gone, so the installed web app
   (`manifest.webmanifest`, `public/icons/`) opens offline; a new build is a new cache.
   **Browser backend** (`src/api/browser/`): the static app's `StudioApi`, so no feature forks.
   `boot.ts` registers the service worker, which adds the cross-origin isolation headers (the WASM
-  compiler needs shared memory; the first visit reloads once) and serves `project/<id>/*` by asking
+  compiler needs shared memory; the first visit waits, with no time limit and "Setting up the
+  studio" on the splash, until the worker controls the page and reloads once, so a slow network
+  never ends in the demo; `studio-static.test.ts` checks a cold visit on a slow host) and serves `project/<id>/*` by asking
   the studio window (`backend.serve`). `store.ts` keeps projects in IndexedDB (text as strings,
   `public/*` as blobs) or, with the File System Access API, in a folder; `compiler.ts` bundles a
   project with `@rolldown/browser` (`tools.ts`, loaded on the first project; Solid JSX with

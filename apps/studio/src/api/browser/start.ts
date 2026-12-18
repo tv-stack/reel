@@ -12,7 +12,7 @@ import { createExporter } from "./export.ts";
 import { indexedDbStore, memoryStore } from "./store.ts";
 import { loadTools } from "./tools.ts";
 
-export async function startBrowserStudio(base: string, manifestUrl: string): Promise<BrowserStudio> {
+export async function startBrowserStudio(base: string, manifestUrl: string): Promise<Omit<BrowserStudio, "keepShell">> {
   const store = await indexedDbStore().catch(() => memoryStore());
   const root = new URL(base, location.href).href;
   let template: Promise<string> | null = null;

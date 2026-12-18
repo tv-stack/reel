@@ -241,7 +241,9 @@ The studio also runs as a static site, with no `reel studio` behind it
 
 What stays local: `reel check`'s report, hardware encoding and `--deterministic` renders, and files
 over the browser's storage quota. The site isolates itself (a service worker adds the cross-origin
-isolation headers the compiler needs) and reloads once on the first visit. A browser without
+isolation headers the compiler needs) and reloads once on the first visit, as soon as the worker is
+in control, however slow the network; the app's files are kept for offline use after the studio has
+opened. A browser without
 service workers, WebAssembly threads or IndexedDB (some private windows) gets the read-only demo:
 the examples play, and edits stay in the tab. Video export needs WebCodecs (in recent desktop
 browsers); the dialog says so when it is missing.

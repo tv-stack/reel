@@ -31,6 +31,8 @@ describe.skipIf(!ready)("the static studio", { timeout: 120_000 }, () => {
   let browser: CdpBrowser;
   let page: CdpPage;
   const errors: string[] = [];
+  /** A slow network for the next visits: every answer this late, the shell's list later still. */
+  let slow = 0;
 
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const until = async (what: string, expression: string, ms = 60_000) => {
@@ -74,8 +76,9 @@ describe.skipIf(!ready)("the static studio", { timeout: 120_000 }, () => {
 
   beforeAll(async () => {
     // A plain static host: files under the base, nothing else, no headers of its own.
-    server = createServer((req, res) => {
+    server = createServer(async (req, res) => {
       const path = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);
+      if (slow) await wait(path.endsWith("/shell.json") ? slow * 20 : slow);
       if (!path.startsWith(BASE) || path.includes("..")) return void res.writeHead(404).end();
       let file = join(site, path.slice(BASE.length));
       if (path.endsWith("/")) file = join(file, "index.html");
@@ -294,9 +297,32 @@ export default defineComposition({
       expect(ok, icon.src).toBe(true);
     }
     expect(await page.evaluate<boolean>("!!document.querySelector('meta[name=theme-color]')?.content")).toBe(true);
-    // The worker keeps the app shell in its own cache once it is installed.
-    await until("the shell cached", "caches.keys().then((k) => k.some((n) => n.startsWith('reel-studio-')))");
-    await until("the page kept", "caches.keys().then(async (k) => { const c = await caches.open(k.find((n) => n.startsWith('reel-studio-'))); return !!(await c.match(location.origin + '/reel-studio/')); })");
+    // The worker keeps the app shell in its own cache once the studio is up; its list goes in last.
+    const kept = (path: string) => `caches.keys().then(async (k) => { const n = k.find((n) => n.startsWith('reel-studio-')); return !!n && !!(await (await caches.open(n)).match(location.origin + '/reel-studio/${path}')); })`;
+    await until("the page kept", kept(""));
+    await until("the whole shell kept", kept("shell.json"));
+  });
+
+  it("a first visit on a slow network ends in the full studio, not the demo", async () => {
+    // A new profile: no worker yet. Every answer comes 300 ms late and the shell's list 6 s late,
+    // longer than the first visit used to wait for the worker before it loaded the page again.
+    const cold = await browser.newPage();
+    slow = 300;
+    try {
+      await cold.setViewport(1440, 900);
+      const started = Date.now();
+      void cold.navigate(url).catch(() => {});
+      const state = () => cold.evaluate<{ isolated: boolean; local?: boolean; loading?: boolean }>("({ isolated: crossOriginIsolated, local: globalThis.__studio?.local, loading: globalThis.__studio?.loading() })").catch(() => null);
+      let last = await state();
+      while (!(last?.local !== undefined && last.loading === false) && Date.now() - started < 90_000) {
+        await wait(250);
+        last = await state();
+      }
+      expect(last).toEqual({ isolated: true, local: true, loading: false });
+    } finally {
+      slow = 0;
+      await cold.close();
+    }
   });
 
   describe("on a phone", () => {

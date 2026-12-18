@@ -170,6 +170,13 @@ means something else.
 - Icon buttons are square; the icon is 60% of the button, in `foreground` (or the primary or
   focus ink on those fills), and every icon button has a tooltip and a label.
 
+## Long names
+
+A name longer than its field stays on one line, cut with an ellipsis (tv-ui's Select does it for
+its value and options), never running over what is beside it. The desktop's composition field
+(220 wide) shows the whole path in a tooltip on hover and opens a 420-wide menu; the compact bar
+cuts names from their start (`fitName`), since the end of a path says the most.
+
 ## The preview
 
 The picture sits on `look.canvas` with a 1px `look.dot` dot every 14px: a technical grid drawn once

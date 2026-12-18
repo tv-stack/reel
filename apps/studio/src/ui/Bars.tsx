@@ -2,7 +2,7 @@
 // export; the one under the preview plays the video and zooms the picture and the timeline.
 import { Show, type Element } from "solid-js";
 import { Box, createMenuTrigger, Focusable, HostList, type HostKeyEvent, type HostNode } from "@tv-ui/base";
-import { Button, Menu, Select, useTheme, type IconData, type MenuEntry } from "@tv-ui/component";
+import { Button, Menu, Select, Tooltip, useTheme, type IconData, type MenuEntry } from "@tv-ui/component";
 import { bookmark, chevronLeft, chevronRight, circleHelp, ellipsisVertical, maximize, minus, moon, pause, play, plus, repeat, skipBack, skipForward, sun, volume1, volume2, volumeX } from "@tv-ui/component/icons";
 import { lang, problems, setLang, t } from "../i18n/index.ts";
 import type { Cell } from "../lib/cell.ts";
@@ -28,6 +28,9 @@ const REDO = svg('<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 1
 const MAGNET = svg('<path d="m6 15-4-4 6.75-6.77a7.79 7.79 0 0 1 11 11L13 22l-4-4 6.39-6.36a2.14 2.14 0 0 0-3-3L6 15"/><path d="m5 8 4 4"/><path d="m12 15 4 4"/>');
 const FOLDER_PLUS = svg('<path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>');
 const SAFE_AREA = svg('<rect x="3" y="4" width="18" height="16"/><rect x="7" y="8" width="10" height="8"/>');
+/** The desktop's composition field, and its menu: wider, so the paths in it show more. */
+const COMPOSITION = 220;
+const COMPOSITION_MENU = 420;
 const SCISSORS = svg('<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.12 15.88"/><path d="M14.47 14.48 20 20"/><path d="M8.12 8.12 12 12"/>');
 
 export function TopBar(props: { studio: Studio; width: number; open: (dialog: DialogName) => void; /** The window's form: a phone and a tablet get the compact bar. Default desktop. */ form?: FormFactor }): Element {
@@ -39,19 +42,25 @@ export function TopBar(props: { studio: Studio; width: number; open: (dialog: Di
   const future = () => s.history().future[0];
   const count = () => (s.report() ? s.report()!.problems.length : 0) + (s.error() ? 1 : 0);
   const bad = () => !!s.error() || (s.report()?.summary.errors ?? 0) > 0;
+  const current = () => s.compositions().find((x) => x.id === s.currentId())?.name ?? "";
   const newProject = () => (s.local ? props.open("new-project") : s.say("demo", "info", t("demoOnly", { what: t("demoCreate") })));
   if (props.form === "phone" || props.form === "tablet") return <CompactTopBar {...props} newProject={newProject} label={label} count={count} bad={bad} />;
   return (
     <Box width={props.width} height={TOP} direction="row" align="center" justify="space-between" padding={[0, 10, 0, 12]} color={c.surface}>
       <HostList orientation="horizontal" scroll="none" gap={8} align="center">
-        <Select
-          size="sm"
-          width={220}
-          items={s.compositions().map((x) => ({ value: x.id, label: x.name }))}
-          value={s.currentId()}
-          placeholder={t("composition")}
-          onValueChange={(id) => id !== null && void s.open(id)}
-        />
+        {/* A long path is cut with an ellipsis in the field (tv-ui's Select keeps its value to one
+            line), shown whole in a tooltip on hover, and the menu is wider so the paths in it show more. */}
+        <Tooltip content={current()} hover side="bottom" maxWidth={560} disabled={current().length <= fitRoom(COMPOSITION)}>
+          <Select
+            size="sm"
+            width={COMPOSITION}
+            menuWidth={COMPOSITION_MENU}
+            items={s.compositions().map((x) => ({ value: x.id, label: x.name }))}
+            value={s.currentId()}
+            placeholder={t("composition")}
+            onValueChange={(id) => id !== null && void s.open(id)}
+          />
+        </Tooltip>
         <Show when={s.projects}>
           <Button size="sm" variant="ghost" onPress={() => props.open("projects")}>
             {t("projects")}
@@ -92,9 +101,12 @@ export function TopBar(props: { studio: Studio; width: number; open: (dialog: Di
   );
 }
 
+/** About how many characters a field `width` wide shows beside its chevron. */
+const fitRoom = (width: number) => Math.max(6, Math.floor((width - 44) / 8));
+
 /** A name cut from its start to about what a field `width` wide shows: the end of a path says the most. */
 export const fitName = (name: string, width: number) => {
-  const room = Math.max(6, Math.floor((width - 44) / 8));
+  const room = fitRoom(width);
   return name.length <= room ? name : `…${name.slice(name.length - room + 1)}`;
 };
 

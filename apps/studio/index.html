@@ -105,6 +105,9 @@
       }
       .rs-status::after { content: "Loading\2026"; }
       html[lang="vi"] .rs-status::after { content: "Đang tải…"; }
+      /* The first visit of the static studio, while its service worker takes the page (api/browser/boot.ts). */
+      #splash[data-step="preparing"] .rs-status::after { content: "Setting up the studio\2026"; }
+      html[lang="vi"] #splash[data-step="preparing"] .rs-status::after { content: "Đang thiết lập studio…"; }
       @keyframes rs-slide {
         0% { transform: translateX(-100%); }
         100% { transform: translateX(260%); }

@@ -10,7 +10,6 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { en } from "../../../apps/studio/src/i18n/en.ts";
 import { vi } from "../../../apps/studio/src/i18n/vi.ts";
-import { looks, studioDarkTheme, studioLightTheme } from "../../../apps/studio/src/theme.ts";
 import { findChrome, launchChrome, type CdpBrowser, type CdpPage } from "../src/node/cdp.ts";
 import { startPreview, studioAppDir, type Preview } from "../src/node/preview.ts";
 
@@ -43,12 +42,14 @@ export default defineComposition({
 
 /** Strings that read differently in English and Vietnamese, long enough not to be a code or a name. */
 const ENGLISH_ONLY: string[] = [...new Set(Object.entries(en).flatMap(([key, text]) => (vi[key as keyof typeof vi] !== text && text.length > 3 && !text.includes("{{") ? [text] : [])))];
-const hexes = (record: object): string[] => Object.values(record).filter((v): v is string => typeof v === "string" && v.startsWith("#"));
-/** The dark theme's colors that the light theme does not use anywhere: none may be left on the canvas. */
-const DARK_ONLY = (() => {
-  const light = new Set([...hexes(studioLightTheme.colors), ...hexes(looks.light)].map((h) => h.toLowerCase()));
-  return [...new Set([...hexes(studioDarkTheme.colors), ...hexes(looks.dark)].map((h) => h.toLowerCase()))].filter((h) => !light.has(h));
-})();
+
+/** The dark theme's colors that the light theme does not use anywhere (the page's own palettes): none may be left on the canvas. */
+const DARK_ONLY = `(() => {
+  const { themes, looks } = __studioSettings.palettes;
+  const hexes = (record) => Object.values(record).filter((v) => typeof v === "string" && v.startsWith("#")).map((h) => h.toLowerCase());
+  const light = new Set([...hexes(themes.light.colors), ...hexes(looks.light)]);
+  return [...new Set([...hexes(themes.dark.colors), ...hexes(looks.dark)])].filter((h) => !light.has(h));
+})()`;
 
 // Runs in the page: every node the renderer draws (the overlays too), marked or checked against the
 // marks, the visible texts and fill colors. A color is the renderer's packed RGBA number.
@@ -200,7 +201,9 @@ describe.skipIf(!ready)("a theme and language switch keeps the studio as it is",
       expect(after.kept / Math.max(after.total, was.nodes)).toBeGreaterThan(0.95);
       // No text left in English, no color of the dark theme.
       expect(after.texts.filter((t) => ENGLISH_ONLY.includes(t))).toEqual([]);
-      const dark = new Set(DARK_ONLY.map((h) => parseInt(h.slice(1), 16) >>> 0));
+      const darkOnly = await page.evaluate<string[]>(DARK_ONLY);
+      expect(darkOnly.length).toBeGreaterThan(5);
+      const dark = new Set(darkOnly.map((h) => parseInt(h.slice(1), 16) >>> 0));
       expect(after.colors.filter((c) => dark.has(c)).map((c) => `#${c.toString(16).padStart(8, "0")}`)).toEqual([]);
 
       // The text typed before the switch is still in the field: the dialog creates the project it names.

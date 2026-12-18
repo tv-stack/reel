@@ -26,7 +26,7 @@ import { createStudio } from "./studio.ts";
 import { COARSE, followDevice, HAS_TOUCH, studioStage } from "./lib/device.ts";
 import { download } from "./lib/download.ts";
 import { defaultPreviewQuality } from "./model/layout.ts";
-import { setTheme, studioTheme } from "./theme.ts";
+import { looks, setTheme, studioTheme, themes } from "./theme.ts";
 import { uploadFiles } from "./ui/Assets.tsx";
 import { Shell } from "./ui/Shell.tsx";
 
@@ -131,8 +131,9 @@ async function boot(): Promise<void> {
     };
     return look(renderer.root as Drawn);
   };
-  // The settings a test switches as the top bar does: in place, with nothing made again.
-  Object.assign(globalThis, { __studio: studio, __studioPlace: placeOf, __studioSettings: { setLang, setTheme } });
+  // The settings a test switches as the top bar does (in place, with nothing made again), and both
+  // themes' colors, so it can tell one left over from the other.
+  Object.assign(globalThis, { __studio: studio, __studioPlace: placeOf, __studioSettings: { setLang, setTheme, palettes: { themes, looks } } });
 
   // Fade the splash out once the WebGL canvas has painted its first frame.
   requestAnimationFrame(() => dismissSplash());

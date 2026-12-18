@@ -3,11 +3,11 @@
 // ImageBitmap, which the browser hands over without copying the pixels, and the preview shows it as
 // a live texture. The iframe itself is never seen; it stays inside the window at almost no opacity,
 // since a browser stops the frames of an iframe that is out of view.
-import type { PlayerMessage, SceneSnapshot, StudioCommand, StudioConfig, ReelProblem } from "../api/types.ts";
+import type { PlayerMessage, PreviewView, SceneSnapshot, StudioCommand, StudioConfig, ReelProblem } from "../api/types.ts";
 
 export interface PlayerEvents {
-  /** A frame's pixels. The receiver closes the bitmap. */
-  onFrame(bitmap: ImageBitmap, frame: number): void;
+  /** A frame's pixels: `view`, the part of the video they hold and at what scale. The receiver closes the bitmap. */
+  onFrame(bitmap: ImageBitmap, frame: number, view: PreviewView | undefined): void;
   onError(error: ReelProblem): void;
 }
 
@@ -19,6 +19,8 @@ export interface Player {
   override(overrides: { nodeId: number; props: Record<string, unknown> }[]): void;
   /** Takes every override away, then draws. */
   clear(): void;
+  /** Draws `view` of the video from now on (a zoomed preview: the part shown, at the size shown), then the frame again. */
+  view(view: PreviewView): void;
   inspect(frame: number): Promise<SceneSnapshot>;
   /** Frames drawn and received since it started, for the playback meter. */
   frames(): number;
@@ -103,7 +105,7 @@ export function openPlayer(url: string, version: number, events: PlayerEvents, o
       case "captured":
         if (m.bitmap) {
           received++;
-          events.onFrame(m.bitmap, m.frame);
+          events.onFrame(m.bitmap, m.frame, m.view);
         }
         next();
         return;
@@ -153,6 +155,10 @@ export function openPlayer(url: string, version: number, events: PlayerEvents, o
         },
         clear() {
           send({ type: "clear-overrides" });
+          changed();
+        },
+        view(view) {
+          send({ type: "view", view });
           changed();
         },
         inspect(frame) {

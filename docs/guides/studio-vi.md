@@ -29,7 +29,11 @@ ngay ở khung xem trước. Không có file dự án riêng. Nếu chỉ cần 
   nguyên tỉ lệ rộng/cao). Khi kéo hoặc đổi cỡ, **đường căn thông minh** tự bắt vào tâm khung, mép khung
   và các lớp khác bằng đường 1px màu xanh (giữ `Alt`/`Option` để tạm bỏ bắt dính). Bật **khung vùng
   an toàn** (`G` hoặc nút trên thanh điều khiển) để xem khung hành động 90% và khung chữ 80%. Khi đã
-  phóng to, con lăn di chuyển hình; chụm hai ngón hoặc `ctrl` cùng con lăn để phóng to, thu nhỏ.
+  phóng to, con lăn di chuyển hình; chụm hai ngón (trên màn hình hoặc bàn di chuột) hoặc `ctrl` hay `⌘`
+  cùng con lăn để phóng to, thu nhỏ quanh con trỏ; bản thân trang không bao giờ phóng to. Trong lúc
+  phóng, khung cuối được kéo giãn; khi dừng tay, trình phát vẽ lại phần đang hiện theo đúng điểm ảnh
+  của màn hình, nên chữ, đường kẻ và SVG luôn sắc nét ở mọi mức phóng (tối đa 3840×2160 điểm ảnh mỗi
+  lần). Nó cũng vẽ lại khi tỉ lệ điểm ảnh của màn hình đổi (phóng to trình duyệt, chuyển màn hình).
   **Chất lượng xem trước** trên thanh điều khiển (**Đầy đủ**, **1/2**, **1/4**) vẽ hình với ít điểm ảnh
   hơn cho composition nặng (làm mờ, nhiều ảnh, video lồng): trình phát mở lại ở tỉ lệ đó, đúng khung
   đang xem. Chọn, kéo, đổi cỡ và bắt dính vẫn tính theo điểm ảnh gốc của video, nên giá trị ghi vào mã

@@ -19,6 +19,9 @@
       "@tv-stack/renderer/solid/jsx-runtime": [
         "./.stack/packages/renderer/src/solid/jsx-runtime.ts"
       ],
+      "@tv-stack/renderer/resize": [
+        "./.stack/packages/renderer/src/resize.ts"
+      ],
       "@tv-stack/focus": [
         "./.stack/packages/focus/src/index.ts"
       ],

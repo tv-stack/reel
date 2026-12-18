@@ -1,5 +1,6 @@
 // Where the picture is in the preview pane: fitted, or zoomed and moved around.
 import { clamp } from "./time.ts";
+import { fitsCanvas, fitView, VIEW_MIN_SCALE, wholeView, type PreviewView } from "../../../../packages/reel/src/shared/view.ts";
 
 export interface View {
   /** Stage pixels per composition pixel; null fits the picture in the pane. */
@@ -48,4 +49,25 @@ export function zoomView(view: View, factor: number, x: number, y: number, pictu
   const px = x - (x - p.x) * k;
   const py = y - (y - p.y) * k;
   return pan({ zoom, panX: px - (pane.width - p.width * k) / 2, panY: py - (pane.height - p.height * k) / 2 }, 0, 0, picture, pane);
+}
+
+/**
+ * What the player draws for the picture at `place` in a pane of `pane` (stage pixels), on a canvas of
+ * `pixelRatio` device pixels per stage pixel, at `quality` (1, 1/2, 1/4): the whole video at the size
+ * it shows, when that fits the canvas's limits; else the part that shows, with half a pane to spare
+ * on each side for a pan (dropped when the limits ask), at the size it shows. `shown` is the part that
+ * shows, in composition pixels: a view that covers it at the same scale needs no new drawing.
+ */
+export function renderView(place: Place, pane: Size, picture: Size, pixelRatio: number, quality: number): { view: PreviewView; shown: { x: number; y: number; w: number; h: number } } {
+  const scale = Math.max(VIEW_MIN_SCALE, place.scale * Math.max(1, pixelRatio) * quality);
+  const x0 = clamp(-place.x / place.scale, 0, picture.width);
+  const y0 = clamp(-place.y / place.scale, 0, picture.height);
+  const x1 = clamp((pane.width - place.x) / place.scale, 0, picture.width);
+  const y1 = clamp((pane.height - place.y) / place.scale, 0, picture.height);
+  const shown = { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };
+  if (fitsCanvas(picture.width, picture.height, scale)) return { view: fitView(wholeView(picture.width, picture.height, scale), picture.width, picture.height), shown };
+  const spare = { x: shown.w / 2, y: shown.h / 2 };
+  let part = { x: shown.x - spare.x, y: shown.y - spare.y, w: shown.w + 2 * spare.x, h: shown.h + 2 * spare.y };
+  if (!fitsCanvas(Math.min(part.w, picture.width), Math.min(part.h, picture.height), scale)) part = shown;
+  return { view: fitView({ ...part, scale }, picture.width, picture.height), shown };
 }

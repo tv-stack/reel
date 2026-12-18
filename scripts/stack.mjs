@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const STACK_REPO = "https://github.com/tv-stack/stack.git";
-export const STACK_COMMIT = "56bb1568965e362e42954ffe50a142c9ff2688ab";
+export const STACK_COMMIT = "3423cb05cefa64b83a0dc73836bba82ad2c1546a";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dir = join(root, ".stack");

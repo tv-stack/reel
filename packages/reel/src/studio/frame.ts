@@ -3,6 +3,8 @@
 // 60 fps dragging without touching disk, and exposing the canvas/frame surface for direct WebGL
 // texture upload or postMessage capture.
 import type { Node } from "@tv-stack/renderer";
+import { resize } from "@tv-stack/renderer/resize";
+import { fitView, sameView, wholeView } from "../shared/view.ts";
 import type { Composition } from "../core/composition.ts";
 import { mountStage, nodeLabel, type MountedStage, type NodeMeta, type Stage } from "../draw/stage.ts";
 import { pageError } from "../browser/runtime.ts";
@@ -16,6 +18,7 @@ import type {
   NodeSnapshot,
   PlayerHandle,
   PlayerMessage,
+  PreviewView,
   SceneSnapshot,
   StudioCommand,
   StudioConfig,
@@ -89,7 +92,7 @@ function propsOf(n: Node): NodePropsSnapshot {
   };
 }
 
-function snapshotTree(stage: MountedStage, frame: number, config: StudioConfig): SceneSnapshot {
+function snapshotTree(stage: MountedStage, frame: number, config: StudioConfig, view: PreviewView): SceneSnapshot {
   const { meta } = stage.debug;
   const visit = (n: Node, parentId: number | null, ancestors: string[], parentVisible: boolean): NodeSnapshot => {
     const m: NodeMeta = meta(n) ?? { kind: "node", wrap: false };
@@ -102,7 +105,8 @@ function snapshotTree(stage: MountedStage, frame: number, config: StudioConfig):
       parentId,
       label,
       path: parts.join(" > "),
-      screenRect: { x: r.x, y: r.y, w: r.w, h: r.h },
+      // In the video's pixels, wherever the view moved the stage's root.
+      screenRect: { x: r.x + view.x, y: r.y + view.y, w: r.w, h: r.h },
       worldAlpha: n.wa,
       worldScale: n.ws,
       visible,
@@ -169,6 +173,8 @@ export async function mountPlayer(
 
   let currentFrame = 0;
   let hasDrawn = false;
+  // What the canvas holds: the whole video at the preview's quality until the studio asks for a part.
+  let view: PreviewView = wholeView(width, height, previewScale(options.scale));
   // Active transient prop overrides (nodeId -> key/value pairs), applied after each `stage.draw`.
   const overrides = new Map<number, Record<string, unknown>>();
   // Saved pre-override values for static props that `pose(frame)` may not rewrite on its own.
@@ -229,6 +235,22 @@ export async function mountPlayer(
     return { frame: clamped, warnings: stage.takeWarnings(), ms: Math.round(performance.now() - d0) };
   }
 
+  /**
+   * Draws `next` from now on: the canvas takes the part's size at its scale (`resize`: no texture is
+   * lost), and the stage's root moves so the part's corner is the canvas's. Nothing happens when it
+   * draws that already, so a TV-like steady preview never draws again for it.
+   */
+  async function setViewNow(next: PreviewView): Promise<{ frame: number; warnings: string[]; ms: number }> {
+    const v = fitView(next, width, height);
+    if (sameView(v, view)) return { frame: currentFrame, warnings: [], ms: 0 };
+    view = v;
+    const { renderer } = stage;
+    resize(renderer, v.w, v.h, v.scale);
+    // `resize` gives the root the canvas's size: it keeps the video's, moved to the part's corner.
+    renderer.root.set({ x: -v.x, y: -v.y, w: width, h: height });
+    return drawNow(currentFrame);
+  }
+
   /** Re-applies transient overrides on the already-posed frame with a single WebGL redraw (no re-pose). */
   async function redrawOverridesNow(): Promise<{ frame: number; warnings: string[]; ms: number }> {
     if (!hasDrawn) return drawNow(currentFrame);
@@ -261,7 +283,7 @@ export async function mountPlayer(
     if (!hasDrawn) await drawNow(currentFrame);
     if (format === "bitmap") {
       const bitmap = await createImageBitmap(canvas);
-      return { frame: currentFrame, width, height, bitmap };
+      return { frame: currentFrame, width, height, view, bitmap };
     }
     if (format === "rgba") {
       const gl = stage.debug.gl;
@@ -282,7 +304,7 @@ export async function mountPlayer(
         raw.copyWithin(top, bot, bot + stride);
         raw.set(tmp, bot);
       }
-      return { frame: currentFrame, width, height, rgba: raw.buffer };
+      return { frame: currentFrame, width, height, view, rgba: raw.buffer };
     }
     const blob =
       "convertToBlob" in canvas
@@ -290,7 +312,7 @@ export async function mountPlayer(
         : await new Promise<Blob>((resolve, reject) =>
             canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("toBlob failed"))), mimeType, quality),
           );
-    return { frame: currentFrame, width, height, blob };
+    return { frame: currentFrame, width, height, view, blob };
   }
 
   return {
@@ -299,6 +321,10 @@ export async function mountPlayer(
     get frame() {
       return currentFrame;
     },
+    get view() {
+      return view;
+    },
+    setView: (next) => enqueue(() => setViewNow(next)),
     draw: (frame) => enqueue(() => drawNow(frame)),
     inspect: (frame) =>
       enqueue(async () => {
@@ -307,7 +333,7 @@ export async function mountPlayer(
         } else if (!hasDrawn) {
           await drawNow(currentFrame);
         }
-        return snapshotTree(stage, currentFrame, config);
+        return snapshotTree(stage, currentFrame, config, view);
       }),
     override: (nodeId, props) =>
       enqueue(async () => {
@@ -433,6 +459,14 @@ export async function play(load: () => Promise<{ default: Composition<Stage> }>)
       void pump();
       return;
     }
+    if (m.type === "view") {
+      const v0 = performance.now();
+      void player
+        .setView(m.view)
+        .then((drawn) => post({ type: "drawn", frame: drawn.frame, warnings: drawn.warnings, ms: Math.round(performance.now() - v0) }))
+        .catch((err: unknown) => post({ type: "error", error: pageError(err, "pose-failed") }));
+      return;
+    }
     if (m.type === "inspect") {
       const i0 = performance.now();
       void player
@@ -455,6 +489,7 @@ export async function play(load: () => Promise<{ default: Composition<Stage> }>)
               frame: cap.frame,
               width: cap.width,
               height: cap.height,
+              view: cap.view,
               ...(cap.bitmap ? { bitmap: cap.bitmap } : {}),
               ...(cap.rgba ? { rgba: cap.rgba } : {}),
               ...(cap.blob ? { blob: cap.blob } : {}),

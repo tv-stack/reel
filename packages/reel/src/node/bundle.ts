@@ -103,6 +103,7 @@ export function pageAliases(entryDir: string): Record<string, string> {
   const alias: Record<string, string> = {
     "@tv-stack/renderer/solid/jsx-runtime": join(dirname(renderer), "solid/jsx-runtime.ts"),
     "@tv-stack/renderer/solid": join(dirname(renderer), "solid.ts"),
+    "@tv-stack/renderer/resize": join(dirname(renderer), "resize.ts"),
     "@tv-stack/renderer": renderer,
     "@js-stack/reel/browser": join(pkgRoot, "src/browser/index.ts"),
     "@js-stack/reel/layout": join(pkgRoot, "src/layout.ts"),

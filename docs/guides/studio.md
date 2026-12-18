@@ -27,7 +27,11 @@ is no project file. For a plain player without the editor, use [`reel preview`](
   the width/height aspect ratio). While dragging or resizing, **smart snap guides** catch stage edges,
   stage center, and sibling edges/centers with 1px blue alignment lines (hold `Alt`/`Option` to bypass).
   Toggle the **safe area** overlay (`G` or transport button) to show 90% action-safe and 80% title-safe
-  guides. The wheel moves the picture once it is zoomed, and a pinch or `ctrl` with the wheel zooms it.
+  guides. The wheel moves the picture once it is zoomed, and a pinch (a finger's or a trackpad's) or
+  `ctrl` or `⌘` with the wheel zooms it around the pointer; the page itself never zooms. While you
+  zoom, the last frame is stretched; once you stop, the player draws the part that shows at the
+  screen's own pixels, so text, lines and SVGs stay sharp at any zoom (up to 3840×2160 pixels at
+  once). It draws again when the screen's pixel ratio changes too (a browser zoom, another screen).
   The **preview quality** in the transport bar (**Full**, **1/2**, **1/4**) draws the picture with
   fewer pixels, for heavy compositions (blurs, many images, video clips): the player opens again at
   that scale on the same frame. Selection, drags, resizes and snapping still work in the video's own

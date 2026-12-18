@@ -105,6 +105,7 @@ await build({
     alias: {
       "@tv-stack/renderer/solid/jsx-runtime": join(renderer, "solid/jsx-runtime.ts"),
       "@tv-stack/renderer/solid": join(renderer, "solid.ts"),
+      "@tv-stack/renderer/resize": join(renderer, "resize.ts"),
       "@tv-stack/renderer": join(renderer, "index.ts"),
     },
   },
@@ -133,6 +134,7 @@ const config = {
       "@tv-stack/renderer": [join(renderer, "index.ts")],
       "@tv-stack/renderer/solid": [join(renderer, "solid.ts")],
       "@tv-stack/renderer/solid/jsx-runtime": [join(renderer, "solid/jsx-runtime.ts")],
+      "@tv-stack/renderer/resize": [join(renderer, "resize.ts")],
       "@tv-stack/focus": [join(focus, "index.ts")],
       "solid-js": [join(pkgRoot, "node_modules/solid-js")],
       "@solidjs/universal": [join(pkgRoot, "node_modules/@solidjs/universal")],
@@ -165,6 +167,7 @@ rmSync(tmp, { recursive: true, force: true });
 const bare = {
   "@tv-stack/renderer/solid/jsx-runtime": "renderer/solid/jsx-runtime.js",
   "@tv-stack/renderer/solid": "renderer/solid.js",
+  "@tv-stack/renderer/resize": "renderer/resize.js",
   "@tv-stack/renderer": "renderer/index.js",
   "@tv-stack/focus": "focus/index.js",
   "@js-stack/reel/solid": "reel/solid.js",

@@ -19,6 +19,8 @@ import type { ProjectsApi, ProjectSummary } from "./api/projects.ts";
 import type { PulledProject } from "./lib/github.ts";
 import { galleryRepo, rawUrl, readIndex, type GalleryEntry } from "./lib/gallery.ts";
 import type { openPlayer as OpenPlayer, Player } from "./player/bridge.ts";
+import type { PreviewView } from "./api/types.ts";
+import { covers, sameView, wholeView } from "../../../packages/reel/src/shared/view.ts";
 
 /** One write of an edit, with the versions of the files it was made from. */
 export interface Step {
@@ -58,8 +60,8 @@ export interface CodeFile {
 export interface StudioOptions {
   api: StudioApi;
   openPlayer: typeof OpenPlayer;
-  /** Draws a frame's pixels in the preview. It owns the bitmap. */
-  show(bitmap: ImageBitmap): void;
+  /** Draws a frame's pixels in the preview: `view`, the part of the video they hold. It owns the bitmap. */
+  show(bitmap: ImageBitmap, view?: PreviewView): void;
   /** Optional Web Audio engine for synced preview playback and waveform extraction. */
   audio?: AudioEngine;
   /** Milliseconds, and a callback before the next frame: the page's clock, or a test's. */
@@ -170,6 +172,11 @@ export function createStudio(o: StudioOptions) {
   const markersById = new Map<string, readonly TimelineMarker[]>();
   let nextMarkerId = 1;
   let player: Player | null = null;
+  /** The view the preview last asked for (null: the whole video at the preview's quality), and what the player was sent. */
+  let wantedView: PreviewView | null = null;
+  let sentView: PreviewView | null = null;
+  /** What the player draws now, as its frames tell. */
+  let drawnView: PreviewView | null = null;
   /** The version the player shows, and the one being opened. */
   let version = -1;
   let opening = 0;
@@ -325,7 +332,7 @@ export function createStudio(o: StudioOptions) {
     const drew = new Promise<void>((resolve) => (first = resolve));
     try {
       opened = await o.openPlayer(info.url, info.version, {
-        onFrame(bitmap, at) {
+        onFrame(bitmap, at, part) {
           if (stale() && !shown) {
             // Another composition opened before this one drew: let the wait for its first frame
             // end, so this load (and a create or import waiting on it) finishes.
@@ -339,9 +346,13 @@ export function createStudio(o: StudioOptions) {
             player?.close();
             player = opened;
             version = info.version;
+            // A new player draws the whole video: it draws the preview's view again.
+            sentView = null;
+            if (wantedView) sendView(wantedView);
           }
-          if (grabs.length) for (const grab of grabs.splice(0)) grab(bitmap);
-          o.show(bitmap);
+          drawnView = part ?? null;
+          if (grabs.length) for (const grab of grabs.splice(0)) if (!grab(bitmap, part)) grabs.push(grab);
+          o.show(bitmap, part);
           meter(at);
           first?.();
           first = null;
@@ -1671,13 +1682,37 @@ export function createStudio(o: StudioOptions) {
     },
     open: (e: GalleryEntry) => importFromGitHub(e.url),
   };
-  /** Frames the player sends, handed to whoever waits for the next one (a thumbnail) before the preview takes it. */
-  const grabs: ((bitmap: ImageBitmap) => void)[] = [];
+  /**
+   * Frames the player sends, handed to whoever waits for the next one (a thumbnail) before the
+   * preview takes it. A grab that returns false waits for the next frame (one of a part of the video).
+   */
+  const grabs: ((bitmap: ImageBitmap, view: PreviewView | undefined) => boolean)[] = [];
+  /** Sends `view` to the player unless it draws it already. */
+  function sendView(view: PreviewView): void {
+    if (!player || (sentView && sameView(sentView, view))) return;
+    sentView = view;
+    player.view(view);
+  }
+  /**
+   * The part of the video a zoomed preview shows (`shown`) and what to draw for it (`view`: at the
+   * size it shows, times the pixel ratio), once the gesture settled. Nothing is drawn again when the
+   * player draws a view that covers the part at the same scale (a pan within the spare).
+   */
+  function previewView(view: PreviewView, shown: { x: number; y: number; w: number; h: number }): void {
+    wantedView = view;
+    const held = sentView ?? drawnView;
+    if (held && Math.abs(held.scale - view.scale) < 1e-6 && covers(held, shown)) return;
+    sendView(view);
+  }
   /** The frame at the playhead as a JPEG, `width` by `height` (covering, centered), under `maxBytes` when it can be. */
   function captureFrame(size: { width: number; height: number; maxBytes: number }): Promise<Blob | null> {
     if (!player) return Promise.resolve(null);
+    const c = config.now();
+    // A zoomed preview draws a part of the video: the thumbnail takes the whole of it.
+    const whole = c && sentView && (sentView.w < c.width || sentView.h < c.height) ? wholeView(c.width, c.height, Math.min(1, sentView.scale)) : null;
     const shot = new Promise<Blob | null>((resolve) => {
-      grabs.push((bitmap) => {
+      grabs.push((bitmap, view) => {
+        if (whole && view && (view.w < whole.w || view.h < whole.h)) return false;
         const canvas = new OffscreenCanvas(size.width, size.height);
         const g = canvas.getContext("2d")!;
         const k = Math.max(size.width / bitmap.width, size.height / bitmap.height);
@@ -1690,9 +1725,18 @@ export function createStudio(o: StudioOptions) {
             if (blob.size <= size.maxBytes || quality === 0.45) return resolve(blob);
           }
         })().catch(() => resolve(null));
+        // The preview's part again.
+        if (whole && wantedView) {
+          sentView = null;
+          sendView(wantedView);
+        }
+        return true;
       });
     });
-    player.draw(frame.now());
+    if (whole) {
+      sentView = whole;
+      player.view(whole);
+    } else player.draw(frame.now());
     return shot;
   }
   /** The open project as a zip a person can push to a repository: its code, data and assets, and a README. */
@@ -2117,6 +2161,7 @@ export function createStudio(o: StudioOptions) {
     safeArea,
     previewQuality: previewQuality as Cell<PreviewQuality>,
     setPreviewQuality,
+    previewView,
     assetUrl,
     volume,
     muted,

@@ -188,8 +188,8 @@ export function WheelArea(props: { width: number; height: number; onWheel: (move
         on.node,
         o,
         (delta, _smooth, event) => {
-          if (event?.ctrl) {
-            // Both directions hear a pinch: one of them answers.
+          if (event?.ctrl || event?.meta) {
+            // A pinch (Ctrl+wheel) or Cmd+wheel zooms; both directions hear it: one of them answers.
             if (o === "vertical") onWheel({ dx: 0, dy: event.deltaY, zoom: true, event });
           } else onWheel(o === "vertical" ? { dx: 0, dy: delta, zoom: false, event } : { dx: delta, dy: 0, zoom: false, event });
           return true;

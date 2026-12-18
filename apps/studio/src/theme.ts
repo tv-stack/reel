@@ -4,6 +4,7 @@
 // The app draws on a canvas, so components read these through useTheme and useLook and never write
 // a color, a radius or a line width of their own.
 import { desktopDarkTheme, desktopLightTheme, type ThemeTokens } from "@tv-ui/component";
+import { liveTheme } from "@tv-ui/component/theme/live";
 import type { Color } from "@tv-ui/base";
 import { stored } from "./lib/cell.ts";
 import { COARSE } from "./lib/device.ts";
@@ -288,19 +289,33 @@ export function fieldStyle(theme: ThemeTokens, fill?: Color) {
   };
 }
 
-/** The studio's own tokens for the theme in use (a switch draws the app again, so read it once). */
-export const useLook = (): StudioLook => looks[themeName.now()];
-
 const isTheme = (v: unknown): v is ThemeName => v === "dark" || v === "light";
 
 /** The theme in use, kept for the next visit. */
 export const themeName = stored<ThemeName>("reel-studio.theme", "dark", isTheme);
+
+/**
+ * The theme in use as one object that follows a switch (tv-ui's live theme): `AppFrame` takes it
+ * once, and every token a component reads where it draws reads the theme in use, so a switch
+ * recolors the app in place and keeps its state. Read tokens where they draw, never into a `const`.
+ */
+export const studioTheme: ThemeTokens = liveTheme(() => themes[themeName()]);
+
+const liveLook: StudioLook = liveTheme(() => looks[themeName()]);
+
+/** The studio's own tokens for the theme in use, live as {@link studioTheme} is: read them where they draw. */
+export const useLook = (): StudioLook => liveLook;
 
 /** Colors of code, by token kind, readable at 4.5:1 or more on the theme's `surface`: mostly gray, keywords in the accent. */
 export const codeColors: Record<ThemeName, Record<"keyword" | "string" | "number" | "comment" | "type" | "call" | "punct", Color>> = {
   dark: { keyword: "#5fa1f3ff", string: "#86d6a4ff", number: "#f2b56bff", comment: "#949494ff", type: "#c4a7ffff", call: "#fafafaff", punct: "#a1a1a1ff" },
   light: { keyword: "#0059d6ff", string: "#0b7a3eff", number: "#a53f07ff", comment: "#6f6f6fff", type: "#6d28d9ff", call: "#0a0a0aff", punct: "#5d5d5dff" },
 };
+
+const liveCode = liveTheme(() => codeColors[themeName()]);
+
+/** The code's colors for the theme in use, live: read them where they draw. */
+export const useCodeColors = (): Record<keyof (typeof codeColors)["dark"], Color> => liveCode;
 
 /** The browser's bar color (an installed app's title bar, a phone's status bar) for a theme. */
 const followBar = (name: ThemeName) => document.querySelector('meta[name="theme-color"]')?.setAttribute("content", looks[name].canvas.slice(0, 7));

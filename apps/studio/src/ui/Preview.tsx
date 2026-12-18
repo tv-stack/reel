@@ -797,29 +797,30 @@ const DOT_TILE = 256;
 
 /**
  * The preview's backdrop: a 1px dot every 14 pixels, drawn once into a canvas a little larger than
- * the pane and shown as one live texture, so a technical grid costs one node and one upload.
+ * the pane and shown as one live texture, so a technical grid costs one node and one upload. A theme
+ * switch draws it again in the new dot color.
  */
 function Dots(props: { width: number; height: number; color: string; ratio: number }): Element {
   const source = createLiveSource(null);
-  const [size, setSize] = createSignal({ width: 0, height: 0, ratio: 0 }, { ownedWrite: true });
+  const [size, setSize] = createSignal({ width: 0, height: 0, ratio: 0, color: "" }, { ownedWrite: true });
   createEffect(
-    () => ({ width: props.width, height: props.height, ratio: props.ratio }),
+    () => ({ width: props.width, height: props.height, ratio: props.ratio, color: props.color }),
     (want) => {
       const have = untrack(size);
       const ratio = want.ratio;
-      if (want.width <= have.width && want.height <= have.height && ratio === have.ratio) return;
+      if (want.width <= have.width && want.height <= have.height && ratio === have.ratio && want.color === have.color) return;
       if (typeof OffscreenCanvas === "undefined") return;
       const width = Math.max(have.width, Math.ceil(want.width / DOT_TILE) * DOT_TILE);
       const height = Math.max(have.height, Math.ceil(want.height / DOT_TILE) * DOT_TILE);
       const canvas = new OffscreenCanvas(Math.round(width * ratio), Math.round(height * ratio));
       const g = canvas.getContext("2d");
       if (!g) return;
-      g.fillStyle = untrack(() => props.color);
+      g.fillStyle = want.color;
       const dot = Math.max(1, Math.round(ratio));
       for (let y = DOT_STEP / 2; y < height; y += DOT_STEP)
         for (let x = DOT_STEP / 2; x < width; x += DOT_STEP) g.fillRect(Math.round(x * ratio), Math.round(y * ratio), dot, dot);
       source.update(canvas);
-      setSize({ width, height, ratio });
+      setSize({ width, height, ratio, color: want.color });
     },
   );
   return (

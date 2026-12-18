@@ -15,10 +15,10 @@ import { motion } from "@tv-ui/adapter-tvstack/motion";
 import { overlay } from "@tv-ui/adapter-tvstack/overlay";
 import { pointerTarget } from "@tv-ui/adapter-tvstack/pointer-target";
 import { rightClick } from "@tv-ui/adapter-tvstack/right-click";
-import { createEffect, Show } from "solid-js";
+import { createEffect } from "solid-js";
 import { createApi } from "./api/client.ts";
 import { createStaticApi } from "./api/static.ts";
-import { lang, readyLang, t } from "./i18n/index.ts";
+import { readyLang, setLang, t } from "./i18n/index.ts";
 import { createAudioEngine } from "./player/audio.ts";
 import { openPlayer } from "./player/bridge.ts";
 import { createScreen } from "./player/screen.ts";
@@ -26,7 +26,7 @@ import { createStudio } from "./studio.ts";
 import { COARSE, followDevice, HAS_TOUCH, studioStage } from "./lib/device.ts";
 import { download } from "./lib/download.ts";
 import { defaultPreviewQuality } from "./model/layout.ts";
-import { themeName, themes } from "./theme.ts";
+import { setTheme, studioTheme } from "./theme.ts";
 import { uploadFiles } from "./ui/Assets.tsx";
 import { Shell } from "./ui/Shell.tsx";
 
@@ -85,7 +85,7 @@ async function boot(): Promise<void> {
 
   const [{ render, renderer }] = await Promise.all([
     startTvStack({
-      theme: themes[themeName.now()],
+      theme: studioTheme,
       stage: studioStage(),
       add: [overlay, image, motion, clipboard, rightClick, desktop, pointerTarget, liveViewport, liveTexture],
       // A mouse drags layers and clips, not lists; on a touch screen a swipe scrolls the list under
@@ -104,13 +104,13 @@ async function boot(): Promise<void> {
       () => device().pixelRatio,
       (ratio) => screen.pixelRatio.set(ratio),
     );
-    // Components read the theme once, and text its language: a switch draws the app again.
+    // A theme or language switch changes the app in place: the theme is live (studioTheme, useLook)
+    // and t() reads the language, each where it draws, so nothing is made again and every dialog,
+    // the selection, the playhead, the zoom, the scroll, the focus and text being typed stay.
     return (
-      <Show when={`${themeName()} ${lang()}`} keyed>
-        <AppFrame theme={themes[themeName()]}>
-          <Shell studio={studio} screen={screen} device={device} />
-        </AppFrame>
-      </Show>
+      <AppFrame theme={studioTheme}>
+        <Shell studio={studio} screen={screen} device={device} />
+      </AppFrame>
     );
   }
   const app = render(() => <App />);
@@ -131,7 +131,8 @@ async function boot(): Promise<void> {
     };
     return look(renderer.root as Drawn);
   };
-  Object.assign(globalThis, { __studio: studio, __studioPlace: placeOf });
+  // The settings a test switches as the top bar does: in place, with nothing made again.
+  Object.assign(globalThis, { __studio: studio, __studioPlace: placeOf, __studioSettings: { setLang, setTheme } });
 
   // Fade the splash out once the WebGL canvas has painted its first frame.
   requestAnimationFrame(() => dismissSplash());

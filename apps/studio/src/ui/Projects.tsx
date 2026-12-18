@@ -30,7 +30,7 @@ function pickZip(done: (file: { name: string; data: Blob }) => void): void {
   input.click();
 }
 
-const when = (ms: number) => new Date(ms).toLocaleString(lang.now() === "vi" ? "vi-VN" : "en-US", { dateStyle: "medium", timeStyle: "short" });
+const when = (ms: number) => new Date(ms).toLocaleString(lang() === "vi" ? "vi-VN" : "en-US", { dateStyle: "medium", timeStyle: "short" });
 
 export function ProjectsDialog(props: { studio: Studio; onClose: () => void; onNew: () => void }): Element {
   const theme = useTheme();

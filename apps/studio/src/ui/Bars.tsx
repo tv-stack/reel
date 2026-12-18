@@ -88,7 +88,7 @@ export function TopBar(props: { studio: Studio; width: number; open: (dialog: Di
         <Button size="sm" variant={bad() ? "danger" : "ghost"} onPress={() => props.open("problems")}>
           {count() ? problems(count()) : t("noProblems")}
         </Button>
-        <Button size="sm" variant="ghost" label={t("language")} onPress={() => setLang(lang.now() === "en" ? "vi" : "en")}>
+        <Button size="sm" variant="ghost" label={t("language")} onPress={() => void setLang(lang() === "en" ? "vi" : "en")}>
           {lang() === "en" ? "EN" : "VI"}
         </Button>
         <IconButton icon={themeName() === "dark" ? sun : moon} label={t(themeName() === "dark" ? "themeLight" : "themeDark")} onPress={() => setTheme(themeName.now() === "dark" ? "light" : "dark")} />
@@ -143,8 +143,8 @@ function CompactTopBar(props: {
     { label: t("newProject"), onSelect: props.newProject },
     { label: t("gallery"), onSelect: () => props.open("gallery") },
     ...(phone() ? [{ label: props.count() ? problems(props.count()) : t("noProblems"), onSelect: () => props.open("problems") }] : []),
-    { label: `${t("language")}: ${lang.now() === "en" ? "Tiếng Việt" : "English"}`, onSelect: () => setLang(lang.now() === "en" ? "vi" : "en") },
-    { label: t(themeName.now() === "dark" ? "themeLight" : "themeDark"), onSelect: () => setTheme(themeName.now() === "dark" ? "light" : "dark") },
+    { label: `${t("language")}: ${lang() === "en" ? "Tiếng Việt" : "English"}`, onSelect: () => void setLang(lang() === "en" ? "vi" : "en") },
+    { label: t(themeName() === "dark" ? "themeLight" : "themeDark"), onSelect: () => setTheme(themeName.now() === "dark" ? "light" : "dark") },
     ...(TOUCH ? [] : [{ label: t("shortcuts"), onSelect: () => props.open("shortcuts") }]),
   ];
   return (

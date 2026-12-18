@@ -6,6 +6,7 @@
 import { createMemo, Show, type Element } from "solid-js";
 import { Box, Focusable, HostList, useFocusVisible, type HostNode } from "@tv-ui/base";
 import { Icon, Sheet, Tabs, useTheme, type IconData } from "@tv-ui/component";
+import { tabsIndicator } from "@tv-ui/component/tabs/indicator";
 import { dragToClose } from "@tv-ui/component/dialog/drag";
 import { layoutGrid, sparkles, upload } from "@tv-ui/component/icons";
 import { t, type MessageKey } from "../i18n/index.ts";
@@ -61,7 +62,7 @@ export interface CompactProps {
   at: (name: "layers" | "preview" | "timeline" | "inspector" | "code", node: HostNode) => void;
 }
 
-/** The panels' tabs in one row that swipes sideways when it is wider than the panel. */
+/** The panels' tabs in one row that swipes sideways when it is wider than the panel; the selected fill slides with it. */
 function PanelTabs(props: { width: number; value: PanelName; onChange: (panel: PanelName) => void }): Element {
   const theme = useTheme();
   return (
@@ -71,7 +72,8 @@ function PanelTabs(props: { width: number; value: PanelName; onChange: (panel: P
         variant="pill"
         gap={4}
         width={props.width - 16}
-       
+        clip
+        indicator={tabsIndicator()}
         items={PANELS.map((p) => ({ value: p, label: t(PANEL_LABEL[p]) }))}
         value={props.value}
         onValueChange={(v) => isPanel(v) && props.onChange(v)}

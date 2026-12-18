@@ -133,7 +133,9 @@ Sizes come from tv-ui's desktop scale: `sm` 12/16 (rows, labels), `md` 14/20 (bo
   padding, dot grid step 14.
 - **Dialogs:** titles are centered (`titleAlign="center"`) and every dialog uses tv-ui's top
   drag-to-close pill (`dragToClose()`); its title region drags it too (the adapter's `pointerTarget`
-  extension, added in `main.tsx`), and its × keeps its own press.
+  extension, added in `main.tsx`), and its × keeps its own press. A dialog whose height changes while
+  open (New project's tabs, Export's tabs and progress, Problems' list) takes `resize={dialogResize()}`
+  (`@tv-ui/component/dialog/resize`): it eases to the new height on the theme's `motion`, never a jump.
 
 ## Interaction
 

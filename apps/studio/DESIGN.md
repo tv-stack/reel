@@ -132,7 +132,8 @@ Sizes come from tv-ui's desktop scale: `sm` 12/16 (rows, labels), `md` 14/20 (bo
   (with a 30×30 thumbnail, `assetThumb`), ruler 24, track 26, splitter grab area 5 (its line 1px in the middle), dialog 480 wide with 24
   padding, dot grid step 14.
 - **Dialogs:** titles are centered (`titleAlign="center"`) and every dialog uses tv-ui's top
-  drag-to-close pill (`dragToClose()`).
+  drag-to-close pill (`dragToClose()`); its title region drags it too (the adapter's `pointerTarget`
+  extension, added in `main.tsx`), and its × keeps its own press.
 
 ## Interaction
 
@@ -160,7 +161,7 @@ fields, number fields and the code editor alike (`caret: { width: LINE, color: f
 | The timeline ruler, a clip's ends, a number field's value | `ew-resize` (`cursors.scrub`) |
 | Splitters between side-by-side panes / stacked panes | `col-resize` / `row-resize` (from tv-ui) |
 | Dragging a layer in the preview | `grabbing` (`cursors.drag`) |
-| A dialog's or sheet's drag pill (its strip above the title) | `grab`, `grabbing` while it drags, `grab` again once let go (from tv-ui's `dragToClose`) |
+| A dialog's or sheet's drag pill (its strip above the title) and its title region (not its ×) | `grab`, `grabbing` while it drags, `grab` again once let go (from tv-ui's `dragToClose`) |
 | Corner resize handles on the preview selection box | `nwse-resize` / `nesw-resize` (`cursors.nwse` / `cursors.nesw`) |
 | Disabled controls, empty space | `default` (`cursors.idle`) |
 

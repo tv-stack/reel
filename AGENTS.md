@@ -171,7 +171,7 @@ pnpm bench:reel                                                        # reel's 
   `radius.full`, so its pills, knobs, thumbs and dots are square too), 1px borders, hover changes
   the background with no ring (a `Focusable`'s fill goes through `style`, so the theme's hover
   reaches it; a destructive menu entry takes `destructive: true`), icons not characters, the pointer
-  cursor on actions (`grab`/`grabbing` on a drag pill), only `metrics`, `theme.spacing` and
+  cursor on actions (`grab`/`grabbing` on a drag pill and a dialog's title region, from tv-ui's `pointerTarget` extension), only `metrics`, `theme.spacing` and
   `theme.typography` for sizes, no one-off literals; a gap in a tv-ui component is fixed in tv-ui.
   Compare screenshots with the existing screens (desktop and a 390x844 phone) before a PR.
   Its browser test is `packages/reel/test/studio-app.test.ts`; `pnpm test` skips it when the app is

@@ -13,7 +13,10 @@ docs site, examples, the benchmark page). Phase 5: agents faster (`reel check --
 task-shaped skill). Studio phase 2: WebM (VP9 with alpha), GIF and PNG-sequence renders with
 quality presets, asset and timeline thumbnails, the preview quality. Studio phase 3: keyframe
 tracks and the easing curve editor (read from and written into `interpolate`/`spring` calls), and
-the code pane's caret selecting its layer. Numbers: `bench/RESULTS.md`. Full API reference:
+the code pane's caret selecting its layer. Studio phase 4: input props (`props` and an opt-in
+`schema` from `@js-stack/reel/schema`) edited live in an Inputs panel and saved into the source,
+a preset library (title, lower third, chart, highlight, subtitles, transitions) inserted as reel
+code, and an Ask AI panel built on one standard prompt (`src/shared/prompt.ts`). Numbers: `bench/RESULTS.md`. Full API reference:
 `packages/reel/README.md`.
 
 ## Layout
@@ -27,6 +30,8 @@ the code pane's caret selecting its layer. Numbers: `bench/RESULTS.md`. Full API
 | `packages/reel/src/browser/check.ts`, `sheet.ts` | The rendered half of `reel check` (text boxes, safe area, sizes, contrast from pixels, off-screen, empty frames); the contact sheet |
 | `packages/reel/src/browser/encode.ts`, `audio.ts` | `VideoEncoder` on runs of frames; the audio mix (`OfflineAudioContext`) and `AudioEncoder` |
 | `packages/reel/src/browser/index.ts` | `@js-stack/reel/browser`: `mount`, `renderToBlob` (MP4 in any page) |
+| `packages/reel/src/schema.ts`, `src/shared/props.ts`, `src/core/props.ts` | `@js-stack/reel/schema`: the input props' field builders (`text`, `number`, `color`, `boolean`, `select`, `image`), and `propFields`, `coerceProp`, `inputProps`, `readProps` (the player's `?props=`); the types are in the core, which only passes `props` to `setup` |
+| `packages/reel/src/shared/prompt.ts` | `REEL_PROMPT` and `buildPrompt`: the one standard prompt for writing a composition with an AI chat (the studio's Ask AI, `docs/guides/ai.md`, and `skills/reel/reference/prompt.md`, kept equal by a test) |
 | `packages/reel/src/layout.ts` | `@js-stack/reel/layout`: `stack`, `row`, `centerIn`, `boxOf` (place nodes or props objects by measured sizes; no renderer import) |
 | `packages/reel/src/solid.ts` | `@js-stack/reel/solid`: `defineSolidComposition`, `useCurrentFrame`, `Sequence`, `Series`, `StageNode` |
 | `packages/reel/src/video.ts` | `@js-stack/reel/video`: `video`, `loadVideo` (a clip inside the video: mediabunny demux, WebCodecs software decode, RGBA on the CPU, its sound into the mix) |
@@ -34,7 +39,7 @@ the code pane's caret selecting its layer. Numbers: `bench/RESULTS.md`. Full API
 | `packages/reel/src/charts.ts` | `@js-stack/reel/charts`: `barChart`, `lineChart`, `pieChart` (reel nodes and svg shapes, grow-in by frame) |
 | `packages/reel/src/transitions.ts`, `src/solid/transitions.ts`, `src/react/transitions.ts` | `@js-stack/reel/transitions` (`transitionSeries`, `fade`, `crossfade`, `slide`, `wipe`, the pure arithmetic) and `<TransitionSeries>` for Solid and React |
 | `packages/reel/src/react.ts`, `src/react/` | `@js-stack/reel/react`: `defineReactComposition` (a react-reconciler host), the same hooks and components as Solid; its JSX runtime |
-| `apps/studio/` | The app `reel studio` serves, drawn with tv-ui: `src/main.tsx` (the only file that names the adapter and renderer), `src/studio.ts` (state and every action: multi-select, track lock/mute, markers, split, audio volume/mute, safe area), `src/model/` (pure logic: stage snap/resize/align, timeline, scene, props, history, tokens), `src/player/` (the hidden player frame, live texture, and Web Audio synced playback + waveform extractor), `src/ui/` (the panels), `src/i18n/` (English and Vietnamese) |
+| `apps/studio/` | The app `reel studio` serves, drawn with tv-ui: `src/main.tsx` (the only file that names the adapter and renderer), `src/studio.ts` (state and every action: multi-select, track lock/mute, markers, split, audio volume/mute, safe area), `src/model/` (pure logic: stage snap/resize/align, timeline, scene, props, history, tokens), `src/player/` (the hidden player frame, live texture, and Web Audio synced playback + waveform extractor), `src/ui/` (the panels; beside the inspector `Inputs.tsx`, `Presets.tsx`, `AskAI.tsx`), `src/model/presets.ts` (each preset's code), `src/model/ai.ts` (the AI sites, `aiSites` option), `scripts/presets.ts` (`pnpm studio:presets`: the presets' thumbnails in `public/presets/`, rendered by reel), `src/i18n/` (English and Vietnamese) |
 | `vendor/tv-ui/` | tv-ui as a git submodule, run from source, with its own pinned renderer in `vendor/stack`. Do not edit it here: change tv-ui in its repository and move the pin |
 | `packages/reel/src/studio/protocol.ts`, `ui.ts`, `frame.ts` | The shared studio protocol (`SceneSnapshot`, `StudioCommand`, `PlayerMessage`), the page of `reel preview`, and the player frame (`inspect`, transient `override`, surface `capture`, `window.__reelPlayer`) |
 | `packages/reel/src/shared` | Code both sides use: codec string, `splitFrames`, `sheetFrames` |
@@ -44,7 +49,7 @@ the code pane's caret selecting its layer. Numbers: `bench/RESULTS.md`. Full API
 | `packages/reel/src/node/formats.ts`, `gif.ts` | What a render writes (from `-o` or `--format`: mp4, webm, gif, png folder), quality presets (bitrate, GIF colors, still quality), GIF frame timing; the GIF writer (median cut per frame, LZW, no dependency) |
 | `packages/reel/src/node/daemon.ts`, `client.js`, `cli.ts` | The daemon (still, sheet, check, render), its client (plain JS: the warm path loads no TypeScript), the CLI |
 | `packages/reel/src/node/studio/keyframes.ts` | The studio's keyframes: reads each node's `interpolate`/`spring` tracks (frames, values, scope, offset, easing) and patches them (`setKeyframe`, `addKeyframe`, `removeKeyframe`, `setEasing`); `applyStudioPatch` sends the rest to `patch.ts` |
-| `packages/reel/src/node/preview.ts`, `src/node/studio/` | `reel preview` / `reel studio`: serves the studio, hot reloads on save with self-write suppression, runs `reel check`, and exposes `/api/compositions` (list + create from template or pasted/imported code), `/api/inspect`, `/api/file`, `/api/patch` (AST source patcher), `/api/assets`, and `/api/render` (export with SSE progress and cancel) |
+| `packages/reel/src/node/preview.ts`, `src/node/studio/` | `reel preview` / `reel studio`: serves the studio, hot reloads on save with self-write suppression, runs `reel check`, and exposes `/api/compositions` (list + create from template or pasted/imported code), `/api/inspect`, `/api/file`, `/api/patch` (AST source patcher; `setDefaultProps` and `insertCode` too), `/api/assets`, and `/api/render` (export with SSE progress and cancel) |
 | `packages/reel/src/node/errors.js` | `ReelError` and the error codes (plain JS, like client.js); printed as text or `--json` |
 | `packages/reel/src/node/check.ts`, `sourcemap.ts` | `reel check`: static checks, merging the page's problems into frame ranges, mapping stacks to `file:line` |
 | `packages/reel/src/node/init.ts` | `reel init` (templates) and `reel add-skills` |
@@ -90,6 +95,7 @@ pnpm reel render scene.ts -o out/frames/ --scale 50%                   # one RGB
 pnpm reel preview bench/reel/scenes                                    # a player at http://localhost:3700 (hot reload on save)
 pnpm build:studio && pnpm reel studio bench/reel/scenes                # the editor (layers, timeline, inspector, code, export)
 pnpm studio:dev                                                        # the editor from source on 5180, with the API of `reel studio --port 3777` (or REEL_STUDIO_URL)
+pnpm studio:presets                                                    # the presets' thumbnails (apps/studio/public/presets), rendered by reel
 pnpm build:studio:static                                               # the editor as a static site under /reel-studio/ (apps/studio/dist-static): no server, edits in memory
 pnpm reel render scene.ts --frames 60:120                              # a range
 pnpm reel still scene.ts --frame 120 --watch                           # again on every save (sheet and check too)
@@ -172,7 +178,8 @@ pnpm bench:reel                                                        # reel's 
   answers its API in memory (`src/api/static.ts`): a prop edit is a player override and is written
   into the text the code pane shows, so undo and redo work; creating projects, saving code, uploads, exports,
   adding or removing layers and writing keyframes say they need `reel studio` (`studio.local` is false);
-  keyframes are still shown and picked, and the caret still selects layers.
+  keyframes are still shown and picked, and the caret still selects layers; input props show live in the preview but are not saved, presets say they need
+  `reel studio`, and Ask AI works (without pasting the answer back).
 - **Preview.** `reel preview [paths]` serves a player for every composition
   it finds: timeline, keys (space, arrows, shift for 1 s, `l` loop), problems from `reel check`
   on the timeline, an editor for imported JSON files, and the studio backend APIs (`/api/inspect`,
@@ -246,6 +253,9 @@ What an agent must know:
   run, and its pose gets the local frame (0 at `from`); they nest. `sequence()`/`series()` from
   the core do the same arithmetic for your own code (`series` with a negative `offset` overlaps
   parts, for cross-fades).
+- **Input props.** `props: { title: "Hello" }` on the composition reaches `setup(stage, props)`
+  (a JSX component's props); `schema` from `@js-stack/reel/schema` picks the studio's control.
+  Put what a person would change there.
 - **Loading.** Images that nodes show, `stage.font`, `stage.image`, `stage.blur` and anything
   passed to `stage.ready(promise)` load before the first frame. A failed image fails the render
   with its URL. `stage.blur(src, radius)` blurs once at setup, so its radius cannot animate;

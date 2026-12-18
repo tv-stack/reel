@@ -135,7 +135,11 @@ stays the video's. A layer animated with `interpolate` or `spring` opens on the 
 row per prop with a diamond at each keyframe: drag one to move it, add or remove keyframes, edit a
 value, and pick the call's easing (linear, ease in/out/in-out, a Bézier dragged on its curve, a
 spring) in the inspector; each is an exact edit of the call. The caret in the code pane selects the
-layer of its line. Plain values and values from imported JSON files are
+layer of its line. Beside the inspector, **Inputs** edits the composition's input props (live,
+then **Save as defaults** writes them into `props`), **Presets** inserts a title, a lower third, a
+chart, a highlight, subtitles or a transition as reel code at the playhead, and **Ask AI** builds
+the standard prompt (`docs/guides/ai.md`) with the scene's code and a request, for an AI chat site
+of a configurable list, and imports the answer. Plain values and values from imported JSON files are
 edited in place; computed ones are read-only and say why. A drag writes the source once, when it
 ends. Undo goes through edits and saved code alike. A file changed by another program is never
 overwritten without asking. English and Vietnamese, dark and light. The guide, with every key, is
@@ -400,9 +404,36 @@ Checks a composition and returns it.
 | `audio?` | `AudioTrack[]`, mixed into the video's soundtrack |
 | `textOverflow?` | `"warn"` (default) or `"error"`: what a text that does not fit does to a render |
 | `content?` | `"default"` or `"detail"`: what the H.264 encoder is tuned for (see [Content](#content-default-or-detail)); `--content` overrides it |
-| `setup(stage)` | Runs once (may be async): builds nodes, loads images and fonts, and returns a `Draw`, `(frame) => void`, that poses the scene for any frame. May return nothing when sequences pose everything |
+| `props?` | Input props: an object of strings, numbers and booleans that `setup` gets as its second argument (a Solid or React `component` as its props). The studio edits them live and saves them back |
+| `schema?` | How the studio edits each prop (optional; see [Input props](#input-props-js-stackreelschema)) |
+| `setup(stage, props)` | Runs once (may be async): builds nodes, loads images and fonts, and returns a `Draw`, `(frame) => void`, that poses the scene for any frame. May return nothing when sequences pose everything |
 
-Types: `Composition<Ctx>`, `CompositionConfig` (every field but `setup`), `Draw`, `VideoContent`.
+Types: `Composition<Ctx>`, `CompositionConfig` (every field but `setup`), `Draw`, `VideoContent`,
+`InputProps`, `PropField`, `PropsSchema`.
+
+### Input props (`@js-stack/reel/schema`)
+
+```ts
+import { defineComposition } from "@js-stack/reel";
+import { color, image, number, select, text } from "@js-stack/reel/schema";
+
+export default defineComposition({
+  width: 1920, height: 1080, fps: 30, durationInFrames: 150,
+  props: { title: "Hello", size: 120, accent: "#5fa1f3", mood: "calm", poster: "/poster.jpg" },
+  schema: {
+    title: text({ label: "Title" }), size: number({ min: 40, max: 200, step: 2 }),
+    accent: color(), mood: select(["calm", "bold"]), poster: image(),
+  },
+  setup(stage, props) { /* props.title, props.size, ... */ },
+});
+```
+
+A field is a plain object (`{ type: "number", min, max, step }`, `text` with `multiline`,
+`color`, `boolean`, `select` with `options`, `image`, each with an optional `label`); the builders
+only make them, in their own entry, so the core stays as small. A prop without a field is edited by
+the type of its value (a `#rrggbb` string as a color, a path to an image as an image). The entry also
+has `propFields(defaults, schema)`, `coerceProp(field, value)` and `inputProps(composition,
+overrides)`, which the studio uses to list, check and apply the values.
 
 ### `interpolate(input, inputRange, outputRange, options?)`
 

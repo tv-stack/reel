@@ -264,6 +264,24 @@ the code writes as an expression, with the reason under them), then **Easing**:
 One easing applies to every segment of a call, and the panel says so. A change is written once it
 rests; a dragged handle redraws the curve as it moves and writes on release.
 
+## The side tabs
+
+The pane above the code has a `pill` `Tabs` row in its `Header`: **Inspector**, **Inputs**,
+**Presets**, **Ask AI**. The choice is kept for the next visit. Every panel scrolls on its own and
+uses the inspector's fields, gaps and type.
+
+- **Inputs**: one bordered field per input prop, by its kind (text, long text, number, a `range` row
+  of a `Slider` and a 72 wide `MONO` number when the schema has `min` and `max`, color, switch,
+  choice, an image from the assets). A reset `IconButton` (`refreshCw`) in the header; under a
+  hairline, **Save as defaults** (`primary`) and how many values differ from the code, in `muted`.
+- **Presets**: two groups, **Blocks** and **Transitions**, each row a `Focusable` the width of the
+  panel: a 96x54 thumbnail with a 1px `frame` border, the name, a one-line note in `muted`, and a
+  `plus` icon at the end. Hover tints the row; disabled rows are at the disabled alpha. The
+  thumbnails are JPEGs rendered by reel from each preset's code (`pnpm studio:presets`, into
+  `public/presets/`), so they show exactly what is inserted.
+- **Ask AI**: a multiline request field, the sites as half-width secondary `Button`s in rows of two,
+  then **Copy prompt** (`primary`) and **Paste the answer**. No site logo: the names only.
+
 ## The code and the layers
 
 The caret in the code pane selects the layer of its line: a line of the layer's pose

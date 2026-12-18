@@ -12,6 +12,14 @@ The full reference is the package README (`@js-stack/reel`). This is what a comp
 - `interpolate`, `Easing`, `spring`, `random(seed)`, `createRandom(seed)`, `seconds(s, fps)`,
   `sequence({ from, durationInFrames })`, `series(items, start?)`.
 
+## Input props
+
+`props: { title: "Hello", accent: "#5fa1f3" }` on the composition reaches `setup(stage, props)` (a
+Solid or React `component` gets them as its props). `schema` (optional) says how the studio edits
+each one: `text({ multiline })`, `number({ min, max, step })`, `color()`, `boolean()`,
+`select(options)`, `image()` from `@js-stack/reel/schema`, each with `label`. Keep only strings,
+numbers and booleans in `props`; the studio writes them back into the object.
+
 ## The stage (`setup(stage)`)
 
 | Member | What |

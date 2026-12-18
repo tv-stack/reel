@@ -139,6 +139,8 @@ export type PatchOp =
   | { op: "setAudio"; file: string; index: number; props: Record<string, unknown> }
   | { op: "addAudio"; file: string; props: Record<string, unknown> }
   | { op: "deleteAudio"; file: string; index: number }
+  | { op: "setDefaultProps"; file: string; props: Record<string, string | number | boolean> }
+  | { op: "insertCode"; file: string; code: string; imports?: { from: string; names: string[] }[] }
   | { op: "splitSequence"; target: SourceTarget; from: number; firstDuration: number; secondDuration: number }
   | { op: "setKeyframe"; target: SourceTarget; prop: string; index: number; frame?: number; value?: number }
   | { op: "addKeyframe"; target: SourceTarget; prop: string; frame: number; value: number }

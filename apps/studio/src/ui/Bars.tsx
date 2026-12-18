@@ -15,7 +15,7 @@ import { zoomTimeline, type TimelineView } from "./Timeline.tsx";
 
 export const TOP = metrics.topBar;
 export const TRANSPORT = metrics.transport;
-export type DialogName = "new-project" | "export" | "problems" | "shortcuts";
+export type DialogName = "new-project" | "import-code" | "export" | "problems" | "shortcuts";
 
 const MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 /** A shortcut as it is written on this machine. */

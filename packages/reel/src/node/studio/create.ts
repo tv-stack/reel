@@ -104,11 +104,19 @@ export function validateProjectName(root: string, rawName: unknown): { dir: stri
   return { dir, relDir: segments.join("/"), segments };
 }
 
-/** Strips a single outer Markdown code fence (common when copying code from an AI assistant). */
+/**
+ * The code of a composition pasted as it came: a whole file, or an answer from an AI chat with the
+ * code in a Markdown fence (```ts ... ```) among other text. With fences, the one that holds a
+ * `define...Composition(` call is taken (the longest such, else the longest fence).
+ */
 export function stripCodeFence(raw: string): string {
-  const trimmed = raw.trim();
-  const match = /^```(?:[a-zA-Z0-9_-]+)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/.exec(trimmed);
-  const body = match ? match[1]! : raw;
+  const fences = [...raw.matchAll(/^[ \t]*(`{3,}|~{3,})[^\n`]*\r?\n([\s\S]*?)\r?\n[ \t]*\1[ \t]*$/gm)].map((m) => m[2]!);
+  const define = /\bdefine(?:Solid|React)?Composition\s*\(/;
+  const pick = (list: string[]) => list.reduce<string | null>((best, f) => (best === null || f.length > best.length ? f : best), null);
+  const withDefine = fences.filter((f) => define.test(f));
+  let body = raw;
+  if (withDefine.length) body = pick(withDefine)!;
+  else if (fences.length && !define.test(raw)) body = pick(fences)!;
   return body.endsWith("\n") ? body : `${body}\n`;
 }
 

@@ -6,6 +6,8 @@ import type { Node } from "@tv-stack/renderer";
 import type { Composition } from "../core/composition.ts";
 import { mountStage, nodeLabel, type MountedStage, type NodeMeta, type Stage } from "../draw/stage.ts";
 import { pageError } from "../browser/runtime.ts";
+import type { PropsSchema } from "../core/props.ts";
+import { inputProps, readProps } from "../shared/props.ts";
 import type {
   AudioTrackSnapshot,
   CapturedFrame,
@@ -148,10 +150,11 @@ function findNode(root: Node, id: number): Node | null {
 export async function mountPlayer(
   composition: Composition<Stage>,
   canvas: HTMLCanvasElement | OffscreenCanvas,
-  options: { scale?: number } = {},
+  options: { scale?: number; props?: Record<string, unknown> | null } = {},
 ): Promise<PlayerHandle> {
   // A preview scale below 1 draws fewer pixels; nodes, inspect and overrides stay in video pixels.
-  const stage = await mountStage(composition, canvas, { studio: true, ratio: previewScale(options.scale) });
+  const inputs = inputProps(composition, options.props);
+  const stage = await mountStage(composition, canvas, { studio: true, ratio: previewScale(options.scale), props: inputs });
   const { width, height, fps, durationInFrames, background } = stage.config;
   const config: StudioConfig = {
     width,
@@ -159,6 +162,9 @@ export async function mountPlayer(
     fps,
     durationInFrames,
     ...(background !== undefined ? { background } : {}),
+    ...(composition.props || composition.schema
+      ? { props: { ...composition.props }, ...(composition.schema ? { schema: JSON.parse(JSON.stringify(composition.schema)) as PropsSchema } : {}), inputs }
+      : {}),
   };
 
   let currentFrame = 0;
@@ -345,8 +351,10 @@ export async function play(load: () => Promise<{ default: Composition<Stage> }>)
   let player: PlayerHandle;
   try {
     const composition = (await load()).default;
-    // `?scale=0.5` (the studio's preview quality) draws the frames at half the video's size.
-    player = await mountPlayer(composition, canvas, { scale: previewScale(new URLSearchParams(location.search).get("scale")) });
+    // `?scale=0.5` (the studio's preview quality) draws the frames at half the video's size, and
+    // `?props={...}` (the studio's Inputs panel) sets the composition up with those input props.
+    const query = new URLSearchParams(location.search);
+    player = await mountPlayer(composition, canvas, { scale: previewScale(query.get("scale")), props: readProps(query.get("props")) });
     window.__reelPlayer = player;
   } catch (e) {
     const error = pageError(e, "setup-failed");

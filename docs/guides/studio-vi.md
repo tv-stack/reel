@@ -102,6 +102,51 @@ khung viết là `durationInFrames - 30` được hiện (hình thoi rỗng) nh�
 lò xo theo độ cứng của nó, và một interpolate có hơn hai khung chỉ thành lò xo sau khi bỏ các khung ở
 giữa. Ở bản demo trực tuyến, khung hình chính hiện và chọn được, còn việc ghi cần `reel studio`.
 
+## Prop đầu vào, mẫu và Hỏi AI
+
+Ô phía trên phần mã có bốn thẻ: **Thuộc tính**, **Đầu vào**, **Mẫu** và **Hỏi AI**.
+
+- **Đầu vào** hiện các prop đầu vào của composition: các giá trị trong `props` của
+  `defineComposition`, được `setup(stage, props)` đọc. Mỗi prop có ô nhập theo loại của nó: chữ, số
+  (thanh trượt khi schema có `min` và `max`), màu, công tắc, lựa chọn, ảnh trong `public/`. Thay đổi
+  hiện ngay trong bản xem trước (trình phát chạy lại `setup` với giá trị mới, ở cùng khung hình) và
+  không ghi gì; **Lưu làm mặc định** ghi các giá trị vào `props` trong một bước hoàn tác, phần còn lại
+  của tệp giữ nguyên. **Về giá trị trong mã** bỏ các thay đổi. `schema` là tùy chọn: prop không có
+  schema được hiện theo kiểu giá trị (`"#ff0000"` là màu, `"/poster.jpg"` là ảnh).
+
+  ```ts
+  import { color, number, select } from "@js-stack/reel/schema";
+
+  export default defineComposition({
+    width: 1920, height: 1080, fps: 30, durationInFrames: 150,
+    props: { title: "Xin chào", size: 120, accent: "#5fa1f3", mood: "calm" },
+    schema: { size: number({ min: 40, max: 200 }), accent: color({ label: "Màu nhấn" }), mood: select(["calm", "bold"]) },
+    setup(stage, props) {
+      stage.node({ x: 160, y: 440, w: 1600, text: props.title, fontSize: props.size, color: props.accent });
+    },
+  });
+  ```
+
+  Schema chỉ là các object thường (`{ type: "number", min: 40, max: 200 }`); `@js-stack/reel/schema`
+  chỉ giúp tạo chúng và không làm lõi nặng thêm. Component Solid và React nhận props làm props của
+  chúng.
+- **Mẫu** là các khối dựng sẵn: **Tiêu đề**, **Thanh tên**, **Biểu đồ**, **Tô sáng** (vệt bút quét
+  sau một cụm từ) và **Phụ đề**, cùng ba chuyển cảnh (**Mờ về đen**, **Quét**, **Chớp sáng**). Một cú
+  nhấp ghi khối vào `setup` của cảnh dưới dạng mã reel bình thường (một `stage.sequence` gồm các node
+  chuyển động bằng `interpolate`, `spring` và `Easing`, kèm import cần thiết), bắt đầu tại đầu phát
+  (chuyển cảnh thì đặt giữa đầu phát), chọn layer của nó và là một bước hoàn tác. Khung hình chính
+  của nó hiện trên timeline như mọi layer khác. Ảnh của mỗi mẫu do reel vẽ từ chính mã của mẫu
+  (`pnpm studio:presets`).
+- **Hỏi AI** biến yêu cầu của bạn thành prompt chuẩn để viết mã reel ([prompt](ai.md)), kèm mã của
+  cảnh đang mở, prop đầu vào và schema của nó, rồi đến yêu cầu. Nút của mỗi trang mở một thẻ mới của
+  trang chat AI đó với prompt điền sẵn khi trang nhận prompt qua địa chỉ, nếu không thì prompt được
+  chép sẵn để dán; **Chép prompt** chỉ chép. **Dán câu trả lời** mở hộp thoại dự án mới ở thẻ mã:
+  dán nguyên câu trả lời, cả tệp hoặc tin nhắn có khối mã. Danh sách trang là một tùy chọn của studio
+  (`aiSites` trong `createStudio`), mặc định ChatGPT, Claude, Gemini, Grok, Perplexity và Le Chat.
+
+Ở bản demo trực tuyến, đầu vào hiện trong bản xem trước nhưng không được lưu, mẫu báo cần
+`reel studio`, còn Hỏi AI chạy như ở máy (không có Dán câu trả lời).
+
 ## Hoàn tác, và file bị sửa ở nơi khác
 
 Hoàn tác và làm lại đi qua từng bước theo thứ tự, cả bước ở các bảng lẫn mã đã lưu.
@@ -119,8 +164,8 @@ trong một thư mục trống):
   **Trống**), độ phân giải (`1920×1080`, `1080×1920`, `1080×1080`, hoặc kích thước chẵn tùy chỉnh),
   tốc độ khung hình (`24`, `30`, `60`), thời lượng (theo giây hoặc số khung), và màu nền. Studio tạo
   `<tên>/scene.ts`, biên dịch, chạy `reel check` và mở ngay.
-- **Dán / Nhập mã**: dán mã `@js-stack/reel` (ví dụ mã do AI tạo; khung mã Markdown bọc ngoài được
-  tự động bỏ) hoặc mở tệp `.ts` / `.tsx`. Studio kiểm tra cú pháp, kiểm tra composition và biên dịch
+- **Dán / Nhập mã**: dán mã `@js-stack/reel` (ví dụ câu trả lời của chat AI: cả tệp, hoặc tin nhắn
+  có mã trong khối Markdown, khi đó khối chứa composition được lấy ra) hoặc mở tệp `.ts` / `.tsx`. Studio kiểm tra cú pháp, kiểm tra composition và biên dịch
   trước khi tạo thư mục; nếu có lỗi sẽ báo rõ dòng/cột ngay trong hộp thoại.
 
 ## Xuất

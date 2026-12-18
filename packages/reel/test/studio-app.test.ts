@@ -490,6 +490,69 @@ export default defineComposition({
     await inPage("original scene back", '__studio.currentId() === "0" && __studio.index()');
   });
 
+  it("edits an input prop live and saves it, inserts a preset and undoes it, and copies the Ask AI prompt", async () => {
+    await inPage("no write going on", "!__studio.busy() && !__studio.loading()");
+    // Inputs: typing in a field sets the player up again with the value; Save writes the default.
+    await click("Inputs");
+    await click("Title");
+    await key("End");
+    for (const ch of " now") await key(ch);
+    await inPage("the player set up with the value", `document.querySelector('iframe[title="player"]')?.src.includes("props=") && __studio.config()?.inputs?.title === "Video as code now"`);
+    expect(source()).toContain('title: "Video as code",');
+    await click("Save as defaults");
+    await until("the default in the source", () => source().includes('title: "Video as code now",'));
+    await inPage("nothing left to save", "!Object.keys(__studio.inputs()).length && !__studio.busy()");
+    await page.evaluate("__studio.undo()");
+    await until("undo takes the default back", () => source().includes('title: "Video as code",'));
+
+    // Presets: a press writes the block into setup and selects its layer; undo takes it out.
+    await inPage("no write going on", "!__studio.busy() && !__studio.loading()");
+    await page.evaluate("__studio.seek(30)");
+    await click("Presets");
+    await click("Insert Lower third");
+    await until("the preset in the source", () => source().includes("stage.sequence({ from: 30, durationInFrames: 120 }"));
+    await inPage("its layer selected", '__studio.index().byKey.get(__studio.selected())?.node.label === "Lower third"');
+    expect(source()).toContain("bar.w = interpolate(local,");
+    await page.evaluate("__studio.undo()");
+    await until("undo takes the preset out", () => !source().includes("Lower third"));
+
+    // Ask AI: Copy prompt puts the standard prompt, the scene and the request on the clipboard.
+    await click("Ask AI");
+    await page.evaluate("globalThis.__copied = []; navigator.clipboard.writeText = async (t) => void globalThis.__copied.push(t); true");
+    await click("What should the video do?");
+    for (const ch of "Make it blue") await key(ch);
+    await click("Copy prompt");
+    await inPage("the prompt copied", "globalThis.__copied.length === 1");
+    const prompt = await page.evaluate<string>("globalThis.__copied[0]");
+    expect(prompt).toMatch(/^You write videos as code with reel/);
+    expect(prompt).toContain("## The current scene (scene.ts): 1920x1080, 30 fps, 180 frames");
+    expect(prompt).toContain('"kicker": "EPISODE 1"');
+    expect(prompt.endsWith("## The request\n\nMake it blue")).toBe(true);
+
+    // The chat's answer, with its code in a fence among text, comes back as a new project.
+    await click("Paste the answer");
+    await click("Project name");
+    for (const ch of "ai-answer") await key(ch);
+    await click("Composition code");
+    const answer = "Here it is:\n\n```ts\n" + `import { defineComposition } from "@js-stack/reel";
+export default defineComposition({
+  width: 1280, height: 720, fps: 30, durationInFrames: 60, background: "#101014",
+  props: { headline: "From the chat" },
+  setup(stage, props) {
+    stage.node({ name: "headline", x: 120, y: 300, w: 1040, text: props.headline, fontSize: 64, lineHeight: 76, color: "#ffffff" });
+  },
+});` + "\n```\n\nIt shows a headline.";
+    await page.call("Input.insertText", { text: answer });
+    await click("Import & open");
+    await until("ai-answer scene.ts written", () => existsSync(join(dir, "ai-answer/scene.ts")));
+    expect(readFileSync(join(dir, "ai-answer/scene.ts"), "utf8")).not.toContain("Here it is");
+    await inPage("the answer rendered", '__studio.current()?.name.endsWith("ai-answer/scene.ts") && __studio.config()?.props?.headline === "From the chat"');
+    await page.evaluate('__studio.open("0")');
+    await inPage("original scene back", '__studio.currentId() === "0" && __studio.index()');
+    await click("Inspector");
+    expect(errors).toEqual([]);
+  });
+
   it("dialogs show centered titles with a drag-to-close pill that closes when dragged down", async () => {
     const dialogOpenExpr = '(() => { const r = __studioPlace("Close"); return !!r && r.x < 1000; })()';
     await click("Keyboard shortcuts");

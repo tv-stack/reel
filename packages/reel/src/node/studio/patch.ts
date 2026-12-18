@@ -108,6 +108,27 @@ export type PatchOperation =
   | { op: "addAudio"; file: string; props: Record<string, unknown> }
   | { op: "deleteAudio"; file: string; index: number }
   | {
+      /**
+       * Sets default values in the composition's `props` object (its input props), one key at a
+       * time so the rest of the object keeps its formatting; adds `props` when it has none.
+       */
+      op: "setDefaultProps";
+      file: string;
+      props: Record<string, string | number | boolean>;
+    }
+  | {
+      /**
+       * Inserts statements into `setup` before its final `return` (a block of the studio's preset
+       * library). `$stage` in `code` is written as setup's own stage parameter. Each named import
+       * in `imports` is added to the file when missing (into an import of the same module, else
+       * a new import line after the last one).
+       */
+      op: "insertCode";
+      file: string;
+      code: string;
+      imports?: { from: string; names: string[] }[];
+    }
+  | {
       /** Splits a sequence into two adjacent sequences at `from` (parent-relative frame). */
       op: "splitSequence";
       target: SourceTarget;
@@ -1273,6 +1294,58 @@ function applyAudio(op: Extract<PatchOperation, { op: "setAudio" | "addAudio" | 
   return finalizePatch(parsed, working, dryRun);
 }
 
+/** `setDefaultProps`: each key set in the config's `props` object literal, on the text so far. */
+function applyDefaultProps(op: Extract<PatchOperation, { op: "setDefaultProps" }>, parsed: ParsedFile, dryRun: boolean): PatchResult {
+  const cfg = findCompositionConfigObject(parsed);
+  if (!cfg) throw new StudioError("target-not-found", `no defineComposition({...}) call found in ${parsed.file}`, 404);
+  for (const [key, value] of Object.entries(op.props)) {
+    if (!["string", "number", "boolean"].includes(typeof value)) throw new StudioError("unsupported", `input prop ${JSON.stringify(key)} must be a string, a number or a boolean`, 422);
+  }
+  const propsOf = (cur: ParsedFile) =>
+    ((findCompositionConfigObject(cur)!.properties as AstNode[] | undefined) ?? []).find((p) => p.type === "Property" && !p.computed && propKeyName(p.key as AstNode) === "props");
+  const existing = propsOf(parsed);
+  if (!existing) return finalizePatch(parsed, applyEdits(parsed.src, [patchObjectProp(cfg, parsed.src, "props", op.props, parsed)]), dryRun);
+  if ((existing.value as AstNode).type !== "ObjectExpression") {
+    throw new StudioError("expression-protected", "the composition's props are computed by an expression: edit them in the code", 422, { prop: "props" });
+  }
+  let working = parsed.src;
+  for (const [key, value] of Object.entries(op.props)) {
+    const cur = parseSourceFile(parsed.file, working);
+    const obj = propsOf(cur)!.value as AstNode;
+    working = applyEdits(working, [patchObjectProp(obj, working, key, value, cur)]);
+  }
+  return finalizePatch(parsed, working, dryRun);
+}
+
+/** `insertCode`: statements into `setup` before its final `return`, and the named imports they use. */
+function applyInsertCode(op: Extract<PatchOperation, { op: "insertCode" }>, parsed: ParsedFile, dryRun: boolean): PatchResult {
+  if (typeof op.code !== "string" || !op.code.trim()) throw new StudioError("unsupported", "no code to insert", 400);
+  const setup = findSetupBlock(parsed);
+  if (!setup) throw new StudioError("target-not-found", `no setup(stage) block found in ${parsed.file}: blocks go into a stage composition's setup`, 404);
+  const lines = op.code.replace(/\$stage\b/g, setup.stageId).replace(/\s+$/, "").split("\n");
+  const edits: TextEdit[] = [insertInsideBlock(setup.block, parsed.src, (indent) => lines.map((l) => (l ? indent + l : "")).join("\n"))];
+  const body = (parsed.program.body as AstNode[] | undefined) ?? [];
+  const imports = body.filter((s) => s.type === "ImportDeclaration");
+  const added: string[] = [];
+  for (const want of op.imports ?? []) {
+    const decl = imports.find((d) => (d.source as { value?: unknown }).value === want.from && d.importKind !== "type");
+    const specs = ((decl?.specifiers as AstNode[] | undefined) ?? []);
+    const have = new Set(specs.map((sp) => (sp.local as { name?: string } | undefined)?.name));
+    const missing = want.names.filter((n) => /^[A-Za-z_$][\w$]*$/.test(n) && !have.has(n));
+    if (!missing.length) continue;
+    const named = specs.filter((sp) => sp.type === "ImportSpecifier");
+    if (decl && named.length) {
+      const last = named.at(-1)!;
+      edits.push({ start: last.end, end: last.end, text: `, ${missing.join(", ")}` });
+    } else added.push(`import { ${missing.join(", ")} } from ${JSON.stringify(want.from)};`);
+  }
+  if (added.length) {
+    const after = imports.at(-1);
+    edits.push(after ? { start: after.end, end: after.end, text: `\n${added.join("\n")}` } : { start: 0, end: 0, text: `${added.join("\n")}\n` });
+  }
+  return finalizePatch(parsed, applyEdits(parsed.src, edits), dryRun);
+}
+
 /** Splits a stage or JSX sequence into two consecutive sequences with updated timing. */
 function applySplitSequence(
   op: Extract<PatchOperation, { op: "splitSequence" }>,
@@ -1372,6 +1445,8 @@ export function applyPatch(
   if (op.op === "setProps") return applySetProps(op, parsed, options);
   if (op.op === "setAudio" || op.op === "addAudio" || op.op === "deleteAudio") return applyAudio(op, parsed, options.dryRun === true);
   if (op.op === "splitSequence") return applySplitSequence(op, parsed, options.dryRun === true);
+  if (op.op === "setDefaultProps") return applyDefaultProps(op, parsed, options.dryRun === true);
+  if (op.op === "insertCode") return applyInsertCode(op, parsed, options.dryRun === true);
 
   let edits: TextEdit[] = [];
 

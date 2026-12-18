@@ -87,14 +87,14 @@ function pickCodeFile(done: (file: { name: string; text: string }) => void): voi
   input.click();
 }
 
-export function NewProjectDialog(props: { studio: Studio; onClose: () => void }): Element {
+export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /** Opens on a tab: a template, or code to import (an AI chat's answer). Read once. */ mode?: "template" | "code" }): Element {
   const theme = useTheme();
   const c = theme.colors;
   const mono = { ...theme, typography: { ...theme.typography, fontFamily: MONO } };
   const half = (NEW_INNER - 12) / 2;
   const third = (NEW_INNER - 24) / 3;
 
-  const [mode, setMode] = createSignal<"template" | "code">("template");
+  const [mode, setMode] = createSignal<"template" | "code">(untrack(() => props.mode) ?? "template");
   const [name, setName] = createSignal("");
   const [touchedName, setTouchedName] = createSignal(false);
   const [template, setTemplate] = createSignal<Exclude<ProjectTemplate, "code">>("title");

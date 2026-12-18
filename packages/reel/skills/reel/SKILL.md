@@ -124,6 +124,11 @@ off its middle (`off-center`, with the pixels to move).
   files, so read a file again before you change it); `reel preview .` plays and reloads on save.
   Plain values and imported JSON are what a person can edit there: prefer them to computed ones
   for texts, places and sizes.
+- Values a person should change (a title, a color, a number): put them in `props` on the
+  composition and read them from `setup(stage, props)`; the studio's Inputs panel edits them, and
+  `schema` from `@js-stack/reel/schema` picks the control ([reference/api.md](reference/api.md)).
+- The prompt a person pastes into an AI chat to write a composition, and the studio's Ask AI panel
+  sends: [reference/prompt.md](reference/prompt.md).
 - Renders: `--deterministic` gives the same bytes every time (software only); `--hw` hardware.
 
 ## License

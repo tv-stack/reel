@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { siteLink } from "./model/ai.ts";
 import { indexScene } from "./model/scene.ts";
 import { node, scene } from "./model/testing.ts";
 import { DATA, fakeProject, FILE } from "./testing.ts";
@@ -608,4 +609,75 @@ test("the caret on a line of code selects its layer; a line of no layer leaves t
   expect(s.selected.now()).toBe("1");
   s.selectFromCode(FILE, 2);
   expect(s.selected.now()).toBe("0");
+});
+
+test("input props are tried in the player and saved as the defaults in one undo step", async () => {
+  const p = fakeProject({ config: { props: { title: "Hello", size: 10 }, schema: { size: { type: "number", min: 0, max: 20 } } }, layers: layers() }, { text: "From data" });
+  await p.studio.start();
+  await p.settle();
+  const s = p.studio;
+  s.setInput("title", "Bye");
+  await new Promise((r) => setTimeout(r, 200));
+  await p.settle();
+  expect(p.playerOptions.at(-1)).toMatchObject({ props: { title: "Bye" } });
+  s.saveInputs();
+  await p.settle();
+  expect(p.patches.at(-1)!.op).toEqual({ op: "setDefaultProps", file: FILE, props: { title: "Bye" } });
+  expect(p.source().config!.props).toEqual({ title: "Bye", size: 10 });
+  expect(s.inputs.now()).toEqual({});
+  s.undo();
+  await p.settle();
+  expect(p.source().config!.props).toEqual({ title: "Hello", size: 10 });
+});
+
+test("a preset is inserted at the playhead, its layer selected, and undo takes it out", async () => {
+  const p = await opened();
+  const s = p.studio;
+  s.seek(12);
+  s.insertPreset("lowerThird");
+  await p.settle();
+  const op = p.patches.at(-1)!.op;
+  expect(op).toMatchObject({ op: "insertCode", file: FILE, imports: [{ from: "@js-stack/reel", names: ["Easing", "interpolate"] }] });
+  expect((op as { code: string }).code).toContain("$stage.sequence({ from: 12,");
+  expect(s.index.now()!.byKey.get(s.selected.now()!)!.node.label).toBe("Lower third");
+  s.insertPreset("lowerThird");
+  await p.settle();
+  expect((p.patches.at(-1)!.op as { code: string }).code).toContain('name: "Lower third 2"');
+  s.undo();
+  s.undo();
+  await p.settle();
+  expect(p.source().layers).toHaveLength(3);
+});
+
+test("Ask AI copies the prompt with the scene's code, and opens a site with it in the address or on the clipboard", async () => {
+  const p = await opened();
+  const s = p.studio;
+  await s.copyPrompt("Make it red");
+  expect(p.copied).toHaveLength(1);
+  expect(p.copied[0]).toContain("## The current scene (scene.ts)");
+  expect(p.copied[0]!.endsWith("Make it red")).toBe(true);
+  // A short prompt goes in the address; one too long for it goes on the clipboard.
+  const site = { name: "Q", url: "https://q.example/", query: "https://q.example/?q={prompt}" };
+  const link = siteLink(site, await s.promptFor("Hi"));
+  await s.askSite(site, "Hi");
+  expect(p.opened.at(-1)).toBe(link.href);
+  expect(p.copied).toHaveLength(link.copy ? 2 : 1);
+  p.copied.splice(1);
+  await s.askSite({ name: "P", url: "https://p.example/" }, "Hi");
+  expect(p.opened.at(-1)).toBe("https://p.example/");
+  expect(p.copied).toHaveLength(2);
+  expect(s.notice.now()).toMatchObject({ key: "pasteInChat", detail: "P" });
+});
+
+test("the static demo tries input props but does not save them or insert presets", async () => {
+  const p = fakeProject({ config: { props: { title: "Hello" } }, layers: layers() }, {}, {}, undefined, { local: false });
+  await p.studio.start();
+  await p.settle();
+  p.studio.setInput("title", "Demo");
+  p.studio.saveInputs();
+  p.studio.insertPreset("title");
+  await p.settle();
+  expect(p.patches).toHaveLength(0);
+  expect(p.studio.notice.now()).toMatchObject({ key: "demo" });
+  expect(p.studio.inputs.now()).toEqual({ title: "Demo" });
 });

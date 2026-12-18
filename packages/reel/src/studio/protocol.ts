@@ -2,6 +2,7 @@
 // or server-side introspection) and the player frame that runs a composition.
 import type { PageError } from "../browser/runtime.ts";
 import type { NodeMeta, TextFit } from "../draw/stage.ts";
+import type { InputProps, PropsSchema } from "../core/props.ts";
 
 /** Composition metadata reported by the player once set up. */
 export interface StudioConfig {
@@ -10,6 +11,12 @@ export interface StudioConfig {
   fps: number;
   durationInFrames: number;
   background?: string | number;
+  /** The composition's input props as written (its defaults), when it has any. */
+  props?: InputProps;
+  /** Their schema, when the composition gives one. */
+  schema?: PropsSchema;
+  /** The values the player was set up with: the defaults, with the ones passed in (`?props=`) in their place. */
+  inputs?: InputProps;
 }
 
 /** A rectangle in composition pixels. */

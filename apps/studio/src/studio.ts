@@ -11,6 +11,9 @@ import { buildTracks, indexScene, matchItems, mergeSnapshot, type Clip, type Ite
 import { alignRects, type AlignOp } from "./model/stage.ts";
 import { audioProps, clamp, splitAudioProps, splitSpan, stepFrame, type MarkerColor, type Span, type TimelineMarker } from "./model/time.ts";
 import { t as translate } from "./i18n/index.ts";
+import { aiSites, buildPrompt, siteLink, type AiSite } from "./model/ai.ts";
+import { changedInputs, inputRows, type InputValue } from "./model/inputs.ts";
+import { presetById, presetCode, uniqueName } from "./model/presets.ts";
 import type { AudioEngine, WaveformData } from "./player/audio.ts";
 import type { openPlayer as OpenPlayer, Player } from "./player/bridge.ts";
 
@@ -28,7 +31,7 @@ export interface Notice {
   key: NoticeKey;
   detail?: string;
 }
-export type NoticeKey = "saved" | "created" | "editFailed" | "undoFailed" | "exportDone" | "exportFailed" | "exportCancelled" | "uploaded" | "uploadFailed" | "offline" | "nothingToUndo" | "nothingToRedo" | "fixErrorFirst" | "copied" | "demo" | "formatFailed" | "cannotSplit" | "trackLocked";
+export type NoticeKey = "promptCopied" | "pasteInChat" | "inputsSaved" | "saved" | "created" | "editFailed" | "undoFailed" | "exportDone" | "exportFailed" | "exportCancelled" | "uploaded" | "uploadFailed" | "offline" | "nothingToUndo" | "nothingToRedo" | "fixErrorFirst" | "copied" | "demo" | "formatFailed" | "cannotSplit" | "trackLocked";
 
 /** A question only the user can answer, shown as a dialog until it is. */
 export type Question =
@@ -61,6 +64,12 @@ export interface StudioOptions {
   nextFrame?: (callback: () => void) => void;
   /** False in the static demo: nothing is saved, uploaded or exported, and each says so. Default true. */
   local?: boolean;
+  /** The AI chat sites the Ask AI panel offers. Default `DEFAULT_AI_SITES` (model/ai.ts). */
+  aiSites?: readonly AiSite[];
+  /** Opens an address in a new tab (the page's `window.open`, or a test's). */
+  openUrl?: (href: string) => void;
+  /** Puts text on the clipboard (the page's, or a test's). */
+  copyText?: (text: string) => Promise<void>;
 }
 
 /** How long an edit made by steps (arrow keys, typing in a field) waits for the next one before it is written. */
@@ -78,6 +87,9 @@ export const isPreviewQuality = (v: unknown): v is PreviewQuality => v === 1 || 
 export function createStudio(o: StudioOptions) {
   const { api, audio } = o;
   const local = o.local ?? true;
+  const sites = aiSites(o.aiSites);
+  const openUrl = o.openUrl ?? ((href: string) => void globalThis.open?.(href, "_blank", "noopener"));
+  const copyText = o.copyText ?? ((text: string) => navigator.clipboard.writeText(text));
   const now = o.now ?? (() => performance.now());
   const nextFrame = o.nextFrame ?? ((f: () => void) => void requestAnimationFrame(f));
 
@@ -133,7 +145,10 @@ export function createStudio(o: StudioOptions) {
   const expanded = cell<ReadonlySet<string>>(new Set());
   /** The keyframe picked on the timeline: the inspector edits its frame, its value and its track's easing. */
   const keyframe = cell<KeyframeRef | null>(null);
+  /** Input props being tried in the preview (by name), before they are saved as the defaults. */
+  const inputs = cell<Readonly<Record<string, InputValue>>>({});
 
+  const inputsById = new Map<string, Readonly<Record<string, InputValue>>>();
   const histories = new Map<string, History>();
   const codes = new Map<string, CodeFile>();
   const openTabsById = new Map<string, readonly string[]>();
@@ -317,7 +332,7 @@ export function createStudio(o: StudioOptions) {
             first?.();
           }
         },
-      }, { scale: previewQuality.now() });
+      }, { scale: previewQuality.now(), ...triedProps() });
       if (stale()) return opened.close();
       error.set(null);
       config.set(opened.config);
@@ -1524,7 +1539,11 @@ export function createStudio(o: StudioOptions) {
     commit();
     pause();
     const before = currentId.now();
-    if (before) histories.set(before, history.now());
+    if (before) {
+      histories.set(before, history.now());
+      inputsById.set(before, inputs.now());
+    }
+    inputs.set(inputsById.get(id) ?? {});
     opening++;
     player?.close();
     player = null;
@@ -1632,6 +1651,122 @@ export function createStudio(o: StudioOptions) {
     const unique = [...new Set(keys)];
     selection.set(unique);
     selected.set(unique.at(-1) ?? null);
+  }
+
+  // ---- Input props ----
+
+  /** The values tried that differ from the defaults, as the player takes them. */
+  function triedProps(): { props?: Record<string, InputValue> } {
+    // Before the player says what the composition takes, the values go as they are: it checks them.
+    const tried = config.now() ? changedInputs(inputRows(config.now(), inputs.now())) : inputs.now();
+    return Object.keys(tried).length ? { props: { ...tried } } : {};
+  }
+  let inputsTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Opens the player again with the values tried: setup runs with them, on the same frame. */
+  const reloadInputs = (wait = 120) => {
+    clearTimeout(inputsTimer);
+    inputsTimer = setTimeout(() => {
+      const info = current();
+      if (info && info.version > 0) void load(info);
+    }, wait);
+  };
+  /** Tries a value of an input prop in the preview (nothing is written). */
+  function setInput(name: string, value: InputValue): void {
+    if (inputs.now()[name] === value) return;
+    inputs.set({ ...inputs.now(), [name]: value });
+    reloadInputs();
+  }
+  /** Goes back to the defaults written in the code. */
+  function resetInputs(): void {
+    if (!Object.keys(inputs.now()).length) return;
+    inputs.set({});
+    reloadInputs(0);
+  }
+  /** Writes the values tried as the composition's default props (one undo step). */
+  function saveInputs(): void {
+    const info = current();
+    const values = changedInputs(inputRows(config.now(), inputs.now()));
+    if (!info || !Object.keys(values).length) return;
+    if (!local) return say("demo", "info", translate("demoOnly", { what: translate("demoInputs") }));
+    edit(
+      translate("edit_inputs"),
+      null,
+      (_, scene) => {
+        const etag = entryEtag(scene, info.entry);
+        return [{ op: { op: "setDefaultProps", file: info.entry, props: values }, etags: etag ? { etag } : {}, file: info.entry }];
+      },
+      () => {
+        inputs.set({});
+        say("inputsSaved", "success");
+      },
+    );
+  }
+
+  // ---- Presets ----
+
+  /** Inserts a preset at the playhead (a transition centered on it), selects its layer. One undo step. */
+  function insertPreset(id: string): void {
+    const info = current();
+    const preset = presetById(id);
+    const c = config.now();
+    const scene = index.now();
+    if (!info || !preset || !c || !scene) return;
+    if (!local) return say("demo", "info", translate("demoOnly", { what: translate("demoPresets") }));
+    const taken = scene.all.map((i) => i.node.meta.name).filter((n): n is string => !!n);
+    const made = presetCode(preset, { ...c, at: frame.now(), name: uniqueName(preset.base, taken) });
+    const count = scene.all.length;
+    edit(
+      translate("edit_preset", { name: made.name }),
+      null,
+      (_, latest) => {
+        const etag = entryEtag(latest, info.entry);
+        return [{ op: { op: "insertCode", file: info.entry, code: made.code, imports: made.imports }, etags: etag ? { etag } : {}, file: info.entry }];
+      },
+      () => {
+        const all = index.now()?.all ?? [];
+        const added = all.length > count ? all.findLast((i) => i.node.meta.name === made.name) : undefined;
+        if (added) select(added.key);
+        // The new layer shows where the playhead is, or from its start.
+        if (frame.now() < made.from || frame.now() >= made.from + made.durationInFrames) seek(made.from + Math.floor(made.durationInFrames / 2));
+      },
+    );
+  }
+
+  // ---- Ask AI ----
+
+  /** The prompt for `request`: the standard one, with the open scene's code and input props. */
+  async function promptFor(request: string): Promise<string> {
+    const info = current();
+    const id = currentId.now();
+    const c = config.now();
+    let text: string | undefined;
+    if (info && id) text = codes.get(codeKey(id, info.entry))?.text ?? (await api.readFile(id, info.entry).catch(() => null))?.text;
+    return buildPrompt({
+      request,
+      ...(text ? { code: text, file: info?.entry } : {}),
+      ...(c ? { config: { width: c.width, height: c.height, fps: c.fps, durationInFrames: c.durationInFrames } } : {}),
+      ...(c?.props ? { props: c.props } : {}),
+      ...(c?.schema ? { schema: c.schema as Record<string, unknown> } : {}),
+    });
+  }
+  /** Copies the prompt for `request`. */
+  async function copyPrompt(request: string): Promise<void> {
+    try {
+      await copyText(await promptFor(request));
+      say("promptCopied", "success");
+    } catch (e) {
+      say("editFailed", "error", messageOf(e));
+    }
+  }
+  /** Opens a chat site with the prompt: in its address when it takes one, else on the clipboard to paste. */
+  async function askSite(site: AiSite, request: string): Promise<void> {
+    const prompt = await promptFor(request);
+    const link = siteLink(site, prompt);
+    if (link.copy) {
+      await copyText(prompt).catch(() => {});
+      say("pasteInChat", "info", site.name);
+    }
+    openUrl(link.href);
   }
 
   // ---- Keyframes ----
@@ -1788,6 +1923,15 @@ export function createStudio(o: StudioOptions) {
     fps,
     expanded: expanded as Cell<ReadonlySet<string>>,
     keyframe,
+    inputs: inputs as Cell<Readonly<Record<string, InputValue>>>,
+    setInput,
+    resetInputs,
+    saveInputs,
+    insertPreset,
+    aiSites: sites,
+    promptFor,
+    copyPrompt,
+    askSite,
     start,
     stop,
     open,

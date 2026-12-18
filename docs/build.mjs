@@ -17,6 +17,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Marked } from "marked";
 import ts from "typescript";
+import { REEL_PROMPT } from "../packages/reel/src/shared/prompt.ts";
 
 const docs = dirname(fileURLToPath(import.meta.url));
 const root = join(docs, "..");
@@ -42,6 +43,7 @@ const NAV = [
       ["Transitions", "guides/transitions"],
       ["Templates", "guides/templates"],
       ["The studio", "guides/studio"],
+      ["Writing with an AI chat", "guides/ai"],
       ["Studio (tiếng Việt)", "guides/studio-vi"],
       ["The preview page", "guides/preview"],
       ["Rendering", "guides/rendering"],
@@ -428,6 +430,8 @@ for (const page of [...sources, ...Object.keys(generated)]) {
   const up = "../".repeat(page.split("/").length - 1);
   // Explicit heading ids ({#id}) become anchors the examples page links to.
   md = md.replace(/^(#{2,3} .+?) \{#([a-z0-9-]+)\}$/gm, (_, h, id) => `${h}\n<a id="${id}"></a>`);
+  // The standard prompt, from its one source (the studio's Ask AI panel sends the same text).
+  if (md.includes("<!-- reel:prompt -->")) md = md.replace("<!-- reel:prompt -->", `\`\`\`\`text\n${REEL_PROMPT}\n\`\`\`\``);
   md = md.replace(/<!-- media:([a-z-]+) -->/g, (_, name) => {
     if (name === "templates") {
       if (!existsSync(join(out, "media", "template-title.jpg"))) return "";

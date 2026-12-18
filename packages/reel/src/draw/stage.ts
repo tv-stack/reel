@@ -2,6 +2,8 @@ import { createRenderer, type Decoded, type ImageDecoder, type Node, type NodePr
 import { isTransparent } from "../shared/color.ts";
 import type { Composition, CompositionConfig, Draw } from "../core/composition.ts";
 import type { AudioTrack } from "../core/audio.ts";
+import type { InputProps } from "../core/props.ts";
+import { inputProps } from "../shared/props.ts";
 import { sequence as makeSequence, type Sequence, type SequenceTiming } from "../core/sequence.ts";
 
 /** The props of a node on the stage: the renderer's, `wrap` for text, `name` and `allowOverlap` for `reel check`. */
@@ -268,7 +270,7 @@ function run(scope: Scope, frame: number, after: { fn: () => void; late: boolean
 export async function mountStage(
   composition: Composition<Stage>,
   canvas: HTMLCanvasElement | OffscreenCanvas,
-  options?: { studio?: boolean; ratio?: number },
+  options?: { studio?: boolean; ratio?: number; props?: InputProps },
 ): Promise<MountedStage> {
   const studio = options?.studio === true;
   const { width, height, background } = composition;
@@ -560,7 +562,7 @@ export async function mountStage(
   const top: Scope = { pose: null, children: [], hooks: [], offset: 0, length: composition.durationInFrames };
   const stage = makeStage(renderer.root, top);
   try {
-    top.pose = (await composition.setup(stage)) ?? null;
+    top.pose = (await composition.setup(stage, inputProps(composition, options?.props))) ?? null;
   } catch (e) {
     if (e && typeof e === "object" && !("code" in e)) Object.assign(e, { code: "setup-failed" });
     throw e;

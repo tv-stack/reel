@@ -35,7 +35,9 @@ export function fakeProject(source: Source, dataFile: Record<string, unknown> = 
   const drawn: number[] = [];
   const overrides: unknown[] = [];
   /** The options each player was opened with (the preview's scale). */
-  const playerOptions: { scale?: number }[] = [];
+  const playerOptions: { scale?: number; props?: Record<string, unknown> }[] = [];
+  const opened: string[] = [];
+  const copied: string[] = [];
   const read = () => JSON.parse(files.get(FILE)!) as Source;
   const extraComps: CompositionInfo[] = [];
   const createdRequests: CreateCompositionRequest[] = [];
@@ -155,6 +157,13 @@ export function fakeProject(source: Source, dataFile: Record<string, unknown> = 
       } else if (op.op === "deleteAudio") {
         s.audio?.splice(op.index, 1);
         text = pack(s);
+      } else if (op.op === "setDefaultProps") {
+        s.config = { ...s.config, props: { ...(s.config?.props as object), ...op.props } };
+        text = pack(s);
+      } else if (op.op === "insertCode") {
+        // The preset's main layer: the first node it names.
+        s.layers.push({ name: /name: "([^"]+)"/.exec(op.code)![1]!, code: op.code });
+        text = pack(s);
       } else if (op.op === "setConfig") {
         s.config = { ...s.config, ...op.config };
         text = pack(s);
@@ -196,8 +205,8 @@ export function fakeProject(source: Source, dataFile: Record<string, unknown> = 
     },
   };
 
-  const openPlayer: typeof OpenPlayer = async (_url, _version, events, options = {}) => {
-    playerOptions.push(options);
+  const openPlayer: typeof OpenPlayer = async (_url, _version, events, given = {}) => {
+    playerOptions.push(given);
     let last = 0;
     const draw = (frame: number) => {
       last = frame;
@@ -223,7 +232,17 @@ export function fakeProject(source: Source, dataFile: Record<string, unknown> = 
   };
   let clock = 0;
   const pending: (() => void)[] = [];
-  const studio = createStudio({ api, openPlayer, show: () => {}, audio, now: () => clock, nextFrame: (f) => void pending.push(f), ...(options.local === false ? { local: false } : {}) });
+  const studio = createStudio({
+    api,
+    openPlayer,
+    show: () => {},
+    audio,
+    now: () => clock,
+    nextFrame: (f) => void pending.push(f),
+    openUrl: (href) => void opened.push(href),
+    copyText: async (text) => void copied.push(text),
+    ...(options.local === false ? { local: false } : {}),
+  });
   return {
     studio,
     patches,
@@ -233,6 +252,8 @@ export function fakeProject(source: Source, dataFile: Record<string, unknown> = 
     failCreate: (err: ApiError | null) => void (createError = err),
     overrides,
     playerOptions,
+    opened,
+    copied,
     drawn,
     files,
     source: read,

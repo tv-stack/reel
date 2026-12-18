@@ -41,7 +41,7 @@ const SOUND: FieldSpec[] = [
 /** How long a value typed for the video or a sound rests before it is written: the preview cannot show it before. */
 const REST = 700;
 
-export function Inspector(props: { studio: Studio; width: number; height: number; ref?: (node: HostNode) => void }): Element {
+export function Inspector(props: { studio: Studio; width: number; height: number; header?: Element; ref?: (node: HostNode) => void }): Element {
   const theme = useTheme();
   const c = theme.colors;
   const { studio: s } = props;
@@ -199,7 +199,7 @@ export function Inspector(props: { studio: Studio; width: number; height: number
 
   return (
     <Box width={props.width} height={props.height} color={c.surface}>
-      <Header title={t("inspector")} width={props.width} />
+      <Header title={t("inspector")} width={props.width} lead={props.header} />
       <Box y={HEADER} width={props.width} height={props.height - HEADER} clip>
         <HostList
           ref={(n: HostNode) => {

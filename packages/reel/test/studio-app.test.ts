@@ -555,6 +555,12 @@ export default defineComposition({
 
   it("dialogs show centered titles with a drag-to-close pill that closes when dragged down", async () => {
     const dialogOpenExpr = '(() => { const r = __studioPlace("Close"); return !!r && r.x < 1000; })()';
+    // A toast left from the last test has a "Close" button too; on a slow runner it is still up and
+    // would be found in place of the dialog's. Close any first.
+    for (let i = 0; i < 5 && (await page.evaluate<boolean>('!!__studioPlace("Close")')); i++) {
+      await click("Close");
+      await wait(400);
+    }
     await click("Keyboard shortcuts");
     await inPage("shortcuts dialog open", dialogOpenExpr);
     await wait(450);

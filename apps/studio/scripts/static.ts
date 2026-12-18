@@ -2,7 +2,10 @@
 // and for each composition its player page, its files, its public assets and the place in the
 // source of each of its nodes. Those are read once from a `reel studio` this script runs, with a
 // headless Chrome that opens each player and asks it for its scene. The app then answers its API
-// from `compositions.json` in memory (apps/studio/src/api/static.ts).
+// from `compositions.json` in memory (apps/studio/src/api/static.ts) where a browser cannot run
+// projects, and runs them in the page where it can (apps/studio/src/api/browser): for that it also
+// gets `runtime/` (reel, the renderer, Solid and React built once, which every project's page loads
+// through an import map), `runtime/page.html` (a project's page) and `sw.js` (the service worker).
 //
 //   node apps/studio/scripts/static.ts [--base /reel-studio/] [--out apps/studio/dist-static] [paths...]
 //
@@ -15,6 +18,9 @@ import { createServer } from "node:net";
 import { dirname, extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { minifySync } from "vite";
+import { rolldown } from "rolldown";
+import { pageInputOptions } from "../../../packages/reel/src/node/bundle.ts";
+import { FRAME_MODULE, PAGE_MODULES, RUNTIME_MODULE } from "../../../packages/reel/src/shared/modules.ts";
 import { findChrome, launchChrome } from "../../../packages/reel/src/node/cdp.ts";
 import type { Asset, CheckReport, CompositionInfo, FileText, NodeSource, Scene, SceneNode, SceneSnapshot } from "../src/api/types.ts";
 import { stackKey, type StaticComposition, type StaticManifest } from "../src/api/manifest.ts";
@@ -89,7 +95,29 @@ const run = (command: string, argv: string[], env: Record<string, string> = {}) 
 rmSync(out, { recursive: true, force: true });
 await run("pnpm", ["--filter", "reel-studio", "exec", "vite", "build", "--outDir", out, "--emptyOutDir"], { REEL_STUDIO_BASE: base, VITE_REEL_STATIC: "1" });
 
-// 2. A studio server for the compositions.
+// 2. What browser projects load: the page modules, built once with code shared between them, and
+// the page of a project, whose import map names them.
+{
+  const modules = [...PAGE_MODULES, FRAME_MODULE, RUNTIME_MODULE];
+  const fileOf = (spec: string) => spec.replace(/^@/, "").replace(/[^a-z0-9]+/gi, "-");
+  const options = pageInputOptions(repo, join(repo, "scene.ts"));
+  const aliases = options.resolve.alias;
+  const input = Object.fromEntries(modules.map((m) => [fileOf(m), aliases[m] ?? m]));
+  const build = await rolldown({ ...options, input, preserveEntrySignatures: "strict" } as never);
+  await build.write({ dir: join(out, "runtime"), format: "esm", minify: true, entryFileNames: "[name].js", chunkFileNames: "chunks/[name]-[hash].js" });
+  await build.close();
+  const imports = Object.fromEntries(modules.map((m) => [m, `${base}runtime/${fileOf(m)}.js`]));
+  const page = playerPage
+    .replace("<script>", `<script type="importmap">${JSON.stringify({ imports })}</script><script>`)
+    .replace('<script type="module" src="./app.js"></script>', '<script type="module" src="%ENTRY%"></script>');
+  writeFileSync(join(out, "runtime/page.html"), page);
+  const sw = await rolldown({ input: join(repo, "apps/studio/src/sw/worker.ts"), platform: "browser", logLevel: "warn" });
+  await sw.write({ file: join(out, "sw.js"), format: "iife", minify: true });
+  await sw.close();
+  log(`runtime: ${modules.length} modules`);
+}
+
+// 3. A studio server for the compositions.
 const port = await freePort();
 const server = spawn(process.execPath, ["packages/reel/bin/reel.js", "studio", ...paths, "--port", String(port)], { cwd: repo, stdio: ["ignore", "pipe", "inherit"] });
 const api = `http://127.0.0.1:${port}`;

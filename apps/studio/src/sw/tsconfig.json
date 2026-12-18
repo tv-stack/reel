@@ -1,0 +1,12 @@
+{
+  "extends": "../../../../vendor/tv-ui/tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "declaration": false,
+    "allowImportingTsExtensions": true,
+    "lib": ["ES2023", "WebWorker"],
+    "types": [],
+    "moduleDetection": "force"
+  },
+  "include": ["."]
+}

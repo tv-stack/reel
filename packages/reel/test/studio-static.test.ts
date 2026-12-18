@@ -1,0 +1,216 @@
+// The static studio (`pnpm build:studio:static`) as a person uses it, served from a plain static
+// host with no reel server and no special headers: it isolates itself with its service worker,
+// keeps projects in the browser, compiles them there, and exports with WebCodecs. It needs the
+// static build and a Chrome, and is skipped without them.
+import { existsSync, readFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { extname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { ALL_FORMATS, BufferSource, Input } from "mediabunny";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { findChrome, launchChrome, type CdpBrowser, type CdpPage } from "../src/node/cdp.ts";
+
+const site = fileURLToPath(new URL("../../../apps/studio/dist-static/", import.meta.url));
+const BASE = "/reel-studio/";
+const ready = (() => {
+  try {
+    findChrome();
+    return existsSync(join(site, "index.html")) && existsSync(join(site, "runtime/page.html"));
+  } catch {
+    return false;
+  }
+})();
+
+const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".json": "application/json", ".wasm": "application/wasm", ".css": "text/css", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".mp3": "audio/mpeg", ".mp4": "video/mp4" };
+const KEYS: Record<string, number> = { Enter: 13, Escape: 27, Backspace: 8, End: 35 };
+
+describe.skipIf(!ready)("the static studio", { timeout: 120_000 }, () => {
+  let server: Server;
+  let url: string;
+  let browser: CdpBrowser;
+  let page: CdpPage;
+  const errors: string[] = [];
+
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const until = async (what: string, expression: string, ms = 60_000) => {
+    for (const start = Date.now(); Date.now() - start < ms; await wait(100)) if (await page.evaluate<boolean>(`!!(${expression})`).catch(() => false)) return;
+    const state = await page.evaluate("JSON.stringify({ error: __studio.error(), notice: __studio.notice(), current: __studio.currentId(), jobs: __studio.jobs() })").catch(String);
+    throw new Error(`timed out: ${what}; page: ${state}; errors: ${errors.join("; ")}`);
+  };
+  const mouse = (type: string, x: number, y: number, buttons = 0) => page.call("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" && !buttons ? "none" : "left", buttons, clickCount: 1 });
+  const click = async (label: string) => {
+    await until(`"${label}" on the screen`, `__studioPlace(${JSON.stringify(label)})`);
+    // A dialog may still be on its way to its place: wait until two reads agree.
+    const place = () => page.evaluate<{ x: number; y: number; width: number; height: number } | null>(`__studioPlace(${JSON.stringify(label)})`);
+    await wait(300);
+    let r = await place();
+    for (let i = 0; i < 40; i++) {
+      await wait(100);
+      const again = await place();
+      if (again && r && JSON.stringify(again) === JSON.stringify(r)) break;
+      r = again;
+    }
+    if (!r) throw new Error(`"${label}" left the screen`);
+    const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
+    await mouse("mouseMoved", x, y);
+    await mouse("mousePressed", x, y, 1);
+    await mouse("mouseReleased", x, y);
+  };
+  const key = async (name: string) => {
+    const code = KEYS[name] ?? name.toUpperCase().charCodeAt(0);
+    const text = name === "Enter" ? "\r" : name.length === 1 ? name : undefined;
+    await page.call("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", key: name, windowsVirtualKeyCode: code, text });
+    await page.call("Input.dispatchKeyEvent", { type: "keyUp", key: name, windowsVirtualKeyCode: code });
+  };
+  const type = async (text: string) => {
+    for (const ch of text) await key(ch);
+  };
+  const idle = () => until("no write going on", "!__studio.busy() && !__studio.loading()");
+  const open = async () => {
+    await page.navigate(url);
+    await until("the studio", "globalThis.__studio && !__studio.loading() && crossOriginIsolated");
+  };
+
+  beforeAll(async () => {
+    // A plain static host: files under the base, nothing else, no headers of its own.
+    server = createServer((req, res) => {
+      const path = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);
+      if (!path.startsWith(BASE) || path.includes("..")) return void res.writeHead(404).end();
+      let file = join(site, path.slice(BASE.length));
+      if (path.endsWith("/")) file = join(file, "index.html");
+      if (!existsSync(file)) return void res.writeHead(404).end();
+      res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" }).end(readFileSync(file));
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    url = `http://127.0.0.1:${(server.address() as { port: number }).port}${BASE}`;
+    browser = await launchChrome(findChrome());
+    page = await browser.newPage();
+    page.onLog((kind, text) => kind === "error" && errors.push(text));
+    await page.setViewport(1440, 900);
+    await open();
+  }, 120_000);
+
+  afterAll(async () => {
+    await browser?.close();
+    server?.close();
+  });
+
+  it("isolates itself on a plain host and opens on the projects when there is none", async () => {
+    expect(await page.evaluate("crossOriginIsolated")).toBe(true);
+    expect(await page.evaluate("__studio.local && !!__studio.projects")).toBe(true);
+    await until("the projects dialog", '__studioPlace("Import zip") && __studioPlace("Open a copy: title-intro")');
+    await key("Escape");
+    await wait(400);
+  });
+
+  it("makes a new project from a template and opens it", async () => {
+    await idle();
+    await click("New project");
+    await click("Project name");
+    await type("first-video");
+    await click("Create project");
+    await until("the new project rendered", '__studio.current()?.name === "first-video" && __studio.index()?.all.length > 0');
+    expect(await page.evaluate("__studio.code()?.text.includes('defineComposition')")).toBe(true);
+  });
+
+  it("pastes an AI chat's answer as a new project, fenced among text", async () => {
+    await idle();
+    await click("New project");
+    await click("Paste / Import code");
+    await click("Project name");
+    await type("ai-answer");
+    await click("Composition code");
+    await until("the code field focused", "document.activeElement?.tagName === 'TEXTAREA'");
+    const answer =
+      "Here it is:\n\n```ts\n" +
+      `import { defineComposition } from "@js-stack/reel";
+export default defineComposition({
+  width: 640, height: 360, fps: 30, durationInFrames: 20, background: "#101014",
+  props: { headline: "From the chat" },
+  setup(stage, props) {
+    stage.node({ name: "headline", x: 40, y: 150, w: 560, text: props.headline, fontSize: 40, lineHeight: 48, color: "#ffffff" });
+  },
+});` +
+      "\n```\n\nIt shows a headline.";
+    await page.call("Input.insertText", { text: answer });
+    await click("Import & open");
+    await until("the answer rendered", '__studio.current()?.name === "ai-answer" && __studio.config()?.props?.headline === "From the chat"');
+    const code = await page.evaluate<string>("__studio.code().text");
+    expect(code).not.toContain("Here it is");
+    expect(code).toContain('props: { headline: "From the chat" }');
+  });
+
+  it("inserts a preset into the browser project", async () => {
+    await idle();
+    await page.evaluate("__studio.seek(2)");
+    await click("Presets");
+    await click("Insert Lower third");
+    await until("the preset in the code", '__studio.code()?.text.includes("Lower third")');
+    await until("its layer rendered", '__studio.index()?.all.some((i) => i.node.label === "Lower third") && !__studio.busy()');
+    await click("Inspector");
+  });
+
+  it("keeps the projects and their edits after a reload", async () => {
+    await open();
+    await until("both projects listed", "__studio.compositions().length === 2");
+    const names = await page.evaluate<string[]>("__studio.projects.list().map((p) => p.name).sort()");
+    expect(names).toEqual(["ai-answer", "first-video"]);
+    await page.evaluate('__studio.open(__studio.compositions().find((c) => c.name === "ai-answer").id)');
+    await until("the edit kept", '__studio.code()?.text.includes("Lower third") && __studio.index()?.all.some((i) => i.node.label === "Lower third")');
+  });
+
+  it("exports a short WebM in the browser and hands it over as a download", async () => {
+    await idle();
+    await page.evaluate("globalThis.__blobs = []; const make = URL.createObjectURL; URL.createObjectURL = (b) => (globalThis.__blobs.push(b), make(b)); true");
+    await click("Export");
+    await click("WebM");
+    await click("Export");
+    await until("the export done", "__studio.jobs().at(-1)?.status === 'done'", 90_000);
+    const base64 = await page.evaluate<string>(
+      "(async () => { const b = globalThis.__blobs.at(-1); const bytes = new Uint8Array(await b.arrayBuffer()); let s = ''; for (const x of bytes) s += String.fromCharCode(x); return btoa(s); })()",
+    );
+    const bytes = Buffer.from(base64, "base64");
+    expect(bytes.subarray(0, 4)).toEqual(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]));
+    const input = new Input({ source: new BufferSource(bytes), formats: ALL_FORMATS });
+    const track = (await input.getPrimaryVideoTrack())!;
+    expect(track.codec).toBe("vp9");
+    expect([track.displayWidth, track.displayHeight]).toEqual([640, 360]);
+    expect(await input.computeDuration()).toBeCloseTo(20 / 30, 1);
+    await key("Escape");
+  });
+
+  it("exports an MP4 with the scene's audio, from a sound uploaded into the project", async () => {
+    await idle();
+    const code = `import { defineComposition } from "@js-stack/reel";
+export default defineComposition({
+  width: 320, height: 180, fps: 30, durationInFrames: 30, background: "#000000",
+  audio: [{ src: "/tone.wav", volume: 0.5 }],
+  setup(stage) {
+    stage.node({ name: "box", x: 100, y: 50, w: 120, h: 80, color: "#5fa1f3" });
+  },
+});`;
+    await page.evaluate(`__studio.createComposition({ name: "with-sound", template: "code", code: ${JSON.stringify(code)} })`);
+    await until("the project open", '__studio.current()?.name === "with-sound"');
+    // One second of a 440 Hz tone as 16-bit mono WAV, made in the page.
+    await page.evaluate(`(async () => {
+      const rate = 48000, n = rate, data = new DataView(new ArrayBuffer(44 + n * 2));
+      const text = (at, s) => [...s].forEach((c, i) => data.setUint8(at + i, c.charCodeAt(0)));
+      text(0, "RIFF"); data.setUint32(4, 36 + n * 2, true); text(8, "WAVEfmt "); data.setUint32(16, 16, true);
+      data.setUint16(20, 1, true); data.setUint16(22, 1, true); data.setUint32(24, rate, true); data.setUint32(28, rate * 2, true);
+      data.setUint16(32, 2, true); data.setUint16(34, 16, true); text(36, "data"); data.setUint32(40, n * 2, true);
+      for (let i = 0; i < n; i++) data.setInt16(44 + i * 2, Math.sin((i / rate) * 2 * Math.PI * 440) * 12000, true);
+      await __studio.upload([{ name: "tone.wav", data: new Blob([data.buffer], { type: "audio/wav" }) }]);
+    })()`);
+    await until("the sound listed", '__studio.assets().some((a) => a.src === "/tone.wav")');
+    await page.evaluate('__studio.startExport({ kind: "video", output: "with-sound.mp4", quality: "low" })');
+    await until("the export done", "__studio.jobs().at(-1)?.output === 'with-sound.mp4' && __studio.jobs().at(-1).status === 'done'", 90_000);
+    const base64 = await page.evaluate<string>(
+      "(async () => { const b = globalThis.__blobs.at(-1); const bytes = new Uint8Array(await b.arrayBuffer()); let s = ''; for (const x of bytes) s += String.fromCharCode(x); return btoa(s); })()",
+    );
+    const input = new Input({ source: new BufferSource(Buffer.from(base64, "base64")), formats: ALL_FORMATS });
+    expect((await input.getPrimaryVideoTrack())?.codec).toBe("avc");
+    expect((await input.getPrimaryAudioTrack())?.codec).toBe("aac");
+  });
+
+  it("ran without an error on the page", () => expect(errors).toEqual([]));
+});

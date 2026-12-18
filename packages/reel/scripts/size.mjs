@@ -2,6 +2,8 @@
 // past its budget or pulls in a module it must not (the core never loads Solid, React, the renderer,
 // the muxer or Node built-ins; optional parts live on their own subpaths). Peers stay external,
 // as they are in an app. Run: `pnpm size`. After an intended change, raise the budget here.
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { rolldown } from "rolldown";
@@ -108,5 +110,57 @@ for (const e of entries) {
     `${over || bad.length ? "FAIL" : "ok  "} ${e.name}: ${chunk.code.length} B min, ${gz} B gzip (budget ${e.budget})`,
   );
   for (const id of bad) console.log(`     must not import ${id}`);
+}
+// The studio app, when it is built. The local app (`pnpm build:studio`, what `reel studio` serves)
+// never carries the browser projects' compiler: no WASM, no rolldown, no muxer. The static app
+// (`pnpm build:studio:static`) loads them only when a browser project needs them, so its first
+// load stays as small as the local one; the lazy parts have budgets of their own.
+const studio = fileURLToPath(new URL("../../../apps/studio/", import.meta.url));
+const gz = (file) => gzipSync(readFileSync(file)).length;
+const kb = (n) => `${Math.round(n / 1024)} KB`;
+/** The files the page loads before anything is pressed: index.html's script and its static imports. */
+function firstLoad(dir) {
+  const html = readFileSync(join(dir, "index.html"), "utf8");
+  const start = /<script[^>]+src="[^"]*?(assets\/[^"]+\.js)"/.exec(html)?.[1];
+  const seen = new Set();
+  const visit = (rel) => {
+    if (seen.has(rel)) return;
+    seen.add(rel);
+    const code = readFileSync(join(dir, rel), "utf8");
+    // Static imports only: `import ... from "./x.js"` and bare `import "./x.js"`, not `import(`.
+    for (const m of code.matchAll(/(?:^|[;\n}])\s*import\s*(?:[\w${}*,\s]+from\s*)?["']\.\/([^"']+\.js)["']/g)) visit(`assets/${m[1]}`);
+  };
+  if (start) visit(start);
+  return [...seen];
+}
+const check = (ok, line) => {
+  failed ||= !ok;
+  console.log(`${ok ? "ok  " : "FAIL"} ${line}`);
+};
+const STUDIO_FIRST = 420_000;
+for (const [name, dir] of [
+  ["studio", join(studio, "dist")],
+  ["studio (static)", join(studio, "dist-static")],
+]) {
+  if (!existsSync(join(dir, "index.html"))) continue;
+  const files = readdirSync(join(dir, "assets"));
+  const first = firstLoad(dir);
+  const firstSize = first.reduce((n, f) => n + gz(join(dir, f)), 0);
+  const heavy = first.filter((f) => /rolldown|wasi|compiler|mediabunny/.test(f) || /@rolldown\/browser|instantiateNapiModule/.test(readFileSync(join(dir, f), "utf8")));
+  check(firstSize <= STUDIO_FIRST && !heavy.length, `${name}: first load ${kb(firstSize)} gzip in ${first.length} files (budget ${kb(STUDIO_FIRST)})${heavy.length ? `; must not load ${heavy.join(", ")} first` : ""}`);
+  const wasm = files.filter((f) => f.endsWith(".wasm"));
+  if (name === "studio") {
+    check(!wasm.length && !files.some((f) => /rolldown-binding|wasi/.test(f)), `${name}: no browser compiler (${wasm.length} .wasm files)`);
+    continue;
+  }
+  // The lazy parts: the bundler and parser, Solid's compiler, the backend with the muxer.
+  const BUDGETS = [
+    ["rolldown WASM", /^rolldown-binding\.wasm32-wasi-.*\.wasm$/, 5_000_000],
+    ["Solid compiler WASM", /^compiler\.wasm32-wasi-.*\.wasm$/, 2_000_000],
+  ];
+  for (const [what, re, budget] of BUDGETS) {
+    const size = files.filter((f) => re.test(f)).reduce((n, f) => n + gz(join(dir, "assets", f)), 0);
+    check(size > 0 && size <= budget, `${name}: ${what} ${kb(size)} gzip, loaded with the first browser project (budget ${kb(budget)})`);
+  }
 }
 process.exit(failed ? 1 : 0);

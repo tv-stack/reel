@@ -122,6 +122,8 @@ off its middle (`off-center`, with the pixels to move).
   `/svg`, `/charts`, `/transitions`): [reference/content.md](reference/content.md).
 - For a person: `reel studio .` edits layers, timing and code in a window (it writes the same source
   files, so read a file again before you change it); `reel preview .` plays and reloads on save.
+  The online studio does the same on projects kept in the browser (no server); a project there is
+  the same `scene.ts` with `public/`, downloaded as a zip.
   Plain values and imported JSON are what a person can edit there: prefer them to computed ones
   for texts, places and sizes.
 - Values a person should change (a title, a color, a number): put them in `props` on the

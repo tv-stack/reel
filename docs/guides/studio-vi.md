@@ -100,7 +100,7 @@ Mỗi thay đổi là một chỉnh sửa nhỏ và chính xác trên lệnh, gh
 `interpolate` hoặc `spring` khi cần, và là một bước hoàn tác. Những gì mã tính ra được giữ nguyên:
 khung viết là `durationInFrames - 30` được hiện (hình thoi rỗng) nhưng không kéo được, điểm cuối của
 lò xo theo độ cứng của nó, và một interpolate có hơn hai khung chỉ thành lò xo sau khi bỏ các khung ở
-giữa. Ở bản demo trực tuyến, khung hình chính hiện và chọn được, còn việc ghi cần `reel studio`.
+giữa. [Studio trực tuyến](#studio-trực-tuyến) cũng ghi chúng vào dự án trong trình duyệt như vậy.
 
 ## Prop đầu vào, mẫu và Hỏi AI
 
@@ -144,8 +144,8 @@ giữa. Ở bản demo trực tuyến, khung hình chính hiện và chọn đư
   dán nguyên câu trả lời, cả tệp hoặc tin nhắn có khối mã. Danh sách trang là một tùy chọn của studio
   (`aiSites` trong `createStudio`), mặc định ChatGPT, Claude, Gemini, Grok, Perplexity và Le Chat.
 
-Ở bản demo trực tuyến, đầu vào hiện trong bản xem trước nhưng không được lưu, mẫu báo cần
-`reel studio`, còn Hỏi AI chạy như ở máy (không có Dán câu trả lời).
+[Studio trực tuyến](#studio-trực-tuyến) cũng làm được tất cả những việc này, ghi vào dự án trong
+trình duyệt.
 
 ## Hoàn tác, và file bị sửa ở nơi khác
 
@@ -183,9 +183,36 @@ composition, trừ khi bạn đặt chỗ khác.
 | Bảng ảnh | Nhiều khung của video trong một ảnh | Số ảnh |
 
 Chất lượng là **Thấp**, **Vừa**, **Cao** (mặc định; khoảng 8 Mbit/s ở 1080p30) hoặc **Cao nhất**. Trong
-bản demo trực tuyến, nút Xuất báo cần chạy `reel studio` trên máy của bạn. Dòng lệnh cũng xuất được như
+[studio trực tuyến](#studio-trực-tuyến), tệp được tải về khi xuất xong. Dòng lệnh cũng xuất được như
 vậy: `reel render scene.ts -o out/video.webm` (hoặc `.gif`, hoặc một thư mục cho khung PNG); xem
 [Rendering](rendering.md).
+
+## Studio trực tuyến
+
+Studio cũng chạy như một trang tĩnh, không cần `reel studio` phía sau (`pnpm build:studio:static`
+dựng nó). Mọi thứ ở trên đều chạy được ở đó, trên các dự án trình duyệt giữ:
+
+- **Dự án** ở thanh trên liệt kê chúng: mở, đổi tên, tải về dạng zip, xóa. Bắt đầu một dự án từ mẫu,
+  từ mã dán vào (câu trả lời của một cuộc trò chuyện AI), từ tệp zip, hoặc từ bản sao của một ví dụ.
+  Ở trình duyệt có File System Access API, **Mở thư mục** sửa trực tiếp một thư mục trên máy (trình duyệt sẽ xin quyền);
+  trình duyệt khác không hiện nút này. Một dự án gồm `scene.ts`, các tệp JSON và tài nguyên trong
+  `public/`, cùng cấu trúc mà `reel studio` đọc, nên tệp zip tải về giải nén thành thư mục cũng mở
+  được ở đó.
+- Mã được biên dịch ngay trong trang bằng bản WebAssembly của cùng trình đóng gói, tải lần đầu khi
+  một dự án cần (khoảng 6 MB, sau đó được lưu đệm). Có thể import `@js-stack/reel` và các đường dẫn
+  con, Solid và React, và các tệp của dự án; gói khác là lỗi đóng gói ở đúng dòng đó.
+- Mọi chỉnh sửa (kéo, bảng thuộc tính, khung hình chính và gia tốc, cắt, đánh dấu, prop đầu vào,
+  mẫu, mã đã lưu) được ghi vào dự án trong trình duyệt, có hoàn tác.
+- **Xuất** tạo cùng các tệp ngay trong trang bằng WebCodecs: MP4 (H.264, AAC), WebM (VP9 có alpha,
+  Opus), GIF, khung PNG (trong một tệp zip), ảnh tĩnh và bảng khung, có tiến độ và nút dừng, rồi tải
+  về. Khung hình được vẽ bằng cùng runtime trang như `reel render`.
+
+Những gì vẫn cần máy: báo cáo của `reel check`, mã hóa phần cứng và render `--deterministic`, và
+tệp vượt hạn mức lưu trữ của trình duyệt. Trang tự cô lập (một service worker thêm các header
+cross-origin isolation mà trình biên dịch cần) và tải lại một lần ở lần đầu. Trình duyệt không có
+service worker, luồng WebAssembly hoặc IndexedDB (một số cửa sổ riêng tư) sẽ dùng bản demo chỉ
+đọc: các ví dụ chạy được, còn chỉnh sửa chỉ ở trong tab. Xuất video cần WebCodecs (có ở các trình duyệt
+máy tính mới); hộp thoại sẽ báo khi thiếu.
 
 ## Phím
 

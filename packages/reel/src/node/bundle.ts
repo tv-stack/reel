@@ -6,7 +6,9 @@ import { dirname, join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { ReelError } from "./errors.js";
-import { computeLineStarts, isUserFile, lineColOf, type SourceMapJson } from "./sourcemap.ts";
+import { bundleError, jsxFlavor, PAGE_TRANSFORM, quietLogs, SOLID_OPTIONS, solidJsxTransform, studioJsxLoc, type SolidCompile } from "./jsx.ts";
+import type { SourceMapJson } from "./sourcemap.ts";
+import { FRAME_MODULE, RUNTIME_MODULE } from "../shared/modules.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pkgRoot = resolve(here, "../..");
@@ -53,26 +55,34 @@ const SOLID_PACKAGES = ["@solidjs/universal"];
 /** The packages of the React adapter, resolved to one copy (a second React would not share hooks). */
 const REACT_PACKAGES = ["react", "react-reconciler", "scheduler"];
 
-/** Which JSX a `.tsx`/`.jsx` file is written in, from its pragma or its imports; null: neither says. */
-export function jsxFlavor(code: string): "react" | "solid" | null {
-  const pragma = /@jsxImportSource\s+(\S+)/.exec(code)?.[1];
-  if (pragma) return /react/.test(pragma) ? "react" : "solid";
-  if (/from\s+["'](?:@js-stack\/reel\/react|react)(?:\/[^"']*)?["']/.test(code)) return "react";
-  if (/from\s+["'](?:@js-stack\/reel\/solid|solid-js)(?:\/[^"']*)?["']/.test(code)) return "solid";
-  return null;
+export { jsxFlavor } from "./jsx.ts";
+
+/** Solid's native compiler (a CommonJS module), loaded only for a composition with Solid JSX. */
+function nativeSolid(entryDir: string): SolidCompile {
+  return async (code, id) => {
+    const dir = packageDir("@solidjs/compiler", entryDir) ?? packageDir("@solidjs/compiler", pkgRoot);
+    if (!dir) {
+      throw new ReelError(
+        "bundle-failed",
+        "a .tsx/.jsx composition needs Solid: install solid-js, @solidjs/universal and @solidjs/compiler",
+      );
+    }
+    const { transformAsync } = createRequire(import.meta.url)(dir) as {
+      transformAsync(code: string, o: object): Promise<{ code: string }>;
+    };
+    return (await transformAsync(code, { filename: id, ...SOLID_OPTIONS })).code;
+  };
 }
 
 /**
- * Compiles `.tsx`/`.jsx`: a file written for React (see `jsxFlavor`) keeps its JSX for the
- * bundler's own transform (React's automatic runtime); any other goes through Solid's compiler for
- * the renderer (universal mode). A file that says neither follows the entry.
+ * Compiles `.tsx`/`.jsx` with Solid (see `solidJsxTransform`), and resolves `solid-js` to one copy.
+ * `solid-js/internal` imports `solid-js` by its own name, and the bundler resolves that
+ * self-import with Node's conditions (the server build). Two copies of Solid would not share
+ * their reactive graph, so every bare `solid-js` goes to the browser build of one copy.
  */
 function solidJsx(entryDir: string, entryFlavor: "react" | "solid") {
   return {
     name: "reel-solid-jsx",
-    // `solid-js/internal` imports `solid-js` by its own name, and the bundler resolves that
-    // self-import with Node's conditions (the server build). Two copies of Solid would not share
-    // their reactive graph, so every bare `solid-js` goes to the browser build of one copy.
     resolveId: {
       filter: { id: /^solid-js$/ },
       handler(id: string) {
@@ -80,30 +90,63 @@ function solidJsx(entryDir: string, entryFlavor: "react" | "solid") {
         return dir ? join(dir, "dist/solid.js") : null;
       },
     },
-    transform: {
-      filter: { id: /\.[jt]sx$/ },
-      async handler(code: string, id: string) {
-        if ((jsxFlavor(code) ?? entryFlavor) === "react") return null;
-        const dir = packageDir("@solidjs/compiler", entryDir) ?? packageDir("@solidjs/compiler", pkgRoot);
-        if (!dir) {
-          throw new ReelError(
-            "bundle-failed",
-            "a .tsx/.jsx composition needs Solid: install solid-js, @solidjs/universal and @solidjs/compiler",
-          );
-        }
-        // A native module (CommonJS): loaded only for a composition with JSX.
-        const { transformAsync } = createRequire(import.meta.url)(dir) as {
-          transformAsync(code: string, o: object): Promise<{ code: string }>;
-        };
-        const out = await transformAsync(code, {
-          filename: id,
-          generate: "universal",
-          moduleName: "@tv-stack/renderer/solid",
-          sourceMap: false,
-        });
-        return { code: out.code, moduleType: id.endsWith(".tsx") ? "ts" : "js" };
-      },
-    },
+    transform: solidJsxTransform(nativeSolid(entryDir), entryFlavor),
+  };
+}
+
+/**
+ * Where each module the page brings is read from: reel's entries, the renderer and its Solid
+ * binding, and the Solid and React packages (one copy each), found from `entryDir` first.
+ */
+export function pageAliases(entryDir: string): Record<string, string> {
+  const renderer = rendererEntry();
+  const alias: Record<string, string> = {
+    "@tv-stack/renderer/solid/jsx-runtime": join(dirname(renderer), "solid/jsx-runtime.ts"),
+    "@tv-stack/renderer/solid": join(dirname(renderer), "solid.ts"),
+    "@tv-stack/renderer": renderer,
+    "@js-stack/reel/browser": join(pkgRoot, "src/browser/index.ts"),
+    "@js-stack/reel/layout": join(pkgRoot, "src/layout.ts"),
+    "@js-stack/reel/video": join(pkgRoot, "src/video.ts"),
+    "@js-stack/reel/svg": join(pkgRoot, "src/svg.ts"),
+    "@js-stack/reel/charts": join(pkgRoot, "src/charts.ts"),
+    "@js-stack/reel/schema": join(pkgRoot, "src/schema.ts"),
+    "@js-stack/reel/transitions": join(pkgRoot, "src/transitions.ts"),
+    "@js-stack/reel/solid/transitions": join(pkgRoot, "src/solid/transitions.ts"),
+    "@js-stack/reel/react/transitions": join(pkgRoot, "src/react/transitions.ts"),
+    "@js-stack/reel/react/jsx-runtime": join(pkgRoot, "src/react/jsx-runtime.ts"),
+    "@js-stack/reel/react/jsx-dev-runtime": join(pkgRoot, "src/react/jsx-dev-runtime.ts"),
+    "@js-stack/reel/react": join(pkgRoot, "src/react.ts"),
+    "@js-stack/reel/solid/jsx-runtime": join(pkgRoot, "src/solid/jsx-runtime.ts"),
+    "@js-stack/reel/solid": join(pkgRoot, "src/solid.ts"),
+    "@js-stack/reel": join(pkgRoot, "src/index.ts"),
+    [FRAME_MODULE]: studioFrame,
+    [RUNTIME_MODULE]: runtime,
+  };
+  for (const name of SOLID_PACKAGES) {
+    const found = packageDir(name, entryDir) ?? packageDir(name, pkgRoot);
+    if (found) alias[name] = found;
+  }
+  for (const name of REACT_PACKAGES) {
+    const found = packageDir(name, entryDir) ?? packageDir(name, pkgRoot);
+    if (found) alias[name] = found;
+  }
+  return alias;
+}
+
+/**
+ * The bundler's input options for page code: reel, the renderer and Solid resolve to their
+ * source, and `.tsx`/`.jsx` files compile with Solid. `entry` is the composition's own file, whose
+ * JSX the files that do not say follow.
+ */
+export function pageInputOptions(entryDir: string, entry: string, options?: { studio?: boolean }) {
+  const entryFlavor = /\.[jt]sx$/.test(entry) && existsSync(entry) ? (jsxFlavor(readFileSync(entry, "utf8")) ?? "solid") : "solid";
+  return {
+    platform: "browser" as const,
+    logLevel: "warn" as const,
+    resolve: { alias: pageAliases(entryDir) },
+    transform: PAGE_TRANSFORM,
+    plugins: [...(options?.studio ? [studioJsxLoc()] : []), solidJsx(entryDir, entryFlavor)],
+    onLog: quietLogs,
   };
 }
 
@@ -122,62 +165,6 @@ export interface Bundle {
 }
 
 /**
- * In studio mode, tags JSX opening elements in user `.tsx`/`.jsx` files with `data-loc="loc:file:line:col"`
- * so the studio inspector can map every rendered `<view>`, `<text>`, and `<Sequence>` back to its
- * exact source location without affecting non-studio builds or shifting any line numbers.
- */
-function studioJsxLoc() {
-  return {
-    name: "reel-studio-jsx-loc",
-    transform: {
-      filter: { id: /\.[jt]sx$/ },
-      async handler(code: string, id: string) {
-        if (!isUserFile(id)) return null;
-        const { parseSync } = await import("rolldown/utils");
-        const lang = id.endsWith(".tsx") ? "tsx" : "jsx";
-        const parsed = parseSync(id, code, { lang });
-        if (parsed.errors.length) return null;
-        // Precompute 1-based line start offsets to turn character offsets into line:column quickly.
-        const starts = computeLineStarts(code);
-        const insertions: { at: number; text: string }[] = [];
-        const walk = (node: unknown) => {
-          if (!node || typeof node !== "object") return;
-          if (Array.isArray(node)) {
-            for (const item of node) walk(item);
-            return;
-          }
-          const n = node as Record<string, unknown>;
-          if (n.type === "JSXOpeningElement") {
-            const attrs = (n.attributes as Record<string, unknown>[] | undefined) ?? [];
-            const hasLoc = attrs.some(
-              (a) => a.type === "JSXAttribute" && (a.name as { name?: string } | undefined)?.name === "data-loc",
-            );
-            const name = n.name as { end?: number } | undefined;
-            const typeArgs = n.typeArguments as { end?: number } | null | undefined;
-            const insertAt = typeArgs?.end ?? name?.end;
-            if (!hasLoc && typeof insertAt === "number" && typeof n.start === "number") {
-              const { line, column } = lineColOf(starts, n.start);
-              insertions.push({ at: insertAt, text: ` data-loc=${JSON.stringify(`loc:${id}:${line}:${column}`)}` });
-            }
-          }
-          for (const k of Object.keys(n)) {
-            if (k === "type" || k === "start" || k === "end") continue;
-            const v = n[k];
-            if (v && typeof v === "object") walk(v);
-          }
-        };
-        walk(parsed.program);
-        if (!insertions.length) return null;
-        insertions.sort((a, b) => b.at - a.at);
-        let out = code;
-        for (const ins of insertions) out = out.slice(0, ins.at) + ins.text + out.slice(ins.at);
-        return { code: out, map: null };
-      },
-    },
-  };
-}
-
-/**
  * Bundles one module for the page, as one ESM file: reel, the renderer and Solid resolve to their
  * source, and `.tsx`/`.jsx` files compile with Solid. `entryDir` is where the composition's own
  * packages are looked up first.
@@ -190,54 +177,9 @@ export async function bundleModule(
   options?: { studio?: boolean },
 ): Promise<{ code: string; map: SourceMapJson | null; moduleIds: string[] }> {
   const { rolldown } = await import("rolldown");
-  const renderer = rendererEntry();
-  const alias: Record<string, string> = {
-    "@tv-stack/renderer/solid/jsx-runtime": join(dirname(renderer), "solid/jsx-runtime.ts"),
-    "@tv-stack/renderer/solid": join(dirname(renderer), "solid.ts"),
-    "@tv-stack/renderer": renderer,
-    "@js-stack/reel/browser": join(pkgRoot, "src/browser/index.ts"),
-    "@js-stack/reel/layout": join(pkgRoot, "src/layout.ts"),
-    "@js-stack/reel/video": join(pkgRoot, "src/video.ts"),
-    "@js-stack/reel/svg": join(pkgRoot, "src/svg.ts"),
-    "@js-stack/reel/charts": join(pkgRoot, "src/charts.ts"),
-    "@js-stack/reel/schema": join(pkgRoot, "src/schema.ts"),
-    "@js-stack/reel/transitions": join(pkgRoot, "src/transitions.ts"),
-    "@js-stack/reel/solid/transitions": join(pkgRoot, "src/solid/transitions.ts"),
-    "@js-stack/reel/react/transitions": join(pkgRoot, "src/react/transitions.ts"),
-    "@js-stack/reel/react/jsx-runtime": join(pkgRoot, "src/react/jsx-runtime.ts"),
-    "@js-stack/reel/react/jsx-dev-runtime": join(pkgRoot, "src/react/jsx-dev-runtime.ts"),
-    "@js-stack/reel/react": join(pkgRoot, "src/react.ts"),
-    "@js-stack/reel/solid": join(pkgRoot, "src/solid.ts"),
-    "@js-stack/reel": join(pkgRoot, "src/index.ts"),
-  };
-  for (const name of SOLID_PACKAGES) {
-    const found = packageDir(name, entryDir) ?? packageDir(name, pkgRoot);
-    if (found) alias[name] = found;
-  }
-  for (const name of REACT_PACKAGES) {
-    const found = packageDir(name, entryDir) ?? packageDir(name, pkgRoot);
-    if (found) alias[name] = found;
-  }
-  const entryFlavor = /\.[jt]sx$/.test(entry) && existsSync(entry) ? (jsxFlavor(readFileSync(entry, "utf8")) ?? "solid") : "solid";
   let out;
   try {
-    const build = await rolldown({
-      input,
-      platform: "browser",
-      logLevel: "warn",
-      resolve: { alias },
-      // React's JSX for the files the Solid plugin leaves as they are; React's production build.
-      transform: {
-        jsx: { runtime: "automatic", importSource: "@js-stack/reel/react" },
-        define: { "process.env.NODE_ENV": JSON.stringify("production") },
-      },
-      plugins: [...(options?.studio ? [studioJsxLoc()] : []), solidJsx(entryDir, entryFlavor)],
-      // A project's tsconfig may say `"jsx": "preserve"` (for Solid): the JSX settings above win,
-      // which the bundler would warn about on every build.
-      onLog(level, log, handler) {
-        if (log.code !== "CONFIGURATION_FIELD_CONFLICT" && log.code !== "SOURCEMAP_BROKEN") handler(level, log);
-      },
-    });
+    const build = await rolldown({ input, ...pageInputOptions(entryDir, entry, options) });
     // One file: the page loads only `app.js`, so dynamic imports are inlined. The source map
     // names each source by its absolute path, for errors and `reel check`.
     out = await build.generate({
@@ -255,22 +197,6 @@ export async function bundleModule(
   if (!chunk || chunk.type !== "chunk") throw new ReelError("internal", "the bundle produced no chunk");
   const map = chunk.map ? { sources: chunk.map.sources.map((x) => x ?? ""), mappings: chunk.map.mappings } : null;
   return { code: chunk.code, map, moduleIds: chunk.moduleIds };
-}
-
-/** A bundler failure as a `bundle-failed` error with the file and line of the first problem. */
-function bundleError(e: unknown): ReelError {
-  if (e instanceof ReelError) return e;
-  const first = (e as { errors?: { message?: string; id?: string; loc?: { line: number; column: number; file?: string } }[] })
-    .errors?.[0];
-  const raw = first?.message ?? (e instanceof Error ? e.message : String(e));
-  // The bundler's message starts with `[KIND] what`, then a drawing of the place: keep the first line.
-  const message = raw.split("\n")[0]!.replace(/^\[[A-Z_]+\]\s*/, "");
-  return new ReelError("bundle-failed", message, {
-    file: first?.loc?.file ?? first?.id,
-    line: first?.loc?.line,
-    column: first?.loc ? first.loc.column + 1 : undefined,
-    cause: e,
-  });
 }
 
 /** Writes a cache file in one step: another session bundling or reading the same composition never sees half of it. */

@@ -41,7 +41,7 @@ const DRAG_FALL_MS = 220;
  *   for tv-ui's exit transition (`theme.motion.duration`, or `DRAG_FALL_MS` on `"dismiss"`) to
  *   finish before invoking `onDone` so `<Show>` does not unmount the dialog mid-animation.
  */
-function useDialogPresence(onDone: () => void, canClose?: () => boolean) {
+export function useDialogPresence(onDone: () => void, canClose?: () => boolean) {
   const theme = useTheme();
   const [open, setOpen] = createSignal(false, { ownedWrite: true });
   let closed = false;
@@ -560,6 +560,12 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
           onValueChange={(v) => pick(v as ExportKind)}
         />
         <Label width={INNER} maxLines={2} color={c.mutedForeground}>{t(NOTE[kind()])}</Label>
+        <Show when={s.projects && (kind() === "video" || kind() === "webm") && typeof VideoEncoder === "undefined"}>
+          <Label width={INNER} maxLines={3} color={c.warning}>{t("webCodecsMissing")}</Label>
+        </Show>
+        <Show when={s.projects}>
+          <Label width={INNER} maxLines={2} color={c.mutedForeground}>{t("exportDownloads")}</Label>
+        </Show>
         <Input size="sm" label={t(kind() === "sequence" ? "outputFolder" : "output")} width={INNER} value={output()} onValueChange={setOutput} />
         <Show when={isRange(kind())}>
           <HostList orientation="horizontal" scroll="none" gap={12}>

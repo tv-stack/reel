@@ -5,6 +5,9 @@ import { tvApp } from "../../vendor/tv-ui/packages/app/src/vite.ts";
 const src = (path) => fileURLToPath(new URL(path, import.meta.url));
 const tvui = (path) => src(`../../vendor/tv-ui/${path}`);
 const stack = (path) => tvui(`vendor/stack/packages/${path}`);
+const shim = (name) => src(`src/api/browser/shims/${name}.ts`);
+// The raw binding of rolldown's WASM build: its parser, which the package does not export on its own.
+const rolldownBinding = fileURLToPath(new URL("dist/rolldown-binding.wasi-browser.js", import.meta.resolve("@rolldown/browser/package.json")));
 
 // tv-ui's app preset (@tv-ui/app/vite) for @tv-ui/adapter-tvstack: Solid's JSX, the page's CSS and
 // meta, the font and the build target. `workspace` runs the @tv-ui packages from source in the
@@ -65,12 +68,22 @@ export default defineConfig({
       { find: /^@tv-stack\/renderer$/, replacement: stack("renderer/src/index.ts") },
       { find: /^@tv-stack\/renderer\/(.+)$/, replacement: stack("renderer/src/$1.ts") },
       { find: /^@tv-stack\/focus$/, replacement: stack("focus/src/index.ts") },
+      // Browser projects (src/api/browser) run reel's studio code from packages/reel in the page: its
+      // Node modules are the page's own small versions of them (tsconfig.json says the same).
+      { find: /^node:fs$/, replacement: shim("fs") },
+      { find: /^node:path$/, replacement: shim("path") },
+      { find: /^node:crypto$/, replacement: shim("crypto") },
+      { find: /^rolldown\/utils$/, replacement: shim("rolldown-utils") },
+      { find: /^reel-rolldown-binding$/, replacement: rolldownBinding },
     ],
     // One copy of Solid for the app, tv-ui and the renderer.
     dedupe: ["solid-js", "@solidjs/universal", "@solidjs/web"],
   },
   server: { proxy: { "/api": proxy, "/events": proxy } },
-  build: { chunkSizeWarningLimit: 900 },
+  build: { chunkSizeWarningLimit: 900, target: "es2022" },
+  // The WASM builds' workers are ES modules.
+  worker: { format: "es" },
+  optimizeDeps: { exclude: ["@rolldown/browser", "@solidjs/compiler-wasm32-wasi"] },
   // Tests take Solid's client build (the default node condition picks its non-reactive server build).
   ssr: { resolve: { conditions: ["browser", "development"] } },
   test: { include: ["src/**/*.test.{ts,tsx}"], server: { deps: { inline: [/solid-js/, /@solidjs/] } } },

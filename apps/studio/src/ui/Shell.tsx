@@ -1,7 +1,7 @@
 // The whole window: the bars, the panes between their dividers (sizes kept for the next visit), the
 // dialogs and the notices, and the keys that work wherever the focus is.
 import { createEffect, createMemo, createSignal, Show, untrack, type Element } from "solid-js";
-import { Box, FocusScope, useActiveNode, useFocus, useHost, useIsEditingText, useViewport, type HostKeyEvent, type HostNode } from "@tv-ui/base";
+import { Box, FocusScope, HostList, useActiveNode, useFocus, useHost, useIsEditingText, useViewport, type HostKeyEvent, type HostNode } from "@tv-ui/base";
 import { Button, createToaster, Tabs, Toaster, useTheme } from "@tv-ui/component";
 import { t, type MessageKey } from "../i18n/index.ts";
 import { cell, isNumber, stored } from "../lib/cell.ts";
@@ -32,6 +32,7 @@ const NewProjectDialog = lazyComponent(async () => ({ default: (await loadDialog
 const ExportDialog = lazyComponent(async () => ({ default: (await loadDialogs()).ExportDialog }));
 const ProblemsDialog = lazyComponent(async () => ({ default: (await loadDialogs()).ProblemsDialog }));
 const ShortcutsDialog = lazyComponent(async () => ({ default: (await loadDialogs()).ShortcutsDialog }));
+const ProjectsDialog = lazyComponent(async () => ({ default: (await import("./Projects.tsx")).ProjectsDialog }));
 const QuestionDialog = lazyComponent(async () => ({ default: (await loadDialogs()).QuestionDialog }));
 
 export function Shell(props: { studio: Studio; screen: Screen }): Element {
@@ -225,6 +226,10 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
     />
   );
   const empty = createMemo(() => !s.loading() && !s.compositions().length);
+  // With no project yet, the browser's studio opens on its projects: start one, or copy an example.
+  createEffect(empty, (none) => {
+    if (none && s.projects && !untrack(dialog)) setDialog("projects");
+  });
 
   return (
     <FocusScope ref={(n: HostNode) => void (root = n)} global ignoreWhileEditing={false} width={W()} height={viewport().height} color={c.background} onKeyDown={onKeyDown}>
@@ -234,13 +239,18 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
         when={!empty()}
         fallback={
           <Box y={TOP + 24} width={W()} direction="column" gap={12} padding={[0, 16]}>
-            <Note y={0} width={W()} text={t("noCompositions")} />
+            <Note y={0} width={W()} text={t(s.projects ? "noProjectOpen" : "noCompositions")} />
             <Show when={s.local}>
-              <Box x={16}>
+              <HostList x={16} orientation="horizontal" scroll="none" gap={8}>
                 <Button size="sm" onPress={() => setDialog("new-project")}>
                   {t("newProject")}
                 </Button>
-              </Box>
+                <Show when={s.projects}>
+                  <Button size="sm" variant="secondary" onPress={() => setDialog("projects")}>
+                    {t("projects")}
+                  </Button>
+                </Show>
+              </HostList>
             </Show>
           </Box>
         }
@@ -340,6 +350,9 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
       </Show>
       <Show when={dialog() === "problems"}>
         <ProblemsDialog studio={s} onClose={() => setDialog(null)} />
+      </Show>
+      <Show when={dialog() === "projects" && s.projects}>
+        <ProjectsDialog studio={s} onClose={() => setDialog(null)} onNew={() => setDialog("new-project")} />
       </Show>
       <Show when={dialog() === "shortcuts"}>
         <ShortcutsDialog onClose={() => setDialog(null)} />

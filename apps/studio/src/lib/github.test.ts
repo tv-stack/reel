@@ -118,9 +118,9 @@ describe("pulling a project", () => {
 
 describe("the gallery", () => {
   it("reads its repository setting, and keeps only well-formed entries of an index", () => {
-    expect(galleryRepo(undefined)).toEqual({ owner: "tv-stack", repo: "reel-gallery", branch: "main" });
+    expect(galleryRepo(undefined)).toEqual({ owner: "vie-stack", repo: "reel-gallery", branch: "main" });
     expect(galleryRepo("me/my-gallery#dev")).toEqual({ owner: "me", repo: "my-gallery", branch: "dev" });
-    expect(galleryRepo("nonsense")).toEqual({ owner: "tv-stack", repo: "reel-gallery", branch: "main" });
+    expect(galleryRepo("nonsense")).toEqual({ owner: "vie-stack", repo: "reel-gallery", branch: "main" });
     const good = { slug: "ada-intro", title: "Intro", author: "ada", description: "A title", url: "https://github.com/ada/films/tree/main/intro", thumbnail: "entries/ada-intro.jpg" };
     expect(readIndex({ entries: [good, { ...good, url: "https://example.com" }, { ...good, thumbnail: "../x.jpg" }, { title: "x" }] })).toEqual([good]);
     expect(readIndex(null)).toEqual([]);

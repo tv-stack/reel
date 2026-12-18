@@ -125,7 +125,7 @@ off its middle (`off-center`, with the pixels to move).
   The online studio does the same on projects kept in the browser (no server); a project there is
   the same `scene.ts` with `public/`, downloaded as a zip. A project in a public GitHub folder
   (`scene.ts` at its top, assets in `public/`) opens in either studio from its address, and can be
-  listed in the gallery (tv-stack/reel-gallery). Both work on a phone or a tablet too (touch,
+  listed in the gallery (vie-stack/reel-gallery). Both work on a phone or a tablet too (touch,
   bottom sheets, sharing the export), and the online one installs as a web app.
   Plain values and imported JSON are what a person can edit there: prefer them to computed ones
   for texts, places and sizes.
@@ -138,6 +138,6 @@ off its middle (`off-center`, with the pixels to move).
 
 ## License
 
-reel's code is AGPL-3.0-only (or a commercial license from tv-stack). The videos you render are
+reel's code is AGPL-3.0-only (or a commercial license from vie-stack). The videos you render are
 the user's. The files `reel init` copies are MIT-0; keep their `SPDX-License-Identifier: MIT-0`
 line when you copy one.

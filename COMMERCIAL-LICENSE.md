@@ -1,6 +1,6 @@
 # Commercial license
 
-`@js-stack/reel` is dual licensed. Copyright tv-stack.
+`@js-stack/reel` is dual licensed. Copyright vie-stack.
 
 ## Free under the AGPL-3.0
 
@@ -26,10 +26,10 @@ If you cannot meet the AGPL's terms, for example because you:
 - run a service on reel (rendering for your users, an editor in the browser) and do not want to
   give its users the source code of that service;
 
-then you can get a commercial license from tv-stack, which replaces the AGPL's terms for you.
+then you can get a commercial license from vie-stack, which replaces the AGPL's terms for you.
 
 ## How to ask
 
-Open an issue or a discussion on [tv-stack/reel](https://github.com/tv-stack/reel) titled
+Open an issue or a discussion on [vie-stack/reel](https://github.com/vie-stack/reel) titled
 **"Commercial license"**. Say who you are, what you are building and how you would use reel. The
 maintainers will answer there and continue in private if you need to.

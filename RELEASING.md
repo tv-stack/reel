@@ -6,7 +6,7 @@ provenance. Nobody publishes from a laptop.
 ## Once, before the first release
 
 1. **The renderer's license.** The package carries the source of `@js-stack/renderer`
-   (`vendor/renderer`), because that package is not on npm. tv-stack/stack must be under the
+   (`vendor/renderer`), because that package is not on npm. vie-stack/stack must be under the
    same terms as reel (AGPL-3.0-only plus the commercial license) before the first publish, so
    the vendored copy can ship in this package; or `@js-stack/renderer` must be published first
    and `scripts/pack.mjs` changed to depend on it.

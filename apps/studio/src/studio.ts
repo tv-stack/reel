@@ -81,7 +81,7 @@ export interface StudioOptions {
   download?: (name: string, blob: Blob) => void;
   /** The preview quality a first visit starts on (a small screen: half). Default full. */
   defaultPreviewQuality?: PreviewQuality;
-  /** The gallery's repository, `owner/repo` (and `#branch`); `tv-stack/reel-gallery` by default. */
+  /** The gallery's repository, `owner/repo` (and `#branch`); `vie-stack/reel-gallery` by default. */
   gallery?: string;
   /** Fetches for the GitHub import and the gallery (the page's `fetch`, or a test's). */
   fetch?: (input: string, init?: RequestInit) => Promise<Response>;

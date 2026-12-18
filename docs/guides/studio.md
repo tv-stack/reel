@@ -206,7 +206,7 @@ of its API calls an hour without one, and an import takes one or two (the files 
 host, which has no such limit); when they run out the dialog says when to try again.
 
 **Gallery** in the top bar lists the projects people share, from the gallery repository
-(`tv-stack/reel-gallery` by default; another one with `?gallery=owner/repo` in the studio's
+(`vie-stack/reel-gallery` by default; another one with `?gallery=owner/repo` in the studio's
 address). An entry is only a link to the author's own repository, with a title, the author, a line
 about it and a thumbnail; **Open a copy** pulls it as above.
 

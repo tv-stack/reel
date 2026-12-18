@@ -17,13 +17,13 @@
     "react",
     "agents"
   ],
-  "homepage": "https://tv-stack.github.io/reel/",
+  "homepage": "https://vie-stack.github.io/reel/",
   "bugs": {
-    "url": "https://github.com/tv-stack/reel/issues"
+    "url": "https://github.com/vie-stack/reel/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tv-stack/reel.git",
+    "url": "git+https://github.com/vie-stack/reel.git",
     "directory": "packages/reel"
   },
   "license": "AGPL-3.0-only",

@@ -203,7 +203,7 @@ tuyến (một dự án trong trình duyệt). Không cần đăng nhập: GitHu
 khi hết, hộp thoại sẽ báo lúc nào thử lại được.
 
 **Thư viện** ở thanh trên liệt kê các dự án mọi người chia sẻ, từ kho thư viện (mặc định
-`tv-stack/reel-gallery`; kho khác bằng `?gallery=owner/repo` trong địa chỉ của studio). Mỗi mục chỉ
+`vie-stack/reel-gallery`; kho khác bằng `?gallery=owner/repo` trong địa chỉ của studio). Mỗi mục chỉ
 là một liên kết tới kho của chính tác giả, kèm tiêu đề, tác giả, một dòng mô tả và ảnh thu nhỏ;
 **Mở một bản sao** lấy nó về như trên.
 

@@ -176,7 +176,7 @@ export default defineComposition({
 
   it("imports a project from a GitHub address: its code, data and public files", async () => {
     await idle();
-    await page.evaluate(installFakeGitHub({ "ada/films": FAKE_PROJECT, "tv-stack/reel-gallery": FAKE_GALLERY }));
+    await page.evaluate(installFakeGitHub({ "ada/films": FAKE_PROJECT, "vie-stack/reel-gallery": FAKE_GALLERY }));
     await click("New project");
     await click("From GitHub");
     await click("GitHub address");
@@ -232,7 +232,7 @@ export default defineComposition({
     expect(entry).toEqual({ title: "neon-2", author: "ada", description: "", url: "https://github.com/ada/neon", thumbnail: "ada-neon-2.jpg" });
     expect(await page.evaluate("[globalThis.__downloads[2].blob.type, globalThis.__downloads[2].blob.size > 1000 && globalThis.__downloads[2].blob.size <= 200 * 1024]")).toEqual(["image/jpeg", true]);
     await click("Open the upload page");
-    expect(await page.evaluate("globalThis.__opened")).toEqual(["https://github.com/tv-stack/reel-gallery/upload/main/entries"]);
+    expect(await page.evaluate("globalThis.__opened")).toEqual(["https://github.com/vie-stack/reel-gallery/upload/main/entries"]);
     await key("Escape");
     await wait(400);
   });

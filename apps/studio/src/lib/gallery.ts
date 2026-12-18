@@ -1,4 +1,4 @@
-// The gallery: a public repository (tv-stack/reel-gallery by default) of links to projects people
+// The gallery: a public repository (vie-stack/reel-gallery by default) of links to projects people
 // keep in their own public repositories. Each entry is `entries/<slug>.json` (title, author, a short
 // description, the project's GitHub address) and its thumbnail beside it; `index.json` lists them
 // all, made from the entries by the gallery's script. The studio reads the index, shows the
@@ -6,7 +6,7 @@
 // two files and opens GitHub's upload page, which proposes them as a pull request: no token here.
 import { parseGitHubUrl } from "./github.ts";
 
-export const DEFAULT_GALLERY = "tv-stack/reel-gallery";
+export const DEFAULT_GALLERY = "vie-stack/reel-gallery";
 export const THUMBNAIL = { width: 640, height: 360, maxBytes: 200 * 1024 };
 export const ENTRY_LIMITS = { title: 60, author: 39, description: 200 };
 

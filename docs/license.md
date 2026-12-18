@@ -1,7 +1,7 @@
 # License
 
 reel is dual licensed: the **GNU Affero General Public License, version 3 only** (AGPL-3.0), or a
-**commercial license** from tv-stack. Copyright tv-stack.
+**commercial license** from vie-stack. Copyright vie-stack.
 
 ## What is yours
 
@@ -16,20 +16,20 @@ reel is dual licensed: the **GNU Affero General Public License, version 3 only**
 
 Free of charge, for everyone. If you distribute reel or a program built on it, or let people use
 such a program over a network, you must offer them its complete source code under the AGPL-3.0.
-The full text is in [LICENSE](https://github.com/tv-stack/reel/blob/main/LICENSE).
+The full text is in [LICENSE](https://github.com/vie-stack/reel/blob/main/LICENSE).
 
 ## The commercial license
 
 For companies that cannot meet those terms: a closed product that ships reel, or a service built
 on it (rendering for your users, an editor in the browser) whose source you do not publish. Open
-an issue or a discussion on [tv-stack/reel](https://github.com/tv-stack/reel) titled
+an issue or a discussion on [vie-stack/reel](https://github.com/vie-stack/reel) titled
 **"Commercial license"**; the details are in
-[COMMERCIAL-LICENSE.md](https://github.com/tv-stack/reel/blob/main/COMMERCIAL-LICENSE.md).
+[COMMERCIAL-LICENSE.md](https://github.com/vie-stack/reel/blob/main/COMMERCIAL-LICENSE.md).
 
 ## Contributing
 
-Contributions are accepted under the AGPL-3.0, with a grant that lets tv-stack also offer them
-under the commercial license. [CONTRIBUTING.md](https://github.com/tv-stack/reel/blob/main/CONTRIBUTING.md)
+Contributions are accepted under the AGPL-3.0, with a grant that lets vie-stack also offer them
+under the commercial license. [CONTRIBUTING.md](https://github.com/vie-stack/reel/blob/main/CONTRIBUTING.md)
 has the exact wording.
 
 ## MIT-0, the license of templates and examples
@@ -37,7 +37,7 @@ has the exact wording.
 ```text
 MIT No Attribution
 
-Copyright tv-stack
+Copyright vie-stack
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this
 software and associated documentation files (the "Software"), to deal in the Software

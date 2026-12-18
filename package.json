@@ -13,6 +13,7 @@
     "studio:dev": "pnpm --filter reel-studio dev",
     "build:studio": "pnpm --filter reel-studio build",
     "build:studio:static": "node apps/studio/scripts/static.ts",
+    "studio:presets": "node apps/studio/scripts/presets.ts",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
     "typecheck": "tsc -p tsconfig.json --noEmit && pnpm --filter reel-studio typecheck",

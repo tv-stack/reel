@@ -31,6 +31,8 @@ const START_TIMEOUT = 60_000;
 /** How the player draws: `scale` below 1 draws fewer pixels (the preview's quality); coordinates stay the video's. */
 export interface PlayerOptions {
   scale?: number;
+  /** Input props in place of the composition's defaults (the Inputs panel): its setup runs with them. */
+  props?: Record<string, unknown>;
 }
 
 /** Opens the player at `url` and resolves once its composition is set up; rejects with the page's error. */
@@ -44,6 +46,7 @@ export function openPlayer(url: string, version: number, events: PlayerEvents, o
   const address = new URL(url);
   address.searchParams.set("v", String(version));
   if (options.scale && options.scale !== 1) address.searchParams.set("scale", String(options.scale));
+  if (options.props && Object.keys(options.props).length) address.searchParams.set("props", JSON.stringify(options.props));
   const { origin } = address;
 
   const send = (command: StudioCommand) => iframe.contentWindow?.postMessage({ reel: command }, origin);

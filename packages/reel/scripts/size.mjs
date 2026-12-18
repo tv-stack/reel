@@ -35,6 +35,12 @@ const entries = [
     budget: 1_200,
     forbid: [/solid/, /react/, /tv-stack|\.stack\//, /mediabunny/, /^node:/, /\/reel\/src\/(draw|browser|node)\//],
   },
+  {
+    name: "@js-stack/reel/schema",
+    input: src("schema.ts"),
+    budget: 900,
+    forbid: [/solid/, /react/, /tv-stack|\.stack\//, /mediabunny/, /^node:/, /\/reel\/src\/(draw|browser|node)\//],
+  },
   // The opt-in content entries: each its own budget, none pulls in an adapter, and only the video
   // entry loads the demuxer (mediabunny, a dependency, kept external here as in an app).
   {

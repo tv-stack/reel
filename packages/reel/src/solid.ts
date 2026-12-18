@@ -20,6 +20,7 @@ import {
 import { createComponent, createElement, insert, renderInto } from "@tv-stack/renderer/solid";
 import type { Node } from "@tv-stack/renderer";
 import type { Composition, CompositionConfig } from "./core/composition.ts";
+import type { InputProps } from "./core/props.ts";
 import { sequence } from "./core/sequence.ts";
 import type { Stage } from "./draw/stage.ts";
 
@@ -215,8 +216,8 @@ export function StageNode(props: { node: Node }): Element {
 
 /** A composition whose scene is a Solid component. */
 export interface SolidComposition extends CompositionConfig {
-  /** The scene: JSX of `<view>` and `<text>` (the renderer's node props). */
-  component: () => Element;
+  /** The scene: JSX of `<view>` and `<text>` (the renderer's node props). It gets the input props. */
+  component: (props: InputProps) => Element;
   /** Runs before the component (load fonts, blur images: `await stage.blur(...)`), and its result is passed to it. */
   setup?: (stage: Stage) => unknown;
 }
@@ -226,11 +227,11 @@ export function defineSolidComposition(c: SolidComposition): Composition<Stage> 
   const { component, setup, ...config } = c;
   return {
     ...config,
-    async setup(stage) {
+    async setup(stage, props) {
       await setup?.(stage);
       const [frame, setFrame] = createSignal(0);
       renderInto(
-        () => provide(TimelineContext, { frame, config, stage, length: config.durationInFrames }, component),
+        () => provide(TimelineContext, { frame, config, stage, length: config.durationInFrames }, () => component(props)),
         stage.root,
       );
       flush();

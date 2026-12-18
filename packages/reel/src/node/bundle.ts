@@ -200,6 +200,7 @@ export async function bundleModule(
     "@js-stack/reel/video": join(pkgRoot, "src/video.ts"),
     "@js-stack/reel/svg": join(pkgRoot, "src/svg.ts"),
     "@js-stack/reel/charts": join(pkgRoot, "src/charts.ts"),
+    "@js-stack/reel/schema": join(pkgRoot, "src/schema.ts"),
     "@js-stack/reel/transitions": join(pkgRoot, "src/transitions.ts"),
     "@js-stack/reel/solid/transitions": join(pkgRoot, "src/solid/transitions.ts"),
     "@js-stack/reel/react/transitions": join(pkgRoot, "src/react/transitions.ts"),

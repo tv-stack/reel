@@ -2,7 +2,7 @@
 // cannot be edited here shows as it is, with the reason under it, and a press on it goes to its code.
 import { createSignal, Show, untrack, type Element } from "solid-js";
 import { Box, Focusable, type Color, type HostNode } from "@tv-ui/base";
-import { Input, NumberInput, Popover, Select, Switch, ThemeProvider, Tooltip, useTheme } from "@tv-ui/component";
+import { Input, NumberInput, Popover, Select, Slider, Switch, ThemeProvider, Tooltip, useTheme } from "@tv-ui/component";
 import { numberScrub } from "@tv-ui/component/number-input/scrub";
 import { propName, t, type MessageKey } from "../i18n/index.ts";
 import { lazyComponent } from "../lib/lazy.tsx";
@@ -26,7 +26,7 @@ export interface FieldProps {
 }
 
 /** Fields that take the whole width of the panel. */
-export const isWide = (spec: FieldSpec) => spec.type === "longtext" || spec.type === "asset";
+export const isWide = (spec: FieldSpec) => spec.type === "longtext" || spec.type === "asset" || spec.type === "range";
 
 const show = (value: unknown): string => {
   if (value === undefined || value === null || value === "") return t("auto");
@@ -39,7 +39,7 @@ export function Field(props: FieldProps): Element {
   const theme = useTheme();
   const c = theme.colors;
   const spec = untrack(() => props.state.spec);
-  const name = () => propName(spec.prop);
+  const name = () => spec.label ?? propName(spec.prop);
   const note = () => (props.state.data ? t("fromData", { file: props.state.binding?.dataFile?.split("/").pop() ?? "" }) : props.state.animated ? t("animatedNote") : null);
   const places = spec.decimals ?? 2;
   const number = () => (typeof props.state.value === "number" ? Number(props.state.value.toFixed(places)) : null);
@@ -74,6 +74,37 @@ export function Field(props: FieldProps): Element {
               }}
             />
           </ThemeProvider>
+        );
+      case "range":
+        return (
+          <Box width={props.width} direction="row" align="end" gap={theme.spacing.sm}>
+            <Slider
+              label={name()}
+              size="sm"
+              width={props.width - 72 - theme.spacing.sm}
+              min={spec.min}
+              max={spec.max}
+              step={spec.step ?? 1}
+              value={number() ?? spec.min ?? 0}
+              onValueChange={(v) => typeof v === "number" && props.onChange(v)}
+              onFocusChange={(on) => !on && props.onDone()}
+            />
+            <ThemeProvider theme={mono}>
+              <NumberInput
+                label={name()}
+                size="sm"
+                width={72}
+                steppers={false}
+                value={number()}
+                min={spec.min}
+                max={spec.max}
+                step={spec.step ?? 1}
+                arrowKeys="editing"
+                onValueChange={(v) => v !== null && props.onChange(v)}
+                onFocusChange={(on) => !on && props.onDone()}
+              />
+            </ThemeProvider>
+          </Box>
         );
       case "color":
         return <ColorField {...props} />;
@@ -135,7 +166,7 @@ export function Field(props: FieldProps): Element {
 function Locked(props: FieldProps): Element {
   const theme = useTheme();
   const c = theme.colors;
-  const name = () => propName(props.state.spec.prop);
+  const name = () => props.state.spec.label ?? propName(props.state.spec.prop);
   const why = () => t(`locked_${props.state.locked}` as MessageKey);
   const raw = () => props.state.binding?.raw.replace(/\s+/g, " ") ?? why();
   return (
@@ -167,7 +198,7 @@ function ColorField(props: FieldProps): Element {
   const c = theme.colors;
   // A mouse press opens the picker before it focuses the swatch, so the swatch is named as the anchor.
   const [swatch, setSwatch] = createSignal<{ node: HostNode } | null>(null, { ownedWrite: true });
-  const name = () => propName(props.state.spec.prop);
+  const name = () => props.state.spec.label ?? propName(props.state.spec.prop);
   const color = () => (parseColor(props.state.value) ?? "#000000ff") as Color;
   // What is typed stays as it is until it is a color; the value follows it from there.
   const [typed, setTyped] = createSignal<string | null>(null);

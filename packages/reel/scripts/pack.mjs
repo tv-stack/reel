@@ -86,6 +86,7 @@ const entries = {
   video: "src/video.ts",
   svg: "src/svg.ts",
   charts: "src/charts.ts",
+  schema: "src/schema.ts",
   transitions: "src/transitions.ts",
   solid: "src/solid.ts",
   "solid/jsx-runtime": "src/solid/jsx-runtime.ts",

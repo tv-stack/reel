@@ -15,6 +15,9 @@ import { TOP, TopBar, TRANSPORT, TransportBar, type DialogName } from "./Bars.ts
 import { CodePane } from "./CodePane.tsx";
 import { Files } from "./Files.tsx";
 import { Inspector } from "./Inspector.tsx";
+import { AskAI } from "./AskAI.tsx";
+import { Inputs } from "./Inputs.tsx";
+import { Presets } from "./Presets.tsx";
 import { Layers, removeSelected } from "./Layers.tsx";
 import { Note, Split } from "./parts.tsx";
 import { Preview } from "./Preview.tsx";
@@ -48,6 +51,8 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
   const sizes = { side: size("side", 250), right: size("right", roomy ? 520 : 400), timeline: size("timeline", roomy ? 260 : 220), inspector: size("inspector", 0.48) };
   const [dialog, setDialog] = createSignal<DialogName | null>(null, { ownedWrite: true });
   const [tab, setTab] = createSignal<"layers" | "assets" | "files">("layers");
+  type SideTab = "inspector" | "inputs" | "presets" | "ai";
+  const sideTab = stored<SideTab>("reel-studio.sideTab", "inspector", (v): v is SideTab => v === "inspector" || v === "inputs" || v === "presets" || v === "ai");
 
   const W = () => viewport().width;
   const H = () => viewport().height - TOP - 1;
@@ -204,6 +209,21 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
       onValueChange={(v) => setTab(v as "layers" | "assets" | "files")}
     />
   );
+  const sideTabs = () => (
+    <Tabs
+      size="sm"
+      variant="pill"
+      gap={4}
+      items={[
+        { value: "inspector", label: t("tab_inspector") },
+        { value: "inputs", label: t("tab_inputs") },
+        { value: "presets", label: t("tab_presets") },
+        { value: "ai", label: t("tab_ai") },
+      ]}
+      value={sideTab()}
+      onValueChange={(v) => sideTab.set(v as SideTab)}
+    />
+  );
   const empty = createMemo(() => !s.loading() && !s.compositions().length);
 
   return (
@@ -291,14 +311,29 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
               minSize={140}
               minSecondSize={160}
               onSizeChange={(v) => sizes.inspector.set(v / H())}
-              first={<Inspector studio={s} width={right()} height={inspector()} ref={(n: HostNode) => at("inspector", n)} />}
+              first={
+                <Box width={right()} height={inspector()}>
+                  <Show when={sideTab() === "inspector"}>
+                    <Inspector studio={s} width={right()} height={inspector()} header={sideTabs()} ref={(n: HostNode) => at("inspector", n)} />
+                  </Show>
+                  <Show when={sideTab() === "inputs"}>
+                    <Inputs studio={s} width={right()} height={inspector()} header={sideTabs()} ref={(n: HostNode) => at("inspector", n)} />
+                  </Show>
+                  <Show when={sideTab() === "presets"}>
+                    <Presets studio={s} width={right()} height={inspector()} header={sideTabs()} ref={(n: HostNode) => at("inspector", n)} />
+                  </Show>
+                  <Show when={sideTab() === "ai"}>
+                    <AskAI studio={s} width={right()} height={inspector()} header={sideTabs()} onPaste={() => setDialog("import-code")} ref={(n: HostNode) => at("inspector", n)} />
+                  </Show>
+                </Box>
+              }
               second={<CodePane studio={s} width={right()} height={H() - inspector() - BAR} ref={(n: HostNode) => at("code", n)} />}
             />
           }
         />
       </Show>
-      <Show when={dialog() === "new-project"}>
-        <NewProjectDialog studio={s} onClose={() => setDialog(null)} />
+      <Show when={dialog() === "new-project" || dialog() === "import-code" ? dialog() : null} keyed>
+        {(d) => <NewProjectDialog studio={s} mode={d === "import-code" ? "code" : "template"} onClose={() => setDialog(null)} />}
       </Show>
       <Show when={dialog() === "export"}>
         <ExportDialog studio={s} onClose={() => setDialog(null)} />

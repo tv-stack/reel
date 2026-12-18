@@ -1,7 +1,8 @@
 import { normalizeAudioTrack, type AudioTrack } from "./audio.ts";
+import type { InputProps, PropsSchema } from "./props.ts";
 
 /** The frame of a video: size, rate and length, and what goes with it. */
-export interface CompositionConfig {
+export interface CompositionConfig<P extends InputProps = InputProps> {
   width: number;
   height: number;
   fps: number;
@@ -23,6 +24,18 @@ export interface CompositionConfig {
    * 30 to 40% slower (titles about 10%). `reel render --content` overrides it.
    */
   content?: VideoContent;
+  /**
+   * Input props: the values the video is made from (a title, a color, a count), with their
+   * defaults. `setup` gets them, with any a tool passes in their place (Reel Studio's Inputs
+   * panel). Plain strings, numbers and booleans.
+   */
+  props?: P;
+  /**
+   * How each input prop is edited (`text`, `number`, `color`, `boolean`, `select`, `image`):
+   * optional, a prop left out is shown by the type of its value. Builders and checks are in
+   * `@js-stack/reel/schema`.
+   */
+  schema?: PropsSchema<P>;
 }
 
 /** What the encoder is tuned for: see `CompositionConfig.content`. */
@@ -36,12 +49,13 @@ export type Draw = (frame: number) => void;
  * function that poses it for any frame (or nothing, when sequences pose everything). `Ctx` is
  * what the drawing layer hands to `setup`.
  */
-export interface Composition<Ctx = unknown> extends CompositionConfig {
-  setup(ctx: Ctx): Draw | void | Promise<Draw | void>;
+export interface Composition<Ctx = unknown, P extends InputProps = InputProps> extends CompositionConfig<P> {
+  /** `props`: the composition's input props, with the values passed in place of the defaults. */
+  setup(ctx: Ctx, props: P): Draw | void | Promise<Draw | void>;
 }
 
 /** Checks a composition and returns it (typed). */
-export function defineComposition<Ctx>(composition: Composition<Ctx>): Composition<Ctx> {
+export function defineComposition<Ctx, P extends InputProps = InputProps>(composition: Composition<Ctx, P>): Composition<Ctx, P> {
   const { width, height, fps, durationInFrames } = composition;
   const whole = (v: number) => Number.isInteger(v) && v > 0;
   if (!whole(width) || !whole(height) || width % 2 || height % 2) {

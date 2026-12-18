@@ -4,10 +4,12 @@
 import type { PropBinding, SceneNode } from "../api/types.ts";
 import type { Clip, NodeKind } from "./scene.ts";
 
-export type FieldType = "number" | "text" | "longtext" | "color" | "boolean" | "choice" | "asset";
+export type FieldType = "number" | "range" | "text" | "longtext" | "color" | "boolean" | "choice" | "asset";
 
 export interface FieldSpec {
   prop: string;
+  /** Its name in the panel, when it is not a prop of a node (an input prop's label). */
+  label?: string;
   type: FieldType;
   min?: number;
   max?: number;

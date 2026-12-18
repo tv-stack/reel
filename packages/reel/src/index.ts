@@ -14,13 +14,15 @@ export {
   type VideoContent,
   type Draw,
 } from "./core/composition.ts";
+export type { InputProps, InputValue, PropField, PropsSchema } from "./core/props.ts";
 export type { MeasureStyle, SequenceBuild, Stage, StageNodeProps, TextFit } from "./draw/stage.ts";
 export type { Node, NodeProps } from "@tv-stack/renderer";
 
 import { defineComposition as define, type Composition } from "./core/composition.ts";
+import type { InputProps } from "./core/props.ts";
 import type { Stage } from "./draw/stage.ts";
 
-/** Checks a composition drawn on the reel stage and returns it. */
-export function defineComposition(composition: Composition<Stage>): Composition<Stage> {
+/** Checks a composition drawn on the reel stage and returns it. `setup(stage, props)` gets its input props. */
+export function defineComposition<P extends InputProps = InputProps>(composition: Composition<Stage, P>): Composition<Stage, P> {
   return define(composition);
 }

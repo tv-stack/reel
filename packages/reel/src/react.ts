@@ -23,6 +23,7 @@ import createReconciler from "react-reconciler";
 import { ConcurrentRoot, DefaultEventPriority, NoEventPriority } from "react-reconciler/constants.js";
 import type { Node, NodeProps } from "@tv-stack/renderer";
 import type { Composition, CompositionConfig } from "./core/composition.ts";
+import type { InputProps } from "./core/props.ts";
 import { sequence } from "./core/sequence.ts";
 import type { Stage } from "./draw/stage.ts";
 
@@ -195,8 +196,8 @@ export function StageNode(props: { node: Node }): ReactElement {
 
 /** A composition whose scene is a React component. */
 export interface ReactComposition extends CompositionConfig {
-  /** The scene: JSX of `<view>` and `<text>` (the renderer's node props). */
-  component: () => ReactNode;
+  /** The scene: JSX of `<view>` and `<text>` (the renderer's node props). It gets the input props. */
+  component: (props: InputProps) => ReactNode;
   /** Runs before the component (load fonts, blur images: `await stage.blur(...)`). */
   setup?: (stage: Stage) => unknown;
 }
@@ -330,7 +331,7 @@ export function defineReactComposition(c: ReactComposition): Composition<Stage> 
   const { component, setup, ...config } = c;
   return {
     ...config,
-    async setup(stage) {
+    async setup(stage, props) {
       await setup?.(stage);
       reconciler ??= createReconciler(host as never);
       const r = reconciler;
@@ -356,7 +357,7 @@ export function defineReactComposition(c: ReactComposition): Composition<Stage> 
       const pose = (frame: number) => {
         current = stage;
         r.updateContainerSync(
-          createElement(TimelineContext.Provider, { value: { frame, length, config, stage } }, createElement(component)),
+          createElement(TimelineContext.Provider, { value: { frame, length, config, stage } }, createElement(component, props)),
           root,
           null,
           null,

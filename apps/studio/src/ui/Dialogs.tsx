@@ -28,7 +28,7 @@ import { parseGitHubUrl } from "../lib/github.ts";
 import { COARSE } from "../lib/device.ts";
 import { download, ready, shareFile } from "../lib/download.ts";
 import { Label } from "./parts.tsx";
-import { fieldStyle, LINE, metrics, MONO } from "../theme.ts";
+import { fieldStyle, LINE, metrics, MONO, pickerFrame, useLook } from "../theme.ts";
 
 const WIDTH = metrics.dialog;
 const PAD = metrics.dialogPad;
@@ -121,6 +121,7 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /
   const { width: NEW_WIDTH, inner: NEW_INNER } = useDialogFit(540);
   const theme = useTheme();
   const c = theme.colors;
+  const look = useLook();
   const mono = { ...theme, typography: { ...theme.typography, fontFamily: MONO } };
   const half = (NEW_INNER - 12) / 2;
   const third = (NEW_INNER - 24) / 3;
@@ -426,7 +427,7 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /
           </HostList>
           <Box direction="row" align="end" gap={theme.spacing.xs} width={NEW_INNER}>
             <Popover
-              width={264}
+              width={metrics.picker}
               padding={0}
               side="top"
               align="start"
@@ -450,9 +451,8 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /
               <ColorPicker
                 size="sm"
                 showInput={false}
-                width={262}
+                {...pickerFrame(theme, look)}
                 value={swatchColor()}
-                border={{ width: 0, color: c.border }}
                 swatches={["#101014ff", "#000000ff", "#1e293bff", "#ffffffff", "#f8fafcff", "#18181bff"]}
                 onValueChange={(v) => {
                   setBackground(shortColor(String(v)));

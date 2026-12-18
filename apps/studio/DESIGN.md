@@ -10,9 +10,10 @@ a radius or a line width of their own.
 | `studioDarkTheme`, `studioLightTheme`, `themes` | tv-ui's `ThemeTokens`: colors, radius, `borderWidth`, `caret`, spacing, typography |
 | `looks`, `useLook()` | The studio's own colors (`StudioLook`): canvas, card, frame, hairline, accent, selection, ... |
 | `LINE` | The width of every line: 1 |
-| `metrics` | Sizes of the shell: bars, rows, tracks, dialogs, the code's lines |
+| `metrics` | Sizes of the shell: bars, rows, tracks, dialogs, the code's lines, the color picker's popover |
 | `cursors` | The cursor each kind of target shows |
 | `fieldStyle(theme, fill?)` | The bordered field the studio draws itself (code values, swatches, problem cards) |
+| `pickerFrame(theme, look)` | A color picker that is a whole popover (`padding={0}`): `card` fill, a 1px `frame` line on all four sides, `spacing.sm` padding, `radius.md` |
 | `SANS`, `MONO` | The two type families |
 | `codeColors` | The code editor's token colors |
 | `themeName`, `setTheme` | The theme in use, kept for the next visit |

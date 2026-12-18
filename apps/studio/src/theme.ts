@@ -219,6 +219,8 @@ export const metrics = {
   scrollGutter: 8,
   /** The step of the preview's dot grid. */
   dotStep: 14,
+  /** A color picker's popover, its frame included. */
+  picker: 264,
 } as const;
 
 /**
@@ -234,6 +236,21 @@ export const cursors = {
   nwse: "nwse-resize",
   nesw: "nesw-resize",
 } as const;
+
+/**
+ * The frame of a color picker in a popover: the picker is the whole panel (the popover has no
+ * padding), so it draws the raised fill, the 1px `frame` line on all four sides and even padding.
+ * Without it the picker's own fill would cover the popover's inset border.
+ */
+export function pickerFrame(theme: ThemeTokens, look: StudioLook) {
+  return {
+    width: metrics.picker,
+    padding: theme.spacing.sm,
+    color: look.card,
+    radius: theme.radius.md,
+    border: { width: theme.borderWidth ?? LINE, color: look.frame },
+  };
+}
 
 /**
  * The style of a bordered field the studio draws itself (a code value, a swatch, a problem card):

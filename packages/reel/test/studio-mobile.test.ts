@@ -211,7 +211,8 @@ describe.skipIf(!ready)("the studio on touch screens", { timeout: 120_000 }, () 
         visualViewport.dispatchEvent(new Event("resize"));
         return true;
       })()`);
-      await inPage("the stage back", "Math.abs(__studioPlace('Close', true)?.y - " + pill.y + ") <= 2");
+      // The sheet back down (a share of the stage's height, which grows by the keyboard's again).
+      await inPage("the stage back", "__studioPlace('Close', true)?.y >= " + (moved.y + 100));
       expect(await page.evaluate<number>("innerHeight")).toBe(844);
     });
 

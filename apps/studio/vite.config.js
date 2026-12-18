@@ -9,7 +9,7 @@ const shim = (name) => src(`src/api/browser/shims/${name}.ts`);
 // The raw binding of rolldown's WASM build: its parser, which the package does not export on its own.
 const rolldownBinding = fileURLToPath(new URL("dist/rolldown-binding.wasi-browser.js", import.meta.resolve("@rolldown/browser/package.json")));
 
-// tv-ui's app preset (@tv-ui/app/vite) for @tv-ui/adapter-tvstack: Solid's JSX, the page's CSS and
+// tv-ui's app preset (@tv-ui/app/vite) for @tv-ui/adapter-viestack: Solid's JSX, the page's CSS and
 // meta, the font and the build target. `workspace` runs the @tv-ui packages from source in the
 // vendor/tv-ui submodule, and the renderer runs from tv-ui's own copy of it, so there is no build
 // step before `pnpm studio:dev`. (reel's players draw with reel's own pinned renderer, in a page of
@@ -61,13 +61,13 @@ function studioBoot() {
 }
 
 export default defineConfig({
-  plugins: [tvApp({ adapter: "tvstack", baseEnv: "REEL_STUDIO_BASE", background: "#101010", workspace: tvui(".") }), studioBoot()],
+  plugins: [tvApp({ adapter: "viestack", baseEnv: "REEL_STUDIO_BASE", background: "#101010", workspace: tvui(".") }), studioBoot()],
   resolve: {
     alias: [
       { find: /^@tv-ui\/adapter-test$/, replacement: tvui("packages/adapter-test/src/index.ts") },
-      { find: /^@js-stack\/renderer$/, replacement: stack("renderer/src/index.ts") },
-      { find: /^@js-stack\/renderer\/(.+)$/, replacement: stack("renderer/src/$1.ts") },
-      { find: /^@tv-stack\/focus$/, replacement: stack("focus/src/index.ts") },
+      { find: /^@tv-stack\/renderer$/, replacement: stack("renderer/src/index.ts") },
+      { find: /^@tv-stack\/renderer\/(.+)$/, replacement: stack("renderer/src/$1.ts") },
+      { find: /^@vie-stack\/focus$/, replacement: stack("focus/src/index.ts") },
       // Browser projects (src/api/browser) run reel's studio code from packages/reel in the page: its
       // Node modules are the page's own small versions of them (tsconfig.json says the same).
       { find: /^node:fs$/, replacement: shim("fs") },

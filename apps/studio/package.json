@@ -17,7 +17,7 @@
     "@solidjs/universal": "^2.0.5",
     "@solidjs/web": "^2.0.5",
     "@js-stack/renderer": "workspace:*",
-    "@tv-ui/adapter-tvstack": "workspace:*",
+    "@tv-ui/adapter-viestack": "workspace:*",
     "@tv-ui/base": "workspace:*",
     "@tv-ui/component": "workspace:*",
     "@tv-ui/core": "workspace:*",

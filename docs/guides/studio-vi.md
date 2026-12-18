@@ -241,6 +241,31 @@ service worker, luồng WebAssembly hoặc IndexedDB (một số cửa sổ riê
 đọc: các ví dụ chạy được, còn chỉnh sửa chỉ ở trong tab. Xuất video cần WebCodecs (có ở các trình duyệt
 máy tính mới); hộp thoại sẽ báo khi thiếu.
 
+## Điện thoại và máy tính bảng
+
+Studio chạy được trên điện thoại hoặc máy tính bảng ngay trong trình duyệt, với cùng dự án và tính năng:
+
+- **Trên điện thoại** (cửa sổ hẹp hơn 600 px) khung xem trước ở trên, rộng hết màn hình, bên dưới là
+  thanh phát và một dòng thời gian ngắn. Thanh thẻ ở đáy mở **Lớp**, **Đầu vào**, **Mẫu**, **Hỏi AI**
+  và **Mã** trong một tấm trượt lên trên dòng thời gian (vuốt ngang các thẻ của nó để tới bảng thuộc
+  tính, tài nguyên và tệp); kéo thanh nắm của nó xuống hoặc chạm vào phía trên nó để đóng. **Xuất** mở hộp
+  thoại xuất. **Thêm** ở thanh trên chứa Dự án, Dự án mới, Thư viện, Vấn đề, ngôn ngữ và giao diện.
+- **Trên máy tính bảng** (600 đến 1024 px) khung xem trước, thanh phát và dòng thời gian ở bên trái,
+  một cột bảng ở bên phải, đổi bằng các thẻ của nó.
+- **Cảm ứng:** kéo một lớp bằng một ngón; chụm hai ngón để phóng to khung xem trước hoặc dòng thời
+  gian, và di hai ngón để kéo khung nhìn; kéo clip, hai đầu clip và khung hình chính, chúng bám vào
+  đầu phát, điểm đánh dấu và các clip khác; vuốt danh sách, bảng và mã để cuộn. Nhấn giữ một lớp (ở
+  khung xem trước, bảng lớp hoặc dòng thời gian) mở trình đơn của nó: hiện hoặc ẩn, cắt, xem trong
+  mã, xóa, và ở dòng thời gian khóa và tắt tiếng track. Mọi nút đều ít nhất 44 px cho ngón tay.
+- Khi bàn phím mở, studio thu lại phía trên nó, nên ô đang gõ vẫn nhìn thấy được.
+- Khung xem trước bắt đầu ở chất lượng 1/2 trên điện thoại và máy tính bảng; chọn Đầy đủ ở thanh phát.
+- Một bản xuất xong chờ trong hộp thoại xuất: **Chia sẻ** gửi nó sang ứng dụng khác (hoặc ứng dụng
+  ảnh) qua bảng chia sẻ của hệ thống, **Lưu vào thiết bị** tải nó về.
+- Dự án được giữ trong trình duyệt (điện thoại không có File System Access API).
+- **Cài đặt:** studio trực tuyến là một ứng dụng web cài được: *Thêm vào Màn hình chính* (hoặc *Cài
+  đặt ứng dụng*) đặt nó lên màn hình chính, nơi nó mở toàn màn hình, và mở được khi không có mạng
+  sau lần mở đầu tiên.
+
 ## Phím
 
 | Phím | Việc |

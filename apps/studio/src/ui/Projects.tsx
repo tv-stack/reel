@@ -9,13 +9,12 @@ import { download, film, pencil, trash2 } from "@tv-ui/component/icons";
 import type { ExampleSummary, ProjectSummary } from "../api/projects.ts";
 import { lang, t } from "../i18n/index.ts";
 import type { Studio } from "../studio.ts";
-import { cursors, LINE, useLook } from "../theme.ts";
-import { useDialogPresence } from "./Dialogs.tsx";
+import { cursors, LINE, metrics, useLook } from "../theme.ts";
+import { useDialogFit, useDialogPresence } from "./Dialogs.tsx";
 import { IconButton, Label } from "./parts.tsx";
 
 const WIDTH = 600;
 const PAD = 20;
-const INNER = WIDTH - 2 * PAD;
 const CLEAR = "#00000000";
 
 /** Opens the system's file dialog for one `.zip` file. */
@@ -44,6 +43,8 @@ export function ProjectsDialog(props: { studio: Studio; onClose: () => void; onN
   const [deleting, setDeleting] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
   const presence = useDialogPresence(() => props.onClose(), () => !busy());
+  const fit = useDialogFit(WIDTH, PAD);
+  const INNER = fit.inner;
   // Both answers arrive after setup, so no signal is written while the dialog is set up.
   void p.read();
   void p.api.examples().then(setExamples, () => setExamples([]));
@@ -56,7 +57,8 @@ export function ProjectsDialog(props: { studio: Studio; onClose: () => void; onN
     } finally {
       setBusy(false);
     }
-    if (close && s.currentId.now()) presence.close();
+    // `busy()` still reads true until the next flush, so the presence's own check is skipped.
+    if (close && s.currentId.now()) presence.close(undefined, true);
   };
   const rename = async () => {
     const r = renaming();
@@ -67,14 +69,14 @@ export function ProjectsDialog(props: { studio: Studio; onClose: () => void; onN
   const Row = (row: { project: ProjectSummary }) => {
     const id = row.project.id;
     const open = () => s.currentId() === id;
-    // The name column leaves room for three 26px buttons, their gaps, and the body's scroll bar.
-    const text = INNER - 3 * 30 - 24 - 14;
+    // The name column leaves room for three icon buttons, their gaps, and the body's scroll bar.
+    const text = INNER - 3 * (metrics.icon + 4) - 24 - 14;
     return (
       <Show
         when={renaming()?.id !== id}
         fallback={
           <HostList orientation="horizontal" scroll="none" gap={8} align="end">
-            <Input size="sm" width={INNER - 170} label={t("projectName")} value={renaming()!.name} onValueChange={(name) => setRenaming({ id, name })} onSubmit={() => void rename()} />
+            <Input size="sm" width={Math.max(140, INNER - 210)} label={t("projectName")} value={renaming()!.name} onValueChange={(name) => setRenaming({ id, name })} onSubmit={() => void rename()} />
             <Button size="sm" variant="secondary" onPress={() => setRenaming(null)}>
               {t("cancel")}
             </Button>
@@ -136,9 +138,9 @@ export function ProjectsDialog(props: { studio: Studio; onClose: () => void; onN
       titleAlign="center"
       drag={dragToClose({ pointer: true, label: t("close") })}
       closeLabel={t("close")}
-      width={WIDTH}
+      width={fit.width}
       padding={PAD}
-      bodyHeight={460}
+      bodyHeight={fit.body(460)}
     >
       <Box direction="column" gap={12} width={INNER}>
         <Label width={INNER} maxLines={3} color={c.mutedForeground}>{t("projectsNote")}</Label>

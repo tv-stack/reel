@@ -12,8 +12,9 @@ import { resizeRect, SAFE_ACTION_INSET, SAFE_TITLE_INSET, snapMove, unionRects, 
 import { FIT, pan, placeOf, zoomView, type View } from "../model/view.ts";
 import type { Screen } from "../player/screen.ts";
 import type { Studio } from "../studio.ts";
-import { cursors, LINE, metrics, useLook } from "../theme.ts";
-import { CLEAR, createDrag, Label, WheelArea, type WheelMove } from "./parts.tsx";
+import { cursors, LINE, metrics, TOUCH, useLook } from "../theme.ts";
+import { useLayerMenu } from "./LayerMenu.tsx";
+import { CLEAR, createDrag, createPinch, Label, WheelArea, type WheelMove } from "./parts.tsx";
 
 export interface PreviewProps {
   studio: Studio;
@@ -26,9 +27,9 @@ export interface PreviewProps {
 
 /** Screen-pixel snap reach for smart alignment guides while dragging or resizing. */
 const SNAP_PX = 6;
-/** Square corner resize handle visual size and pointer hit radius, in CSS pixels. */
-const HANDLE_SIZE = 7;
-const HANDLE_HIT = 7;
+/** Square corner resize handle visual size and pointer hit radius, in CSS pixels (a finger: 22, a 44 square). */
+const HANDLE_SIZE = TOUCH ? 11 : 7;
+const HANDLE_HIT = TOUCH ? 22 : 7;
 
 export const inLayout = (item: Item) => !!item.parent?.node.props.layout;
 /** Composition pixels per pixel of the item's own place (its parents' scale). */
@@ -212,6 +213,33 @@ export function Preview(props: PreviewProps): Element {
     setOverLayer(!!hitTest(index, at.x, at.y));
   };
 
+  const layerMenu = useLayerMenu();
+  // A right click on a layer opens its menu.
+  const onContextMenu = (e: HostPointerEvent): boolean => {
+    const index = s.index.now();
+    if (!index || !layerMenu) return false;
+    const at = toPicture(e.x, e.y);
+    const item = hitTest(index, at.x, at.y);
+    if (!item) return false;
+    const o = origin();
+    layerMenu.show(item.key, { x: o.x + e.x, y: o.y + e.y });
+    return true;
+  };
+  // Two fingers zoom the picture around their middle and move it with them.
+  createPinch({
+    over: (x, y) => {
+      const o = pane0 ? bounds(pane0) : null;
+      return !!o && x >= o.x && y >= o.y && x <= o.x + o.width && y <= o.y + o.height;
+    },
+    pinch: ({ factor, x, y, dx, dy }) => {
+      const o = origin();
+      props.view.update((v) => {
+        const zoomed = factor !== 1 ? zoomView(v, factor, x - o.x, y - o.y, picture(), pane()) : v;
+        return pan(zoomed, dx, dy, picture(), pane());
+      });
+    },
+  });
+
   const drag = createDrag<DragMode>({
     start(e) {
       s.pause();
@@ -379,6 +407,12 @@ export function Preview(props: PreviewProps): Element {
           : t("edit_move", { name: t("selectedCount", { count: updates.length }) });
       s.previewMany(updates, label);
     },
+    // A finger held on a layer opens its menu.
+    longPress(on, e) {
+      if (on.kind !== "move" || !layerMenu) return;
+      const o = origin();
+      layerMenu.show(on.clickedKey, { x: o.x + e.x, y: o.y + e.y });
+    },
     end(on, moved, canceled) {
       setDragging(false);
       setGuides([]);
@@ -458,6 +492,7 @@ export function Preview(props: PreviewProps): Element {
       cursor={stageCursor()}
       onHover={onHover}
       onKeyDown={onKeyDown}
+      onContextMenu={onContextMenu}
       {...drag}
       style={{ color: look.canvas, $hover: {} }}
     >

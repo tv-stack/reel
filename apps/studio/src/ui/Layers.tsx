@@ -1,7 +1,7 @@
 // The layers of the composition, the front-most first, and its sounds. Selecting here selects on
 // the preview, the timeline and in the inspector.
 import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack, type Element } from "solid-js";
-import { Box, Focusable, HostList, useFocus, useFocusVisible, type HostKeyEvent, type HostNode } from "@tv-ui/base";
+import { Box, Focusable, HostList, useBounds, useFocus, useFocusVisible, type HostKeyEvent, type HostNode } from "@tv-ui/base";
 import { Icon, MenuButton, useTheme, type TreeViewItem } from "@tv-ui/component";
 import { eye, eyeOff, trash2 } from "@tv-ui/component/icons";
 import { scrollBar } from "@tv-ui/component/scroll-bar";
@@ -11,12 +11,13 @@ import { cell } from "../lib/cell.ts";
 import { fieldState } from "../model/props.ts";
 import type { Clip, Item } from "../model/scene.ts";
 import type { Studio } from "../studio.ts";
-import { cursors, LINE, useLook } from "../theme.ts";
-import { CLEAR, HEADER, Header, IconButton, Label, Note, ROW } from "./parts.tsx";
+import { cursors, LINE, metrics, TOUCH, useLook } from "../theme.ts";
+import { removeSelected, useLayerMenu } from "./LayerMenu.tsx";
+import { CLEAR, HEADER, Header, IconButton, Label, longPress, Note, ROW } from "./parts.tsx";
 import { iconOf } from "./Timeline.tsx";
 
-const TRAILING_W = 28;
-const EYE_SIZE = 24;
+const TRAILING_W = TOUCH ? metrics.icon + 4 : 28;
+const EYE_SIZE = TOUCH ? metrics.icon : 24;
 
 /** A row's `icon` carries its kind, so a row is drawn from its item alone. */
 const rowOf = (item: Item): TreeViewItem => ({ value: item.key, label: item.node.label, icon: item.kind, ...(item.children.length ? { items: item.children.toReversed().map(rowOf) } : {}) });
@@ -206,6 +207,16 @@ function LayerRow(props: {
   const c = theme.colors;
   const look = useLook();
   const visible = useFocusVisible();
+  const bounds = useBounds();
+  const menu = useLayerMenu();
+  let rowNode: HostNode | undefined;
+  /** The layer's menu at a point of the row. */
+  const openMenu = (e: { x: number; y: number }) => {
+    const b = rowNode ? bounds(rowNode) : null;
+    if (menu && b) menu.show(props.row.item.value, { x: b.x + e.x, y: b.y + e.y });
+  };
+  // A finger held on the row opens the layer's menu; the tap that ends it then presses nothing.
+  const held = longPress(openMenu);
   const [focused, setFocused] = createSignal(false);
   const [hoveredMain, setHoveredMain] = createSignal(false);
   const [hoveredEye, setHoveredEye] = createSignal(false);
@@ -215,15 +226,25 @@ function LayerRow(props: {
   const ink = () => (focused() && visible() ? c.focusForeground! : props.selected || hovered() ? c.foreground : c.mutedForeground);
   const iconInk = () => (focused() && visible() ? c.focusForeground! : props.selected ? c.foreground : c.mutedForeground);
   const left = () => 8 + props.row.depth * 12;
+  const textY = () => Math.round((ROW - theme.typography.sm.lineHeight) / 2);
   const mainWidth = () => Math.max(0, props.width - (props.canHide ? TRAILING_W : 0));
   return (
     <Box width={props.width} height={ROW} color={fill()}>
       <HostList orientation="horizontal" width={props.width} height={ROW} align="center" scroll="none">
         <Focusable
-          ref={(n: HostNode) => props.ref?.(n)}
+          ref={(n: HostNode) => {
+            rowNode = n;
+            props.ref?.(n);
+          }}
           width={mainWidth()}
           height={ROW}
           cursor={cursors.action}
+          onContextMenu={(e) => {
+            openMenu(e);
+            return !!menu;
+          }}
+          onPointerMove={(e) => held.onPointerMove(e)}
+          onPointerUp={(e) => held.onPointerUp(e)}
           label={treeNodeLabel(props.row.item.label, {
             selected: props.selected,
             hasChildren: props.row.hasChildren,
@@ -231,6 +252,7 @@ function LayerRow(props: {
             depth: props.row.depth,
           })}
           onPointerDown={(e) => {
+            held.onPointerDown(e);
             if (props.row.hasChildren && e.x >= left() - 4 && e.x <= left() + 18) {
               props.onToggleExpand();
               return true;
@@ -241,6 +263,7 @@ function LayerRow(props: {
           onPress={() => {
             const toggle = shiftSelect;
             shiftSelect = false;
+            if (held.fired()) return;
             props.onSelect(toggle);
           }}
           onKeyDown={(e) => props.onKeyDown(e)}
@@ -256,12 +279,12 @@ function LayerRow(props: {
         >
           <Box width={mainWidth()} height={ROW}>
             <Show when={props.row.hasChildren}>
-              <Label x={left()} y={4} color={ink()}>{props.row.expanded ? "–" : "+"}</Label>
+              <Label x={left()} y={textY()} color={ink()}>{props.row.expanded ? "–" : "+"}</Label>
             </Show>
-            <Box x={left() + 14} y={6}>
+            <Box x={left() + 14} y={Math.round((ROW - 12) / 2)}>
               <Icon icon={iconOf(props.row.item.icon as Clip["kind"])} size={12} color={iconInk()} />
             </Box>
-            <Label x={left() + 32} y={4} width={Math.max(20, mainWidth() - left() - 32 - 4)} color={ink()}>
+            <Label x={left() + 32} y={textY()} width={Math.max(20, mainWidth() - left() - 32 - 4)} color={ink()}>
               {props.row.item.label}
             </Label>
           </Box>
@@ -283,21 +306,6 @@ function LayerRow(props: {
   );
 }
 
-/** Deletes the selected layer(s) or sound. */
-export function removeSelected(s: Studio): void {
-  const index = s.index.now();
-  if (!index) return;
-  const keys = (s.selection.now().length ? s.selection.now() : s.selected.now() ? [s.selected.now()!] : []).filter((k) => !s.isItemLocked(k));
-  if (!keys.length) return;
-  if (keys.length === 1) {
-    const key = keys[0]!;
-    const name = key.startsWith("audio:") ? index.scene.audioTracks[Number(key.slice(6))]?.src : index.byKey.get(key)?.node.label;
-    if (name) s.remove(key, t("edit_delete", { name }));
-    return;
-  }
-  s.removeMany(keys, t("edit_delete", { name: t("selectedCount", { count: keys.length }) }));
-}
-
 /** A name no layer has yet: `text`, `text-2`… */
 export function nextName(s: Studio, base: string): string {
   const taken = new Set(s.index.now()?.all.flatMap((i) => [i.node.meta.name, i.node.source?.variableName]));
@@ -306,3 +314,5 @@ export function nextName(s: Studio, base: string): string {
     if (!taken.has(name)) return name;
   }
 }
+
+export { removeSelected };

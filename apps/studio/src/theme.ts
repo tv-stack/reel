@@ -6,6 +6,8 @@
 import { desktopDarkTheme, desktopLightTheme, type ThemeTokens } from "@tv-ui/component";
 import type { Color } from "@tv-ui/base";
 import { stored } from "./lib/cell.ts";
+import { COARSE } from "./lib/device.ts";
+import { TOUCH_TARGET } from "./model/layout.ts";
 
 export type ThemeName = "dark" | "light";
 
@@ -19,10 +21,21 @@ export const LINE = 1;
 
 // Square corners everywhere: panels, controls, pills, dialogs and popovers alike. Every frame is
 // 1px: a focused field turns its border the ring color, a hovered one the muted text color.
+/**
+ * Whether the studio is sized for a finger: a coarse main pointer (a phone, a tablet). Read once:
+ * controls are then at least 44 pixels (`TOUCH_TARGET`) on their short side.
+ */
+export const TOUCH = COARSE;
+
 const geometry = {
   borderWidth: LINE,
   radius: { sm: 0, md: 0, lg: 0, full: 0 },
-  typography: { ...desktopDarkTheme.typography, fontFamily: SANS },
+  // Under a finger the type is a step larger and a control's padding 12, so a small button, a tab,
+  // a select and a field are 20 + 2 x 12 = 44 pixels tall.
+  typography: TOUCH
+    ? { fontFamily: SANS, sm: { fontSize: 14, lineHeight: 20 }, md: { fontSize: 16, lineHeight: 24 }, lg: { fontSize: 20, lineHeight: 28 } }
+    : { ...desktopDarkTheme.typography, fontFamily: SANS },
+  ...(TOUCH ? { spacing: { xs: (TOUCH_TARGET - 20) / 2, sm: 12, md: 16, lg: 20, xl: 32 } } : {}),
 } as const;
 
 /** The dark theme: near-black panels, white text, the accent a lighter blue. */
@@ -172,28 +185,32 @@ export const looks: Record<ThemeName, StudioLook> = {
 /** Sizes of the shell, in CSS pixels: bars, rows, tracks, dialogs and the code's lines. */
 export const metrics = {
   /** The top bar. */
-  topBar: 40,
+  topBar: TOUCH ? TOUCH_TARGET + 8 : 40,
   /** The transport bar under the preview. */
-  transport: 36,
+  transport: TOUCH ? TOUCH_TARGET + 8 : 36,
   /** A panel's title bar. */
-  header: 32,
+  header: TOUCH ? TOUCH_TARGET + 8 : 32,
   /** A list row: layers, inspector fields. */
-  row: 24,
+  row: TOUCH ? TOUCH_TARGET : 24,
+  /** An icon button's side. */
+  icon: TOUCH ? TOUCH_TARGET : 26,
+  /** The phone's bottom tab bar (above the home bar's inset). */
+  tabBar: 56,
   /** An asset row (two lines). */
-  assetRow: 38,
+  assetRow: TOUCH ? 52 : 38,
   /** The square picture at the start of an asset row. */
-  assetThumb: 30,
+  assetThumb: TOUCH ? 40 : 30,
   /** The timeline's ruler and one of its tracks. */
-  ruler: 24,
-  track: 26,
+  ruler: TOUCH ? 32 : 24,
+  track: TOUCH ? TOUCH_TARGET : 26,
   /** The grab area of a splitter; its line is LINE wide in the middle. */
   splitter: 5,
   /** A dialog's width and its padding. */
   dialog: 480,
   dialogPad: 24,
   /** The code editor's type size, line height and the strip of problems under it. */
-  codeSize: 12,
-  codeLine: 18,
+  codeSize: TOUCH ? 14 : 12,
+  codeLine: TOUCH ? 22 : 18,
   codeStrip: 26,
   /** The step of the preview's dot grid. */
   dotStep: 14,
@@ -243,9 +260,16 @@ export const codeColors: Record<ThemeName, Record<"keyword" | "string" | "number
   light: { keyword: "#0059d6ff", string: "#0b7a3eff", number: "#a53f07ff", comment: "#6f6f6fff", type: "#6d28d9ff", call: "#0a0a0aff", punct: "#5d5d5dff" },
 };
 
-/** Switches the theme; the page behind the canvas follows it. */
+/** The browser's bar color (an installed app's title bar, a phone's status bar) for a theme. */
+const followBar = (name: ThemeName) => document.querySelector('meta[name="theme-color"]')?.setAttribute("content", looks[name].canvas.slice(0, 7));
+
+/** Switches the theme; the page behind the canvas and the browser's bar follow it. */
 export function setTheme(next: ThemeName): void {
   themeName.set(next);
   document.documentElement.dataset.theme = next;
+  followBar(next);
 }
-if (typeof document !== "undefined") document.documentElement.dataset.theme = themeName.now();
+if (typeof document !== "undefined") {
+  document.documentElement.dataset.theme = themeName.now();
+  followBar(themeName.now());
+}

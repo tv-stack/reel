@@ -100,6 +100,8 @@ describe.skipIf(!ready)("the static studio", { timeout: 120_000 }, () => {
     expect(await page.evaluate("crossOriginIsolated")).toBe(true);
     expect(await page.evaluate("__studio.local && !!__studio.projects")).toBe(true);
     await until("the projects dialog", '__studioPlace("Import zip") && __studioPlace("Open a copy: title-intro")');
+    // The compiler's WebAssembly loads with the first project, not with the app.
+    expect(await page.evaluate("performance.getEntriesByType('resource').filter((e) => e.name.endsWith('.wasm')).length")).toBe(0);
     await key("Escape");
     await wait(400);
   });
@@ -176,6 +178,8 @@ export default defineComposition({
     await click("Gallery");
     await click("Open a copy: Neon");
     await until("the entry's project rendered", '__studio.current()?.name === "neon-2" && __studio.index()?.all.some((i) => i.node.label === "headline")');
+    // The gallery closes once the copy is open.
+    await until("the gallery closed", '!__studioPlace("Open a copy: Neon") && !__studioPlace("Share to gallery")');
     expect((await page.evaluate<string[]>("globalThis.__githubCalls")).some((c) => /reel-gallery\/main\/index\.json/.test(c))).toBe(true);
   });
 
@@ -276,4 +280,100 @@ export default defineComposition({
   });
 
   it("ran without an error on the page", () => expect(errors).toEqual([]));
+
+  it("is an installable web app: its manifest, its icons and the app shell kept for offline use", async () => {
+    const manifest = await page.evaluate<{ display: string; start_url: string; icons: { src: string; sizes: string; purpose?: string }[] }>(
+      "fetch(document.querySelector('link[rel=manifest]').href).then((r) => r.json())",
+    );
+    expect(manifest.display).toBe("standalone");
+    expect(manifest.start_url).toBe("./");
+    expect(manifest.icons.map((i) => i.sizes)).toEqual(expect.arrayContaining(["192x192", "512x512"]));
+    expect(manifest.icons.some((i) => i.purpose === "maskable")).toBe(true);
+    for (const icon of manifest.icons) {
+      const ok = await page.evaluate<boolean>(`fetch(new URL(${JSON.stringify(icon.src)}, document.querySelector('link[rel=manifest]').href)).then((r) => r.ok && r.headers.get("content-type").startsWith("image/"))`);
+      expect(ok, icon.src).toBe(true);
+    }
+    expect(await page.evaluate<boolean>("!!document.querySelector('meta[name=theme-color]')?.content")).toBe(true);
+    // The worker keeps the app shell in its own cache once it is installed.
+    await until("the shell cached", "caches.keys().then((k) => k.some((n) => n.startsWith('reel-studio-')))");
+    await until("the page kept", "caches.keys().then(async (k) => { const c = await caches.open(k.find((n) => n.startsWith('reel-studio-'))); return !!(await c.match(location.origin + '/reel-studio/')); })");
+  });
+
+  describe("on a phone", () => {
+    const touch = (type: string, points: { x: number; y: number }[]) => page.call("Input.dispatchTouchEvent", { type, touchPoints: points.map((p, id) => ({ x: Math.round(p.x), y: Math.round(p.y), id })) });
+    const tap = async (label: string, exact = false) => {
+      const find = `__studioPlace(${JSON.stringify(label)}, ${exact})`;
+      await until(`"${label}" on the screen`, find);
+      let r = await page.evaluate<{ x: number; y: number; width: number; height: number }>(find);
+      for (let i = 0; i < 40; i++) {
+        await wait(100);
+        const again = await page.evaluate<{ x: number; y: number; width: number; height: number }>(find);
+        if (JSON.stringify(again) === JSON.stringify(r)) break;
+        r = again;
+      }
+      await touch("touchStart", [{ x: r.x + r.width / 2, y: r.y + r.height / 2 }]);
+      await touch("touchEnd", []);
+    };
+
+    beforeAll(async () => {
+      // A phone: a touch screen, and no File System Access (the projects stay in the browser).
+      await page.call("Page.addScriptToEvaluateOnNewDocument", { source: "delete window.showDirectoryPicker; delete Window.prototype.showDirectoryPicker;" });
+      await page.call("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+      await page.call("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+      await open();
+      await until("a project open", "__studio.current() && __studio.index()?.all.length > 0");
+    }, 120_000);
+
+    it("keeps projects in the browser, with no Open folder", async () => {
+      expect(await page.evaluate("typeof showDirectoryPicker")).toBe("undefined");
+      expect(await page.evaluate("__studioViews.form()")).toBe("phone");
+      await tap("More", true);
+      await tap("Projects", true);
+      await until("the projects dialog", '__studioPlace("Import zip")');
+      expect(await page.evaluate('!!__studioPlace("Open folder")')).toBe(false);
+      await key("Escape");
+      await until("the projects dialog closed", '!__studioPlace("Import zip")');
+    });
+
+    it("hands an export to the share sheet, with saving to the device beside it", async () => {
+      await idle();
+      await page.evaluate(`(() => {
+        globalThis.__shared = [];
+        navigator.canShare = (data) => !!data?.files?.length;
+        navigator.share = async (data) => void globalThis.__shared.push(...data.files.map((f) => ({ name: f.name, type: f.type, size: f.size })));
+        return true;
+      })()`);
+      await page.evaluate('__studio.open(__studio.compositions().find((c) => c.name === "with-sound").id)');
+      await until("the short project", '__studio.current()?.name === "with-sound" && !__studio.loading()');
+      await tap("Export", true);
+      await until("the export dialog", '__studioPlace("WebM")');
+      await tap("WebM");
+      const jobs = await page.evaluate<number>("__studio.jobs().length");
+      await tap("Export", true);
+      await until("the export done", `__studio.jobs().length > ${jobs} && __studio.jobs().at(-1).status === 'done'`, 90_000);
+      expect(await page.evaluate('!!__studioPlace("Save to device", true)')).toBe(true);
+      await tap("Share", true);
+      await until("the file shared", "globalThis.__shared.length === 1");
+      const shared = await page.evaluate<{ name: string; type: string; size: number }>("globalThis.__shared[0]");
+      expect(shared.name).toMatch(/\.webm$/);
+      expect(shared.type).toBe("video/webm");
+      expect(shared.size).toBeGreaterThan(100);
+      expect(await page.evaluate('!!__studioPlace("Save to device", true)')).toBe(false);
+      await key("Escape");
+      expect(errors).toEqual([]);
+    });
+
+    it("opens with no network once installed", async () => {
+      await page.call("Network.enable", {});
+      await page.call("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+      try {
+        await page.navigate(url);
+        await until("the studio offline", "globalThis.__studio && crossOriginIsolated");
+        expect(await page.evaluate("navigator.onLine")).toBe(false);
+        expect(await page.evaluate("typeof __studio.compositions")).toBe("function");
+      } finally {
+        await page.call("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+      }
+    });
+  });
 });

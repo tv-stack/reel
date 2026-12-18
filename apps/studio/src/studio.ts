@@ -77,6 +77,8 @@ export interface StudioOptions {
   projects?: ProjectsApi;
   /** Hands a file to the user (a download). */
   download?: (name: string, blob: Blob) => void;
+  /** The preview quality a first visit starts on (a small screen: half). Default full. */
+  defaultPreviewQuality?: PreviewQuality;
   /** The gallery's repository, `owner/repo` (and `#branch`); `tv-stack/reel-gallery` by default. */
   gallery?: string;
   /** Fetches for the GitHub import and the gallery (the page's `fetch`, or a test's). */
@@ -113,7 +115,7 @@ export function createStudio(o: StudioOptions) {
   const loop = stored("reel-studio.loop", true, isBoolean);
   const safeArea = stored("reel-studio.safeArea", false, isBoolean);
   /** The share of the video's pixels the player draws (1, 1/2, 1/4): lower is lighter on heavy compositions. */
-  const previewQuality = stored<PreviewQuality>("reel-studio.previewQuality", 1, isPreviewQuality);
+  const previewQuality = stored<PreviewQuality>("reel-studio.previewQuality", o.defaultPreviewQuality ?? 1, isPreviewQuality);
   const volume = stored("reel-studio.volume", 1, isNumber);
   const muted = stored("reel-studio.muted", false, isBoolean);
   audio?.setMaster(clamp(volume.now(), 0, 1), muted.now());
@@ -324,7 +326,13 @@ export function createStudio(o: StudioOptions) {
     try {
       opened = await o.openPlayer(info.url, info.version, {
         onFrame(bitmap, at) {
-          if (stale() && !shown) return bitmap.close();
+          if (stale() && !shown) {
+            // Another composition opened before this one drew: let the wait for its first frame
+            // end, so this load (and a create or import waiting on it) finishes.
+            first?.();
+            first = null;
+            return bitmap.close();
+          }
           if (player !== opened && shown) return bitmap.close();
           if (!shown) {
             shown = true;
@@ -339,10 +347,9 @@ export function createStudio(o: StudioOptions) {
           first = null;
         },
         onError(problem) {
-          if (!stale()) {
-            void reportError(info.id, problem);
-            first?.();
-          }
+          if (!stale()) void reportError(info.id, problem);
+          first?.();
+          first = null;
         },
       }, { scale: previewQuality.now(), ...triedProps() });
       if (stale()) return opened.close();

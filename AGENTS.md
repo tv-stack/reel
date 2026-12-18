@@ -16,7 +16,7 @@ tracks and the easing curve editor (read from and written into `interpolate`/`sp
 the code pane's caret selecting its layer. Studio phase 4: input props (`props` and an opt-in
 `schema` from `@js-stack/reel/schema`) edited live in an Inputs panel and saved into the source,
 a preset library (title, lower third, chart, highlight, subtitles, transitions) inserted as reel
-code, and an Ask AI panel built on one standard prompt (`src/shared/prompt.ts`). The online studio: the static build runs every feature in the browser (projects in IndexedDB or a folder, a WASM compiler, WebCodecs export), with no server. Numbers: `bench/RESULTS.md`. Full API reference:
+code, and an Ask AI panel built on one standard prompt (`src/shared/prompt.ts`). The online studio: the static build runs every feature in the browser (projects in IndexedDB or a folder, a WASM compiler, WebCodecs export), with no server. Studio on phones and tablets: a phone layout (stage on top, a compact timeline, a bottom tab bar opening panels as bottom sheets) and a tablet layout (stage left, one panel column right), touch sizes and gestures, the keyboard and safe areas, sharing exports, and an installable, offline web app. Numbers: `bench/RESULTS.md`. Full API reference:
 `packages/reel/README.md`.
 
 ## Layout
@@ -39,7 +39,7 @@ code, and an Ask AI panel built on one standard prompt (`src/shared/prompt.ts`).
 | `packages/reel/src/charts.ts` | `@js-stack/reel/charts`: `barChart`, `lineChart`, `pieChart` (reel nodes and svg shapes, grow-in by frame) |
 | `packages/reel/src/transitions.ts`, `src/solid/transitions.ts`, `src/react/transitions.ts` | `@js-stack/reel/transitions` (`transitionSeries`, `fade`, `crossfade`, `slide`, `wipe`, the pure arithmetic) and `<TransitionSeries>` for Solid and React |
 | `packages/reel/src/react.ts`, `src/react/` | `@js-stack/reel/react`: `defineReactComposition` (a react-reconciler host), the same hooks and components as Solid; its JSX runtime |
-| `apps/studio/` | The app `reel studio` serves, drawn with tv-ui: `src/main.tsx` (the only file that names the adapter and renderer), `src/studio.ts` (state and every action: multi-select, track lock/mute, markers, split, audio volume/mute, safe area), `src/model/` (pure logic: stage snap/resize/align, timeline, scene, props, history, tokens), `src/player/` (the hidden player frame, live texture, and Web Audio synced playback + waveform extractor), `src/ui/` (the panels; beside the inspector `Inputs.tsx`, `Presets.tsx`, `AskAI.tsx`), `src/model/presets.ts` (each preset's code), `src/model/ai.ts` (the AI sites, `aiSites` option), `scripts/presets.ts` (`pnpm studio:presets`: the presets' thumbnails in `public/presets/`, rendered by reel), `src/api/browser/` and `src/sw/` (the static build's browser backend and service worker), `src/ui/Projects.tsx` (its projects), `src/lib/github.ts` (a project pulled from a GitHub address, in both studios), `src/lib/gallery.ts` and `src/ui/Gallery.tsx` (the gallery, `tv-stack/reel-gallery` by default or `?gallery=`, and sharing to it), `src/i18n/` (English and Vietnamese) |
+| `apps/studio/` | The app `reel studio` serves, drawn with tv-ui: `src/main.tsx` (the only file that names the adapter and renderer), `src/studio.ts` (state and every action: multi-select, track lock/mute, markers, split, audio volume/mute, safe area), `src/model/` (pure logic: stage snap/resize/align, timeline, scene, props, history, tokens), `src/player/` (the hidden player frame, live texture, and Web Audio synced playback + waveform extractor), `src/ui/` (the panels; beside the inspector `Inputs.tsx`, `Presets.tsx`, `AskAI.tsx`), `src/model/presets.ts` (each preset's code), `src/model/ai.ts` (the AI sites, `aiSites` option), `scripts/presets.ts` (`pnpm studio:presets`: the presets' thumbnails in `public/presets/`, rendered by reel), `src/api/browser/` and `src/sw/` (the static build's browser backend and service worker), `src/ui/Projects.tsx` (its projects), `src/lib/github.ts` (a project pulled from a GitHub address, in both studios), `src/lib/gallery.ts` and `src/ui/Gallery.tsx` (the gallery, `tv-stack/reel-gallery` by default or `?gallery=`, and sharing to it), `src/i18n/` (English and Vietnamese), `src/model/layout.ts` (the phone and tablet layouts, the keyboard inset, the pixel ratio cap, the pinch: pure), `src/lib/device.ts` (the coarse pointer, the safe area, the on-screen keyboard, the stage that follows them), `src/ui/Mobile.tsx` (`PhoneShell`, `TabletShell`, the tab bar and panel tabs), `src/ui/LayerMenu.tsx` (the layer menu of a long press or a right click), `scripts/icons.ts` (`pnpm studio:icons`: the installed app's icons in `public/icons/`) |
 | `vendor/tv-ui/` | tv-ui as a git submodule, run from source, with its own pinned renderer in `vendor/stack`. Do not edit it here: change tv-ui in its repository and move the pin |
 | `packages/reel/src/studio/protocol.ts`, `ui.ts`, `frame.ts` | The shared studio protocol (`SceneSnapshot`, `StudioCommand`, `PlayerMessage`), the page of `reel preview`, and the player frame (`inspect`, transient `override`, surface `capture`, `window.__reelPlayer`) |
 | `packages/reel/src/shared` | Code both sides use: codec string, `splitFrames`, `sheetFrames` |
@@ -168,6 +168,20 @@ pnpm bench:reel                                                        # reel's 
   string through `t()` in both languages, and no signal written while a component is set up.
   Its browser test is `packages/reel/test/studio-app.test.ts`; `pnpm test` skips it when the app is
   not built.
+  **Phones and tablets.** The same build lays out by the stage's width (`formFactor`: phone under
+  600, tablet to 1024, desktop above; `Shell.tsx` picks `PhoneShell`, `TabletShell` or the desktop
+  panes) and sizes for a finger where `(pointer: coarse)` matches (`TOUCH` in `theme.ts`: larger type
+  and spacing, 44px rows and icon buttons, `metrics.icon`, `metrics.tabBar`). `followDevice()`
+  (`lib/device.ts`) keeps the stage the window's size above the on-screen keyboard
+  (`visualViewport`) and reads the safe area's insets; the canvas draws at most 2 device pixels per
+  CSS pixel and the preview quality starts at 1/2 on touch and narrow screens. Swipe and inertia
+  come from tv-ui's `dragScroll` and `touch` extensions, on where the device has a touch screen.
+  `createPinch` and `longPress` (`ui/parts.tsx`) add two-finger zoom and pan and the layer menu.
+  A finished export on touch waits in the export dialog for **Share** (`navigator.share` with the
+  file) or **Save to device** (`lib/download.ts`). Nothing in it is a native API, so a native web
+  view shell can load the same build. Its browser test is `packages/reel/test/studio-mobile.test.ts`
+  (390x844 and 820x1180 with touch events); `window.__studioViews` and `window.__studioTimeline`
+  tell it where the preview's view, the timeline's clips and keyframes are.
   **Static studio.** `pnpm build:studio:static` (`apps/studio/scripts/static.ts`; `--base`, `--out`,
   paths, default the examples and the bench scenes) builds the app with `VITE_REEL_STATIC=1` and
   `REEL_STUDIO_BASE=/reel-studio/`, runs a `reel studio` and a headless Chrome once, and writes each
@@ -177,7 +191,10 @@ pnpm bench:reel                                                        # reel's 
   are taken out. A composition with missing assets or a failing player is left out. It also builds
   the page modules once (`runtime/`: `@js-stack/reel` and its subpaths, the renderer, Solid, React,
   the studio frame and the CLI's page runtime, named in `src/shared/modules.ts`), `runtime/page.html`
-  (the player page with an import map) and `sw.js` (`src/sw/worker.ts`).
+  (the player page with an import map), `sw.js` (`src/sw/worker.ts`) and `shell.json` (the app
+  shell's files and a version from their hash, written into `sw.js`): the worker caches the shell
+  on install and serves it when the network is gone, so the installed web app
+  (`manifest.webmanifest`, `public/icons/`) opens offline; a new build is a new cache.
   **Browser backend** (`src/api/browser/`): the static app's `StudioApi`, so no feature forks.
   `boot.ts` registers the service worker, which adds the cross-origin isolation headers (the WASM
   compiler needs shared memory; the first visit reloads once) and serves `project/<id>/*` by asking

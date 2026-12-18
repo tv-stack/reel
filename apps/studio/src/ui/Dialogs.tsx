@@ -1,7 +1,7 @@
 // The dialogs: new project (from template or pasted/imported code), export with its progress, the
 // problems, the keyboard shortcuts, and the questions only the user can answer.
 import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack, type Element } from "solid-js";
-import { Box, Focusable, HostList, useActiveNode, useFocus, type Color, type HostNode } from "@tv-ui/base";
+import { Box, Focusable, HostList, useActiveNode, useFocus, useViewport, type Color, type HostNode } from "@tv-ui/base";
 import { Button, ColorPicker, Dialog, Input, NumberInput, Popover, Progress, Select, Tabs, ThemeProvider, useTheme } from "@tv-ui/component";
 import { dragToClose } from "@tv-ui/component/dialog/drag";
 import { ApiError } from "../api/client.ts";
@@ -23,16 +23,28 @@ import { parseColor, shortColor } from "../model/props.ts";
 import type { Question, Studio } from "../studio.ts";
 import { keys } from "./Bars.tsx";
 import { parseGitHubUrl } from "../lib/github.ts";
+import { COARSE } from "../lib/device.ts";
+import { download, ready, shareFile } from "../lib/download.ts";
 import { Label } from "./parts.tsx";
 import { fieldStyle, LINE, metrics, MONO } from "../theme.ts";
 
 const WIDTH = metrics.dialog;
 const PAD = metrics.dialogPad;
-const INNER = WIDTH - 2 * PAD;
-const NEW_WIDTH = 540;
-const NEW_INNER = NEW_WIDTH - 2 * PAD;
 /** Duration of tv-ui's drag-to-close fall animation (`FALL` in `@tv-ui/base/dialog/drag`). */
 const DRAG_FALL_MS = 220;
+
+/**
+ * A dialog's width on this screen, and its body's: the width asked for in a window that has room,
+ * the window less a margin in a narrow one, and the whole stage on a touch screen, where a dialog
+ * docks at the bottom as a sheet (tv-ui's `dragToClose`). Read once, as the dialog opens.
+ */
+export function useDialogFit(width: number, pad: number = PAD): { width: number; inner: number; body: (height: number) => number } {
+  const viewport = useViewport();
+  const stage = untrack(viewport);
+  const w = COARSE ? stage.width : Math.min(width, stage.width - 16);
+  // A body that scrolls keeps under 70% of the stage, so its header and its pill stay in view.
+  return { width: w, inner: w - 2 * pad, body: (height: number) => Math.max(160, Math.min(height, Math.round(stage.height * 0.7))) };
+}
 
 /**
  * Keeps a `<Dialog>` mounted across its enter and exit transitions before calling `onDone`:
@@ -104,6 +116,7 @@ export function githubMessage(e: unknown): string {
 type NewMode = "template" | "code" | "github";
 
 export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /** Opens on a tab: a template, code to import (an AI chat's answer), or a GitHub address. Read once. */ mode?: NewMode }): Element {
+  const { width: NEW_WIDTH, inner: NEW_INNER } = useDialogFit(540);
   const theme = useTheme();
   const c = theme.colors;
   const mono = { ...theme, typography: { ...theme.typography, fontFamily: MONO } };
@@ -419,13 +432,13 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /
               trigger={(control) => (
                 <Focusable
                   ref={(n: HostNode) => void setSwatch({ node: n })}
-                  width={24}
-                  height={24}
+                  width={metrics.row}
+                  height={metrics.row}
                   label={`${t("pickColor")}: ${t("backgroundColor")}`}
                   onPress={() => control.open()}
                   style={fieldStyle(theme)}
                 >
-                  <Box x={3} y={3} width={18} height={18} color={swatchColor()} />
+                  <Box x={3} y={3} width={metrics.row - 6} height={metrics.row - 6} color={swatchColor()} />
                 </Focusable>
               )}
             >
@@ -447,7 +460,7 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /
                 size="sm"
                 label={t("backgroundColor")}
                 error={colorError()}
-                width={NEW_INNER - 24 - theme.spacing.xs}
+                width={NEW_INNER - metrics.row - theme.spacing.xs}
                 value={background()}
                 onValueChange={(v) => {
                   setBackground(v);
@@ -513,6 +526,8 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /
 }
 
 export function ExportDialog(props: { studio: Studio; onClose: () => void }): Element {
+  const fit = useDialogFit(WIDTH);
+  const INNER = fit.inner;
   const theme = useTheme();
   const c = theme.colors;
   const { studio: s } = props;
@@ -590,7 +605,7 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
       titleAlign="center"
       drag={dragToClose({ pointer: true, label: t("close") })}
       closeLabel={t("close")}
-      width={WIDTH}
+      width={fit.width}
       padding={PAD}
       footer={
         <>
@@ -607,6 +622,7 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
         <Tabs
           size="sm"
           variant="pill"
+          width={INNER}
           items={EXPORT_KINDS.map((k) => ({ value: k, label: t(TAB[k]) }))}
           value={kind()}
           onValueChange={(v) => pick(v as ExportKind)}
@@ -692,8 +708,30 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
           <NumberInput size="sm" width={half} label={t("sheetCount")} min={1} max={60} decimals={0} value={count()} onValueChange={(v) => v !== null && setCount(v)} />
         </Show>
         <For each={s.jobs().slice(-3)} keyed={(j) => j.jobId}>
-          {(job) => <Job studio={s} job={job()} />}
+          {(job) => <Job studio={s} job={job()} width={INNER} />}
         </For>
+        <Show when={ready()}>
+          {(file) => (
+            <Box direction="column" gap={8} width={INNER}>
+              <Label width={INNER} maxLines={3} color={c.foreground}>{t("exportReady", { file: file().name.split("/").pop() ?? file().name })}</Label>
+              <HostList orientation="horizontal" scroll="none" gap={8}>
+                <Button size="sm" onPress={() => void shareFile(file().name, file().blob).then((how) => how !== "canceled" && ready.set(null))}>
+                  {t("shareFile")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onPress={() => {
+                    download(file().name, file().blob);
+                    ready.set(null);
+                  }}
+                >
+                  {t("saveToDevice")}
+                </Button>
+              </HostList>
+            </Box>
+          )}
+        </Show>
       </Box>
     </Dialog>
   );
@@ -709,8 +747,9 @@ const TAB: Record<ExportKind, MessageKey> = {
   sheet: "exportSheet",
 };
 
-function Job(props: { studio: Studio; job: RenderJob }): Element {
+function Job(props: { studio: Studio; job: RenderJob; width: number }): Element {
   const c = useTheme().colors;
+  const INNER = untrack(() => props.width);
   const words = () => {
     const j = props.job;
     if (j.status === "running") return j.totalFrames ? t("exportRunning", { done: j.encodedFrames ?? 0, total: j.totalFrames }) : t("exporting", { output: j.output });
@@ -740,8 +779,7 @@ export function ProblemsDialog(props: { studio: Studio; onClose: () => void }): 
   const theme = useTheme();
   const c = theme.colors;
   const { studio: s } = props;
-  const W = 620;
-  const inner = W - 2 * PAD;
+  const { width: W, inner, body } = useDialogFit(620);
   const all = createMemo(() => [...(s.error() ? [{ ...s.error()!, severity: "error" as const, suggestion: s.error()!.hint ?? "", frames: null }] : []), ...(s.report()?.problems ?? [])]);
   const presence = useDialogPresence(() => props.onClose());
   const go = (p: { frames: [number, number] | null; file?: string; line?: number; column?: number }) => {
@@ -763,7 +801,7 @@ export function ProblemsDialog(props: { studio: Studio; onClose: () => void }): 
       closeLabel={t("close")}
       width={W}
       padding={PAD}
-      bodyHeight={all().length > 5 ? 420 : undefined}
+      bodyHeight={all().length > 5 ? body(420) : undefined}
     >
       <Box direction="column" gap={6} width={inner}>
         <Show when={all().length} fallback={<Label color={c.mutedForeground}>{t("noProblems")}</Label>}>
@@ -815,6 +853,7 @@ const SHORTCUTS: [string, MessageKey][] = [
 ];
 export function ShortcutsDialog(props: { onClose: () => void }): Element {
   const c = useTheme().colors;
+  const { width: W, inner: INNER, body } = useDialogFit(WIDTH);
   const presence = useDialogPresence(() => props.onClose());
   return (
     <Dialog
@@ -825,15 +864,16 @@ export function ShortcutsDialog(props: { onClose: () => void }): Element {
       titleAlign="center"
       drag={dragToClose({ pointer: true, label: t("close") })}
       closeLabel={t("close")}
-      width={WIDTH}
+      width={W}
+      bodyHeight={body(560)}
       padding={PAD}
     >
       <Box direction="column" gap={6} width={INNER}>
         <For each={SHORTCUTS}>
           {([key, what]) => (
             <Box direction="row" width={INNER}>
-              <Label width={140} mono>{keys(key)}</Label>
-              <Label width={INNER - 140} color={c.foreground} maxLines={2}>{t(what)}</Label>
+              <Label width={Math.min(140, INNER / 3)} mono>{keys(key)}</Label>
+              <Label width={INNER - Math.min(140, INNER / 3)} color={c.foreground} maxLines={2}>{t(what)}</Label>
             </Box>
           )}
         </For>
@@ -858,6 +898,7 @@ export function QuestionDialog(props: { question: Question }): Element {
           : { title: "unsavedTitle", text: "unsavedText", choices: [{ label: "cancel", run: q.cancel }, { label: "discardThenGo", run: q.discard, danger: true }, { label: "saveThenGo", run: q.save }], escape: q.cancel };
   const main = parts.choices.length === 3 && q.kind === "unsaved" ? 2 : 0;
   const presence = useDialogPresence(parts.escape);
+  const fit = useDialogFit(560);
   return (
     <Dialog
       open={presence.open()}
@@ -868,7 +909,7 @@ export function QuestionDialog(props: { question: Question }): Element {
       drag={dragToClose({ pointer: true, label: t("close") })}
       closeButton={false}
       closeOnPressOutside={false}
-      width={560}
+      width={fit.width}
       padding={PAD}
       footer={
         <For each={parts.choices}>
@@ -880,7 +921,7 @@ export function QuestionDialog(props: { question: Question }): Element {
         </For>
       }
     >
-      <Label size="md" width={560 - 2 * PAD} maxLines={5} color={c.foreground}>{t(parts.text, { file })}</Label>
+      <Label size="md" width={fit.inner} maxLines={8} color={c.foreground}>{t(parts.text, { file })}</Label>
     </Dialog>
   );
 }

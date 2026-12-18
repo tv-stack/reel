@@ -324,11 +324,73 @@ the first of them (or the selected one, when it is among them). Only the selecti
 keeps the focus and the caret, and the code does not scroll to the selected layer while it is being
 edited.
 
+## Phones and tablets
+
+The same build lays itself out by the stage's width (`formFactor` in `model/layout.ts`):
+
+| Width | Form | Layout |
+| --- | --- | --- |
+| under 600 | phone | One column: the top bar, the preview full width (its height from the picture's aspect), the transport, a compact timeline, and a bottom tab bar (`metrics.tabBar` 56) |
+| 600 to 1024 | tablet | The top bar; on the left the preview, the transport and the timeline (38% of the column); on the right one panel column (`tabletPanelWidth`: 38% of the width, 300 to 400) |
+| over 1024 | desktop | Unchanged |
+
+- **The tab bar** (phone): **Layers**, **Inputs**, **Presets**, **Ask AI**, **Code** and **Export**,
+  each a 22px icon over a `sm` label, the active one's icon in `look.accent`. Layers stays lit for
+  the inspector, assets and files. A tab opens its panel in a tv-ui `Sheet` docked at the bottom
+  (62% of the height), with tv-ui's drag-to-close pill (a drag down of 120px, or a flick, closes it)
+  and no shade, so the preview plays on above it. The sheet is modal: a tap above it closes it.
+  Export opens the export dialog.
+- **The panel tabs:** in the sheet and the tablet's column, a `pill` `Tabs` row of every panel
+  (Layers, Inspector, Inputs, Presets, Ask AI, Code, Assets, Files) that a finger swipes sideways.
+- **The top bar** (`CompactTopBar`): the composition `Select` (names cut with an ellipsis to fit),
+  Undo, Redo, on a tablet Problems and Export, and a **More** `IconButton` (`ellipsisVertical`) with
+  a tv-ui `Menu`: Projects, New project, Gallery, Problems (phone), Language, Theme, and
+  Shortcuts where there is a keyboard.
+- **The transport** keeps one row: its controls are a `HostList` that swipes sideways when they do
+  not fit; the volume slider is left out on touch (the device has its own).
+- **Dialogs** are as wide as the stage on touch (`useDialogFit`), docked at the bottom by tv-ui,
+  their bodies at most 70% of the height.
+- **Insets and the keyboard:** the page asks for `viewport-fit=cover`; the safe area's insets
+  (`env(safe-area-inset-*)`, read by `lib/device.ts`) pad the top bar, the tab bar and the sheet.
+  The stage ends above an on-screen keyboard (from `visualViewport`), so a docked sheet and the
+  field being edited move up with it.
+
+### Touch
+
+Touch sizes apply where a finger is the main pointer (`(pointer: coarse)`, `TOUCH` in `theme.ts`),
+whatever the width:
+
+- **Type:** `sm` 14/20, `md` 16/24 (no zoom on focus), `lg` 20/28. **Spacing:** `xs` 12, `sm` 12,
+  `md` 16, `lg` 20, `xl` 32, so every control is at least 44px tall.
+- **Metrics:** top bar, transport and panel header 52; row 44; `icon` 44 (every `IconButton`'s
+  least size; 26 with a mouse); asset row 52 with a 40×40 thumbnail; ruler 32; track 44; code 14px
+  on 22px lines. Preview handles are 11px with a 22px catch; clip ends, keyframes and markers catch
+  a finger at 14 to 22px.
+- **Gestures:** a finger drags a layer, a clip, a clip's end or a keyframe (with the same snapping
+  as the mouse: the playhead, markers, other clips' ends); on empty timeline it scrolls, and a tap
+  there seeks. Two fingers pinch to zoom and pan the preview and the timeline (`createPinch`), and
+  never move a layer. A long press (500 ms, within 10px) opens the layer menu (`LayerMenu.tsx`):
+  Show or Hide, Split, Show in the code, Delete, and on a clip Lock and Mute track. A right click
+  opens the same menu with a mouse. Lists, panels and the code scroll by a swipe with inertia.
+- **Performance:** the preview quality starts at 1/2 on touch screens and narrow windows, and the
+  canvas draws at most 2 device pixels per CSS pixel and 2560×1440 device pixels.
+- **Export:** on a touch screen a finished export waits in the export dialog with **Share** (the
+  system share sheet, `navigator.share` with the file) and **Save to device** (a download); with no
+  share sheet the file downloads at once.
+
+### Installing
+
+The static studio is an installable web app: `manifest.webmanifest` (standalone, `#101010`), the
+splash's mark (a film frame with a play triangle) in `#fafafa` on `#101010` as its icon
+(`public/icons/`, made by `pnpm studio:icons`: 192, 512, a maskable 512 and the 180 touch icon), and a `theme-color` that follows the theme's `canvas`. Its service
+worker keeps the app shell, so it opens with no network.
+
 ## Rules
 
 - Colors, radii and line widths come from the theme, `useLook()` or `LINE`. A literal color is
   allowed only for what the user makes (a new layer's color, the color picker's swatches).
 - tv-ui components only; no DOM layer.
 - No scale on focus or hover; no shadows.
+- Every control a finger presses is at least 44px on touch (`metrics.icon`, `metrics.row`).
 - Every string goes through `t()` in English and Vietnamese.
 - A new token goes in `theme.ts` for both themes and in this file.

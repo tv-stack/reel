@@ -6,6 +6,8 @@ import { Button, createToaster, Tabs, Toaster, useTheme } from "@tv-ui/component
 import { t, type MessageKey } from "../i18n/index.ts";
 import { cell, isNumber, stored } from "../lib/cell.ts";
 import { lazyComponent } from "../lib/lazy.tsx";
+import type { Device } from "../lib/device.ts";
+import { formFactor } from "../model/layout.ts";
 import { FIT, type View } from "../model/view.ts";
 import type { Screen } from "../player/screen.ts";
 import type { Studio } from "../studio.ts";
@@ -19,6 +21,8 @@ import { AskAI } from "./AskAI.tsx";
 import { Inputs } from "./Inputs.tsx";
 import { Presets } from "./Presets.tsx";
 import { Layers, removeSelected } from "./Layers.tsx";
+import { createLayerMenu } from "./LayerMenu.tsx";
+import { isPanel, PhoneShell, TabletShell, type PanelName } from "./Mobile.tsx";
 import { Note, Split } from "./parts.tsx";
 import { Preview } from "./Preview.tsx";
 import { createTimelineView, Timeline, zoomTimeline } from "./Timeline.tsx";
@@ -38,7 +42,7 @@ const ShareDialog = lazyComponent(async () => ({ default: (await loadGallery()).
 const ProjectsDialog = lazyComponent(async () => ({ default: (await import("./Projects.tsx")).ProjectsDialog }));
 const QuestionDialog = lazyComponent(async () => ({ default: (await loadDialogs()).QuestionDialog }));
 
-export function Shell(props: { studio: Studio; screen: Screen }): Element {
+export function Shell(props: { studio: Studio; screen: Screen; device: Device }): Element {
   const theme = useTheme();
   const c = theme.colors;
   const look = useLook();
@@ -60,6 +64,19 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
 
   const W = () => viewport().width;
   const H = () => viewport().height - TOP - 1;
+  // A phone (under 600 wide) and a tablet (to 1024) get their own layouts (ui/Mobile.tsx).
+  const form = createMemo(() => formFactor(W()));
+  /** The panel a phone's sheet shows (null: closed) and a tablet's column; kept for the next visit on a tablet. */
+  const panel = stored<PanelName | null>("reel-studio.panel", null, (v): v is PanelName | null => v === null || isPanel(v));
+  // Opened on a phone, the sheet starts closed; a tablet's column shows layers until one is picked.
+  if (untrack(form) === "phone") panel.set(null);
+  else if (untrack(form) === "tablet" && panel.now() === null) panel.set("layers");
+  // For the end-to-end tests: where the picture and the timeline are (a pinch, a pan), the form,
+  // and the panel a phone's sheet or a tablet's column shows.
+  Object.assign(globalThis, { __studioViews: { preview: view, timeline, panel, form: () => formFactor(untrack(viewport).width) } });
+  const layerMenu = createLayerMenu(s, () => {
+    if (untrack(form) !== "desktop") panel.set("code");
+  });
   const clampSize = (v: number, min: number, max: number) => Math.round(Math.min(Math.max(v, min), Math.max(min, max)));
   const minLeft = () => Math.min(640, Math.max(0, W() - BAR - 280));
   const minRight = () => Math.min(280, Math.max(0, W() - BAR));
@@ -236,8 +253,10 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
 
   return (
     <FocusScope ref={(n: HostNode) => void (root = n)} global ignoreWhileEditing={false} width={W()} height={viewport().height} color={c.background} onKeyDown={onKeyDown}>
-      <TopBar studio={s} width={W()} open={setDialog} />
-      <Box y={TOP} width={W()} height={1} color={look.frame} />
+      <Show when={form() === "desktop" || empty()}>
+        <TopBar studio={s} width={W()} open={setDialog} form={form()} />
+        <Box y={TOP} width={W()} height={1} color={look.frame} />
+      </Show>
       <Show
         when={!empty()}
         fallback={
@@ -258,6 +277,18 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
           </Box>
         }
       >
+        <layerMenu.Provider>
+        <Show
+          when={form() === "desktop"}
+          fallback={
+            <Show
+              when={form() === "phone"}
+              fallback={<TabletShell studio={s} screen={props.screen} device={props.device} view={view} timeline={timeline} width={W()} height={viewport().height} open={setDialog} panel={panel} at={at} />}
+            >
+              <PhoneShell studio={s} screen={props.screen} device={props.device} view={view} timeline={timeline} width={W()} height={viewport().height} open={setDialog} panel={panel} at={at} />
+            </Show>
+          }
+        >
         <Split
           y={TOP + 1}
           width={W()}
@@ -344,6 +375,9 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
             />
           }
         />
+        </Show>
+        {layerMenu.view()}
+        </layerMenu.Provider>
       </Show>
       <Show when={dialog() === "new-project" || dialog() === "import-code" || dialog() === "import-github" ? dialog() : null} keyed>
         {(d) => <NewProjectDialog studio={s} mode={d === "import-code" ? "code" : d === "import-github" ? "github" : "template"} onClose={() => setDialog(null)} />}
@@ -369,7 +403,7 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
       <Show when={s.question()} keyed>
         {(q) => <QuestionDialog question={q} />}
       </Show>
-      <Toaster toaster={toaster} width={340} margin={16} />
+      <Toaster toaster={toaster} width={Math.min(340, W() - 32)} margin={16} />
     </FocusScope>
   );
 }

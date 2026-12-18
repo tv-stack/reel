@@ -448,6 +448,7 @@ describe.skipIf(!ready)("the studio app", { timeout: 90_000 }, () => {
     await until("new scene.ts written on disk", () => existsSync(join(dir, "fresh-intro/scene.ts")));
     await inPage("the new project opened and rendered", '__studio.current()?.name.endsWith("fresh-intro/scene.ts") && __studio.index()?.all.some((i) => i.node.label === "title")');
     expect(readFileSync(join(dir, "fresh-intro/scene.ts"), "utf8")).toContain("Fresh Intro");
+    await inPage("the dialog closed", '!__studioPlace("Create project")');
   });
 
   it("imports pasted AI-generated code via the dialog and handles invalid code without crashing", async () => {
@@ -486,9 +487,11 @@ export default defineComposition({
     await until("ai-demo scene.ts written", () => existsSync(join(dir, "ai-demo/scene.ts")));
     await inPage("imported scene rendered", '__studio.current()?.name.endsWith("ai-demo/scene.ts") && __studio.index()?.all.some((i) => i.node.label === "hero")');
     expect(readFileSync(join(dir, "ai-demo/scene.ts"), "utf8")).toContain("Imported AI Scene");
-    // Switch back to the original composition for cleanliness.
+    // Switch back to the original composition for cleanliness, at once: a composition opened
+    // before the new one has drawn must not leave the dialog waiting for it.
     await page.evaluate('__studio.open("0")');
     await inPage("original scene back", '__studio.currentId() === "0" && __studio.index()');
+    await inPage("the dialog closed", '!__studioPlace("Import & open")');
   });
 
   it("edits an input prop live and saves it, inserts a preset and undoes it, and copies the Ask AI prompt", async () => {

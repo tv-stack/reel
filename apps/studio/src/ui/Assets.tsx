@@ -36,6 +36,8 @@ export function Assets(props: { studio: Studio; width: number; height: number; h
   const theme = useTheme();
   const c = theme.colors;
   const { studio: s } = props;
+  // The rows leave the scroll bar its strip at the right, so it never covers one.
+  const rowWidth = () => props.width - metrics.scrollGutter;
   const [node, setNode] = createSignal<HostNode | undefined>(undefined, { ownedWrite: true });
   const add = (a: Asset) => {
     const name = nextName(s, a.name.replace(/\.[^.]*$/, "").replace(/[^\w-]+/g, "-") || "image");
@@ -65,11 +67,11 @@ export function Assets(props: { studio: Studio; width: number; height: number; h
             }}
             orientation="vertical"
             scroll="edge"
-            width={props.width}
+            width={rowWidth()}
             height={props.height - HEADER}
           >
             <For each={s.assets()} keyed={(a) => a.src}>
-              {(a) => <AssetRow asset={a()} url={s.assetUrl(a().src)} width={props.width} onAdd={() => add(a())} onCopy={() => void copy(a().src)} />}
+              {(a) => <AssetRow asset={a()} url={s.assetUrl(a().src)} width={rowWidth()} onAdd={() => add(a())} onCopy={() => void copy(a().src)} />}
             </For>
           </HostList>
           {scrollBar()({ target: node, orientation: "vertical", x: 0, y: 0, width: props.width, height: props.height - HEADER })}

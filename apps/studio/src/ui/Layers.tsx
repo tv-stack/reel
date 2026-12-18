@@ -27,6 +27,8 @@ export function Layers(props: { studio: Studio; width: number; height: number; h
   const c = theme.colors;
   const focus = useFocus();
   const { studio: s } = props;
+  // The rows leave the scroll bar its strip at the right, so it never covers one.
+  const rowWidth = () => props.width - metrics.scrollGutter;
   // The same rows object while nothing in the tree changed (a scrub brings new places, not new rows).
   const rows = createMemo<TreeViewItem[]>(
     () => {
@@ -144,7 +146,7 @@ export function Layers(props: { studio: Studio; width: number; height: number; h
             }}
             orientation="vertical"
             scroll="edge"
-            width={props.width}
+            width={rowWidth()}
             height={props.height - HEADER}
           >
             <For each={flat()} keyed={(r) => r.item.value}>
@@ -165,7 +167,7 @@ export function Layers(props: { studio: Studio; width: number; height: number; h
                 return (
                   <LayerRow
                     row={row()}
-                    width={props.width}
+                    width={rowWidth()}
                     selected={selected()}
                     canHide={canHide()}
                     hidden={isHidden()}

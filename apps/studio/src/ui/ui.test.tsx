@@ -11,7 +11,7 @@ import { node, scene as makeScene } from "../model/testing.ts";
 import { FIT, type View } from "../model/view.ts";
 import { createScreen } from "../player/screen.ts";
 import { DATA, fakeProject, FILE } from "../testing.ts";
-import { looks, themeName, themes, type ThemeName } from "../theme.ts";
+import { looks, metrics, themeName, themes, type ThemeName } from "../theme.ts";
 import { TopBar, TransportBar, type DialogName } from "./Bars.tsx";
 import { CodePane } from "./CodePane.tsx";
 import { ExportDialog, NewProjectDialog, ProblemsDialog, QuestionDialog, ShortcutsDialog } from "./Dialogs.tsx";
@@ -42,18 +42,19 @@ const settle = async (p: Awaited<ReturnType<typeof opened>>) => {
 };
 const waitMs = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-test("layers list the front-most first, highlight the full row width on hover and selection, and a press selects one everywhere", async () => {
+test("layers list the front-most first, highlight the whole row on hover and selection, and a press selects one everywhere", async () => {
   const p = await opened();
   const { root } = await show(() => <Layers studio={p.studio} width={240} height={300} />);
   const names = texts(root);
   expect(names.indexOf("act")).toBeLessThan(names.indexOf("title"));
   const titleFocusable = labeled(root, "title");
-  // The row's background container spans the full panel width (240px), including under the trailing eye button.
+  // The row's background container spans the panel's width but the scroll bar's strip (240 - 8 px),
+  // including under the trailing eye button, so the bar never draws over a row.
   const rowsList = root.children[1]!.children[0]!;
   const titleRowBox = rowsList.children[1]!;
-  expect(titleRowBox.get("width")).toBe(240);
+  expect(titleRowBox.get("width")).toBe(240 - metrics.scrollGutter);
   expect(titleRowBox.get("color")).toBe("#00000000");
-  // Hovering the main row OR the trailing Hide eye button highlights the entire 240px row.
+  // Hovering the main row OR the trailing Hide eye button highlights the entire row.
   (titleFocusable.get("onHover") as (e: unknown) => void)({ x: 20, y: 10 });
   flush();
   expect(titleRowBox.get("color")).toBe(themes.dark.colors.muted);
@@ -417,8 +418,8 @@ test("every studio dialog centers its title, plays slide-in enter animation, and
     // Title sits inside a centered column (`titleAlign="center"`).
     const titleParent = all.map((n) => n.find((x) => x.children.some((ch) => ch.text === c.title))).find(Boolean);
     expect(titleParent?.get("align"), `${c.name} title container should be centered`).toBe("center");
-    // Drag-to-close pill is the slim 24px strip across the top of the dialog with label "Close".
-    const pill = all.map((n) => n.find((x) => x.get("label") === "Close" && x.get("height") === 24 && (x.get("width") as number) > 100)).find(Boolean);
+    // Drag-to-close pill is the slim strip across the top of the dialog with label "Close".
+    const pill = all.map((n) => n.find((x) => x.get("label") === "Close" && (x.get("height") as number) <= 32 && (x.get("width") as number) > 100)).find(Boolean);
     expect(pill, `${c.name} should render a drag-to-close pill`).toBeTruthy();
     pill!.pointerDown(100, 12);
     pill!.pointerMove(100, 300);

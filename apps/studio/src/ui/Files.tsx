@@ -9,7 +9,7 @@ import { t } from "../i18n/index.ts";
 import { cell } from "../lib/cell.ts";
 import { buildFileTree, isFolderValue, projectFiles, type FileIconKind } from "../model/files.ts";
 import type { Studio } from "../studio.ts";
-import { useLook } from "../theme.ts";
+import { metrics, useLook } from "../theme.ts";
 import { CLEAR, HEADER, Header, Label, Note, ROW } from "./parts.tsx";
 
 const FOLDER: IconData = { body: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>' };
@@ -61,7 +61,7 @@ export function Files(props: { studio: Studio; width: number; height: number; he
           <TreeView
             ref={(n: HostNode) => props.ref?.(n)}
             items={tree().items}
-            width={props.width}
+            width={props.width - metrics.scrollGutter}
             height={props.height - HEADER}
             rowHeight={ROW}
             radius={theme.radius.sm}
@@ -70,7 +70,8 @@ export function Files(props: { studio: Studio; width: number; height: number; he
             onValueChange={onSelect}
             expanded={expanded()}
             onExpandedChange={(next) => expanded.set(next)}
-            scrollBar={scrollBar()}
+            // The bar at the pane's right edge, in the strip the narrower tree leaves free.
+            scrollBar={(slot) => scrollBar()({ ...slot, width: props.width })}
             itemStyle={(state) => ({
               color: state.selected ? look.selection : CLEAR,
               radius: theme.radius.sm,

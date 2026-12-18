@@ -233,7 +233,8 @@ describe.skipIf(!ready)("the studio app", { timeout: 90_000 }, () => {
     // The scene read again has it, and the keyframe is still picked: the inspector shows its easing.
     await inPage("the moved keyframe in the scene", `__studio.index().byKey.get(${JSON.stringify(title)}).node.source.keyframes.find((k) => k.prop === "alpha").keyframes[1].frame === 32 && __studio.keyframe()?.prop === "alpha"`);
     // The easing preset in the inspector.
-    await click("Preset");
+    // The select, not the side tabs' "Presets".
+    await click("Preset, pop-up");
     await click("Ease Out");
     await until("the easing in the source", () => source().includes("title.alpha = interpolate(frame, [8, 32], [0, 1], { easing: Easing.out(Easing.cubic) });"));
     await inPage("no write going on", "!__studio.busy()");

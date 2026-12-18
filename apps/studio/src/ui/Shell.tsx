@@ -3,6 +3,7 @@
 import { createEffect, createMemo, createSignal, Show, untrack, type Element } from "solid-js";
 import { Box, FocusScope, HostList, useActiveNode, useFocus, useHost, useIsEditingText, useViewport, type HostKeyEvent, type HostNode } from "@tv-ui/base";
 import { Button, createToaster, Tabs, Toaster, useTheme } from "@tv-ui/component";
+import { tabsIndicator } from "@tv-ui/component/tabs/indicator";
 import { t, type MessageKey } from "../i18n/index.ts";
 import { cell, isNumber, stored } from "../lib/cell.ts";
 import { lazyComponent } from "../lib/lazy.tsx";
@@ -23,7 +24,7 @@ import { Presets } from "./Presets.tsx";
 import { Layers, removeSelected } from "./Layers.tsx";
 import { createLayerMenu } from "./LayerMenu.tsx";
 import { isPanel, PhoneShell, TabletShell, type PanelName } from "./Mobile.tsx";
-import { Note, Split } from "./parts.tsx";
+import { HeaderSpace, HeaderTabs, Note, Split } from "./parts.tsx";
 import { Preview } from "./Preview.tsx";
 import { createTimelineView, Timeline, zoomTimeline } from "./Timeline.tsx";
 
@@ -220,6 +221,7 @@ export function Shell(props: { studio: Studio; screen: Screen; device: Device })
     <Tabs
       size="sm"
       variant="pill"
+      indicator={tabsIndicator()}
       gap={4}
       items={[
         { value: "layers", label: t("layers") },
@@ -234,6 +236,7 @@ export function Shell(props: { studio: Studio; screen: Screen; device: Device })
     <Tabs
       size="sm"
       variant="pill"
+      indicator={tabsIndicator()}
       gap={4}
       items={[
         { value: "inspector", label: t("tab_inspector") },
@@ -322,16 +325,19 @@ export function Shell(props: { studio: Studio; screen: Screen; device: Device })
                     minSecondSize={320}
                     onSizeChange={(v) => sizes.side.set(v)}
                     first={
-                      <Show
-                        when={tab() === "layers"}
-                        fallback={
-                          <Show when={tab() === "assets"} fallback={<Files studio={s} width={side()} height={above()} header={tabs()} ref={(n: HostNode) => at("layers", n)} />}>
-                            <Assets studio={s} width={side()} height={above()} header={tabs()} ref={(n: HostNode) => at("layers", n)} />
-                          </Show>
-                        }
-                      >
-                        <Layers studio={s} width={side()} height={above()} header={tabs()} ref={(n: HostNode) => at("layers", n)} />
-                      </Show>
+                      <Box width={side()} height={above()}>
+                        <Show
+                          when={tab() === "layers"}
+                          fallback={
+                            <Show when={tab() === "assets"} fallback={<Files studio={s} width={side()} height={above()} header={<HeaderSpace />} ref={(n: HostNode) => at("layers", n)} />}>
+                              <Assets studio={s} width={side()} height={above()} header={<HeaderSpace />} ref={(n: HostNode) => at("layers", n)} />
+                            </Show>
+                          }
+                        >
+                          <Layers studio={s} width={side()} height={above()} header={<HeaderSpace />} ref={(n: HostNode) => at("layers", n)} />
+                        </Show>
+                        <HeaderTabs>{tabs()}</HeaderTabs>
+                      </Box>
                     }
                     second={<Preview studio={s} screen={props.screen} view={view} width={previewWidth()} height={above()} ref={(n: HostNode) => at("preview", n)} />}
                   />
@@ -358,17 +364,18 @@ export function Shell(props: { studio: Studio; screen: Screen; device: Device })
               first={
                 <Box width={right()} height={inspector()}>
                   <Show when={sideTab() === "inspector"}>
-                    <Inspector studio={s} width={right()} height={inspector()} header={sideTabs()} ref={(n: HostNode) => at("inspector", n)} />
+                    <Inspector studio={s} width={right()} height={inspector()} header={<HeaderSpace />} ref={(n: HostNode) => at("inspector", n)} />
                   </Show>
                   <Show when={sideTab() === "inputs"}>
-                    <Inputs studio={s} width={right()} height={inspector()} header={sideTabs()} ref={(n: HostNode) => at("inspector", n)} />
+                    <Inputs studio={s} width={right()} height={inspector()} header={<HeaderSpace />} ref={(n: HostNode) => at("inspector", n)} />
                   </Show>
                   <Show when={sideTab() === "presets"}>
-                    <Presets studio={s} width={right()} height={inspector()} header={sideTabs()} ref={(n: HostNode) => at("inspector", n)} />
+                    <Presets studio={s} width={right()} height={inspector()} header={<HeaderSpace />} ref={(n: HostNode) => at("inspector", n)} />
                   </Show>
                   <Show when={sideTab() === "ai"}>
-                    <AskAI studio={s} width={right()} height={inspector()} header={sideTabs()} onPaste={() => setDialog("import-code")} ref={(n: HostNode) => at("inspector", n)} />
+                    <AskAI studio={s} width={right()} height={inspector()} header={<HeaderSpace />} onPaste={() => setDialog("import-code")} ref={(n: HostNode) => at("inspector", n)} />
                   </Show>
+                  <HeaderTabs>{sideTabs()}</HeaderTabs>
                 </Box>
               }
               second={<CodePane studio={s} width={right()} height={H() - inspector() - BAR} ref={(n: HostNode) => at("code", n)} />}

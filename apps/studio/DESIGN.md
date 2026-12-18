@@ -192,7 +192,8 @@ a `muted` fill while it loads, and is drawn with `fit="cover"`.
   (19px; as wide as the picture's shape, 0.75:1 to 2.4:1), then the same picture repeated as a strip
   at alpha 0.28 under the name, at most 48 tiles, each 1px apart. The name moves past the first tile.
 - Pictures only the player can draw (blurs, SVG, a video's decoded frames) show no thumbnail.
-- In the static demo, files resolve from each composition's player folder, the same as the player's.
+- In the static studio, an example's files resolve from its player folder, the same as the player's;
+  a browser project's from `project/<id>/`, served by the service worker.
 
 ## The preview quality
 
@@ -210,7 +211,24 @@ output field (**Folder** for PNG frames), then the kind's options as half-width 
 fields in rows of two: frames and **Quality** (Low, Medium, High, Maximum); then for Video what it is
 made for, for WebM the **Background** (keep transparency or opaque), for GIF frames per second and
 **Size** (full, half, quarter), for PNG frames **Size**. A running job shows its frames, a `Progress`
-bar and **Stop**; Export is disabled while a job runs.
+bar and **Stop**; Export is disabled while a job runs. In the static studio, a muted line under the
+note says the file downloads when the export ends, and, for Video and WebM in a browser without
+WebCodecs, a `warning` line says so before anything starts.
+
+## Projects (the static studio)
+
+A ghost **Projects** button after the composition picker opens a 600-wide dialog (the same `Dialog`
+as the others: slide in, centered title, drag-to-close pill), opened by itself when there is no
+project. From the top: a muted note on where projects are kept; a row of sm buttons, **New
+project** (primary), **Import zip** and **Open folder** (secondary; Open folder only where the
+browser has the File System Access API); a 1px `frame` line; **Your projects**, one row each: a
+`Focusable` with the name and a muted line (open now, folder or browser, last change), tinted
+`muted` on hover and for the open project, `focus` with the keyboard, then three `IconButton`s,
+**Rename** (`pencil`: the row becomes an sm `Input` with Cancel and Rename; Enter renames),
+**Download zip** (`download`) and **Delete** (`trash2`: a 1px `warning` box under the row asks, with
+Cancel and a `danger` Delete). Then a `frame` line and **Examples**: rows with the `film` icon, the
+name and a muted **Open a copy** on the right. Nothing in it is a DOM control except the system's
+file picker for a zip.
 
 ## The timeline
 

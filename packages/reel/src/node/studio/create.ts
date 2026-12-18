@@ -5,7 +5,7 @@
 import { existsSync } from "node:fs";
 import { extname, isAbsolute, join, resolve, sep } from "node:path";
 import { parseSync } from "rolldown/utils";
-import { jsxFlavor } from "../bundle.ts";
+import { jsxFlavor } from "../jsx.ts";
 import { computeLineStarts, lineColOf } from "../sourcemap.ts";
 import { assertInsideRoot, StudioError } from "./patch.ts";
 
@@ -384,7 +384,7 @@ export function validateImportedCode(rawCode: unknown, fileName?: string): { cod
   if (typeof rawCode !== "string" || !rawCode.trim()) {
     throw new StudioError("composition-invalid", "paste or load composition code first", 400);
   }
-  if (Buffer.byteLength(rawCode, "utf8") > MAX_CODE_BYTES) {
+  if (new TextEncoder().encode(rawCode).length > MAX_CODE_BYTES) {
     throw new StudioError("payload-too-large", `code exceeds maximum size (${MAX_CODE_BYTES} bytes)`, 413);
   }
   const code = stripCodeFence(rawCode);

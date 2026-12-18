@@ -8,10 +8,12 @@
   "scripts": {
     "dev": "vite --port 5180",
     "build": "vite build",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p src/sw/tsconfig.json",
     "test": "vitest run"
   },
   "dependencies": {
+    "@rolldown/browser": "1.5.0",
+    "@solidjs/compiler-wasm32-wasi": "2.0.4",
     "@solidjs/universal": "^2.0.5",
     "@solidjs/web": "^2.0.5",
     "@tv-stack/renderer": "workspace:*",
@@ -19,11 +21,13 @@
     "@tv-ui/base": "workspace:*",
     "@tv-ui/component": "workspace:*",
     "@tv-ui/core": "workspace:*",
+    "mediabunny": "^1.66.7",
     "solid-js": "^2.0.5"
   },
   "devDependencies": {
     "@solidjs/compiler": "^2.0.4",
     "@tv-ui/adapter-test": "workspace:*",
+    "rolldown": "1.5.0",
     "typescript": "^5.9.3",
     "vite": "^8.3.4",
     "vitest": "^4.1.12"

@@ -1,12 +1,14 @@
 // Writes the page's encoded chunks to a file as they arrive: an MP4 of H.264 video, or a WebM of
 // VP9 video (with each frame's alpha picture as side data), and, when the composition has audio,
-// one AAC or Opus track (Opus in a WebM).
+// one AAC or Opus track (Opus in a WebM). In a page (the studio's browser export) it writes to
+// memory instead, and `finish` resolves the file's bytes.
 import type { PageAudioReport, WireChunk } from "../browser/runtime.ts";
 
 export interface Muxer {
   addVideo(chunks: WireChunk[]): Promise<void>;
   addAudio(chunks: WireChunk[]): Promise<void>;
-  finish(): Promise<void>;
+  /** Closes the file; with no path, resolves its bytes. */
+  finish(): Promise<ArrayBuffer | null>;
   /** Gives the file up unfinished and closes it. */
   cancel(): Promise<void>;
 }
@@ -28,14 +30,26 @@ export interface MuxVideo {
 export const loadMuxer = (): Promise<typeof import("mediabunny")> => (mediabunny ??= import("mediabunny"));
 let mediabunny: Promise<typeof import("mediabunny")> | undefined;
 
-export async function createMuxer(path: string, video: MuxVideo, audio: PageAudioReport | null): Promise<Muxer> {
-  const { EncodedAudioPacketSource, EncodedPacket, EncodedVideoPacketSource, FilePathTarget, Mp4OutputFormat, Output, WebMOutputFormat } =
-    await loadMuxer();
+/** Bytes from base64, in Node and in a page. */
+export function fromBase64(text: string): Uint8Array {
+  const node = (globalThis as { Buffer?: { from(text: string, encoding: "base64"): Uint8Array } }).Buffer;
+  if (node) return node.from(text, "base64");
+  const raw = atob(text);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+/** A muxer writing the file at `path`, or, with null, one in memory. */
+export async function createMuxer(path: string | null, video: MuxVideo, audio: PageAudioReport | null, load: () => Promise<typeof import("mediabunny")> = loadMuxer): Promise<Muxer> {
+  const { BufferTarget, EncodedAudioPacketSource, EncodedPacket, EncodedVideoPacketSource, FilePathTarget, Mp4OutputFormat, Output, WebMOutputFormat } =
+    await load();
   const webm = video.container === "webm";
+  const target = path === null ? new BufferTarget() : new FilePathTarget(path);
   const output = new Output({
-    // moov at the end: chunks go to the file as they come.
-    format: webm ? new WebMOutputFormat() : new Mp4OutputFormat({ fastStart: false }),
-    target: new FilePathTarget(path),
+    // moov at the end: chunks go to the file as they come (in memory, it is moved to the front).
+    format: webm ? new WebMOutputFormat() : new Mp4OutputFormat({ fastStart: path === null ? "in-memory" : false }),
+    target,
   });
   // No creation time: the same frames make the same file, byte for byte.
   output.setMetadataTags({ creationTime: null });
@@ -46,13 +60,13 @@ export async function createMuxer(path: string, video: MuxVideo, audio: PageAudi
   await output.start();
   const packet = (c: WireChunk) =>
     new EncodedPacket(
-      Buffer.from(c.data, "base64"),
+      fromBase64(c.data),
       c.key ? "key" : "delta",
       c.timestamp / 1e6,
       c.duration / 1e6,
       undefined,
       undefined,
-      c.alpha ? { alpha: Buffer.from(c.alpha, "base64") } : undefined,
+      c.alpha ? { alpha: fromBase64(c.alpha) } : undefined,
     );
   let firstVideo = true;
   let firstAudio = true;
@@ -65,7 +79,7 @@ export async function createMuxer(path: string, video: MuxVideo, audio: PageAudi
                 codec: video.codec,
                 codedWidth: video.width,
                 codedHeight: video.height,
-                ...(video.description ? { description: Buffer.from(video.description, "base64") } : {}),
+                ...(video.description ? { description: fromBase64(video.description) } : {}),
               },
             }
           : undefined;
@@ -82,7 +96,7 @@ export async function createMuxer(path: string, video: MuxVideo, audio: PageAudi
                 codec: audio.codecString,
                 sampleRate: audio.sampleRate,
                 numberOfChannels: audio.numberOfChannels,
-                description: audio.description ? Buffer.from(audio.description, "base64") : undefined,
+                description: audio.description ? fromBase64(audio.description) : undefined,
               },
             }
           : undefined;
@@ -94,6 +108,7 @@ export async function createMuxer(path: string, video: MuxVideo, audio: PageAudi
       videoSource.close();
       audioSource?.close();
       await output.finalize();
+      return target instanceof BufferTarget ? target.buffer : null;
     },
     cancel: () => output.cancel(),
   };

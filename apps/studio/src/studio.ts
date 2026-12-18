@@ -15,6 +15,7 @@ import { aiSites, buildPrompt, siteLink, type AiSite } from "./model/ai.ts";
 import { changedInputs, inputRows, type InputValue } from "./model/inputs.ts";
 import { presetById, presetCode, uniqueName } from "./model/presets.ts";
 import type { AudioEngine, WaveformData } from "./player/audio.ts";
+import type { ProjectsApi, ProjectSummary } from "./api/projects.ts";
 import type { openPlayer as OpenPlayer, Player } from "./player/bridge.ts";
 
 /** One write of an edit, with the versions of the files it was made from. */
@@ -31,7 +32,7 @@ export interface Notice {
   key: NoticeKey;
   detail?: string;
 }
-export type NoticeKey = "promptCopied" | "pasteInChat" | "inputsSaved" | "saved" | "created" | "editFailed" | "undoFailed" | "exportDone" | "exportFailed" | "exportCancelled" | "uploaded" | "uploadFailed" | "offline" | "nothingToUndo" | "nothingToRedo" | "fixErrorFirst" | "copied" | "demo" | "formatFailed" | "cannotSplit" | "trackLocked";
+export type NoticeKey = "projectRemoved" | "projectRenamed" | "projectFailed" | "promptCopied" | "pasteInChat" | "inputsSaved" | "saved" | "created" | "editFailed" | "undoFailed" | "exportDone" | "exportFailed" | "exportCancelled" | "uploaded" | "uploadFailed" | "offline" | "nothingToUndo" | "nothingToRedo" | "fixErrorFirst" | "copied" | "demo" | "formatFailed" | "cannotSplit" | "trackLocked";
 
 /** A question only the user can answer, shown as a dialog until it is. */
 export type Question =
@@ -70,6 +71,10 @@ export interface StudioOptions {
   openUrl?: (href: string) => void;
   /** Puts text on the clipboard (the page's, or a test's). */
   copyText?: (text: string) => Promise<void>;
+  /** Projects kept by the backend itself (the static studio's browser projects). */
+  projects?: ProjectsApi;
+  /** Hands a file to the user (a download). */
+  download?: (name: string, blob: Blob) => void;
 }
 
 /** How long an edit made by steps (arrow keys, typing in a field) waits for the next one before it is written. */
@@ -1592,6 +1597,7 @@ export function createStudio(o: StudioOptions) {
     const created = await api.createComposition(request);
     const list = await api.compositions();
     compositions.set(list);
+    if (o.projects) projectList.set(await o.projects.list().catch(() => projectList.now()));
     await open(created.id);
     say("created", "success", created.name);
     return created;
@@ -1615,6 +1621,7 @@ export function createStudio(o: StudioOptions) {
     );
     const list = await api.compositions();
     compositions.set(list);
+    if (o.projects) projectList.set(await o.projects.list().catch(() => []));
     const first = list.find((c) => c.name === name) ?? list[0];
     if (first) await open(first.id);
     else loading.set(false);
@@ -1626,6 +1633,92 @@ export function createStudio(o: StudioOptions) {
     player?.close();
     player = null;
   }
+
+  // ---- Projects kept by the backend (browser projects) ----
+
+  /** The backend's projects, newest first: what the Projects dialog lists. */
+  const projectList = cell<readonly ProjectSummary[]>([]);
+  async function readProjects(): Promise<void> {
+    if (!o.projects) return;
+    projectList.set(await o.projects.list().catch(() => projectList.now()));
+    compositions.set(await api.compositions());
+  }
+  /** Shows a project the backend just made (a copy, an import, a folder) and opens it. */
+  async function added(info: CompositionInfo): Promise<void> {
+    await readProjects();
+    await open(info.id);
+    say("created", "success", info.name);
+  }
+  /** Runs a project action, saying why it failed. */
+  const attempt = async <T>(fn: () => Promise<T>): Promise<T | null> => {
+    try {
+      return await fn();
+    } catch (e) {
+      say("projectFailed", "error", messageOf(e));
+      return null;
+    }
+  };
+  /** Leaves the open composition: nothing is shown until another opens. */
+  function closeCurrent(): void {
+    commit();
+    pause();
+    opening++;
+    player?.close();
+    player = null;
+    version = -1;
+    currentId.set(null);
+    config.set(null);
+    index.set(null);
+    code.set(null);
+    openTabs.set([]);
+    assets.set([]);
+    error.set(null);
+    report.set(null);
+    selected.set(null);
+    selection.set([]);
+    loading.set(false);
+  }
+  const projects = o.projects
+    ? {
+        api: o.projects,
+        list: projectList as Cell<readonly ProjectSummary[]>,
+        read: readProjects,
+        async rename(id: string, name: string): Promise<boolean> {
+          const done = await attempt(() => o.projects!.rename(id, name));
+          if (done === null) return false;
+          await readProjects();
+          say("projectRenamed", "success", name.trim());
+          return true;
+        },
+        async remove(id: string): Promise<void> {
+          const name = compositions.now().find((c) => c.id === id)?.name;
+          if ((await attempt(() => o.projects!.remove(id))) === null) return;
+          histories.delete(id);
+          for (const k of codes.keys()) if (k.startsWith(`${id}:`)) codes.delete(k);
+          if (currentId.now() === id) closeCurrent();
+          await readProjects();
+          say("projectRemoved", "info", name);
+          const next = compositions.now()[0];
+          if (!currentId.now() && next) await open(next.id);
+        },
+        async download(id: string): Promise<void> {
+          const zip = await attempt(() => o.projects!.exportZip(id));
+          if (zip) o.download?.(zip.name, zip.blob);
+        },
+        async importZip(file: { name: string; data: Blob }): Promise<void> {
+          const info = await attempt(() => o.projects!.importZip(file.data, file.name.replace(/\.zip$/i, "")));
+          if (info) await added(info);
+        },
+        async openFolder(): Promise<void> {
+          const info = await attempt(() => o.projects!.openFolder());
+          if (info) await added(info);
+        },
+        async copyExample(id: string): Promise<void> {
+          const info = await attempt(() => o.projects!.copyExample(id));
+          if (info) await added(info);
+        },
+      }
+    : null;
 
   function select(key: string | null, opts?: { toggle?: boolean }): void {
     if (keyframe.now()?.key !== key || opts?.toggle) keyframe.set(null);
@@ -1882,8 +1975,10 @@ export function createStudio(o: StudioOptions) {
   }
 
   return {
-    /** Whether a server is behind the studio: false in the static demo. */
+    /** Whether a backend writes the code (a server, or the browser's projects): false in the read-only demo. */
     local,
+    /** Projects the backend keeps itself (the static studio's browser projects), or null. */
+    projects,
     compositions: compositions as Cell<readonly CompositionInfo[]>,
     currentId,
     current,

@@ -26,6 +26,10 @@ jobs:
       - run: pnpm typecheck
       # The studio, for its browser test and the package.
       - run: pnpm build:studio
+      # The static studio (browser projects, no server), for its browser test and the size check.
+      - run: pnpm build:studio:static
+        env:
+          REEL_CHROME: /usr/bin/google-chrome
       # The browser tests use the runner's Chrome (WebGL on SwiftShader, H.264 in software).
       - run: pnpm test
         env:

@@ -16,7 +16,7 @@ tracks and the easing curve editor (read from and written into `interpolate`/`sp
 the code pane's caret selecting its layer. Studio phase 4: input props (`props` and an opt-in
 `schema` from `@js-stack/reel/schema`) edited live in an Inputs panel and saved into the source,
 a preset library (title, lower third, chart, highlight, subtitles, transitions) inserted as reel
-code, and an Ask AI panel built on one standard prompt (`src/shared/prompt.ts`). Numbers: `bench/RESULTS.md`. Full API reference:
+code, and an Ask AI panel built on one standard prompt (`src/shared/prompt.ts`). The online studio: the static build runs every feature in the browser (projects in IndexedDB or a folder, a WASM compiler, WebCodecs export), with no server. Numbers: `bench/RESULTS.md`. Full API reference:
 `packages/reel/README.md`.
 
 ## Layout
@@ -39,7 +39,7 @@ code, and an Ask AI panel built on one standard prompt (`src/shared/prompt.ts`).
 | `packages/reel/src/charts.ts` | `@js-stack/reel/charts`: `barChart`, `lineChart`, `pieChart` (reel nodes and svg shapes, grow-in by frame) |
 | `packages/reel/src/transitions.ts`, `src/solid/transitions.ts`, `src/react/transitions.ts` | `@js-stack/reel/transitions` (`transitionSeries`, `fade`, `crossfade`, `slide`, `wipe`, the pure arithmetic) and `<TransitionSeries>` for Solid and React |
 | `packages/reel/src/react.ts`, `src/react/` | `@js-stack/reel/react`: `defineReactComposition` (a react-reconciler host), the same hooks and components as Solid; its JSX runtime |
-| `apps/studio/` | The app `reel studio` serves, drawn with tv-ui: `src/main.tsx` (the only file that names the adapter and renderer), `src/studio.ts` (state and every action: multi-select, track lock/mute, markers, split, audio volume/mute, safe area), `src/model/` (pure logic: stage snap/resize/align, timeline, scene, props, history, tokens), `src/player/` (the hidden player frame, live texture, and Web Audio synced playback + waveform extractor), `src/ui/` (the panels; beside the inspector `Inputs.tsx`, `Presets.tsx`, `AskAI.tsx`), `src/model/presets.ts` (each preset's code), `src/model/ai.ts` (the AI sites, `aiSites` option), `scripts/presets.ts` (`pnpm studio:presets`: the presets' thumbnails in `public/presets/`, rendered by reel), `src/i18n/` (English and Vietnamese) |
+| `apps/studio/` | The app `reel studio` serves, drawn with tv-ui: `src/main.tsx` (the only file that names the adapter and renderer), `src/studio.ts` (state and every action: multi-select, track lock/mute, markers, split, audio volume/mute, safe area), `src/model/` (pure logic: stage snap/resize/align, timeline, scene, props, history, tokens), `src/player/` (the hidden player frame, live texture, and Web Audio synced playback + waveform extractor), `src/ui/` (the panels; beside the inspector `Inputs.tsx`, `Presets.tsx`, `AskAI.tsx`), `src/model/presets.ts` (each preset's code), `src/model/ai.ts` (the AI sites, `aiSites` option), `scripts/presets.ts` (`pnpm studio:presets`: the presets' thumbnails in `public/presets/`, rendered by reel), `src/api/browser/` and `src/sw/` (the static build's browser backend and service worker), `src/ui/Projects.tsx` (its projects), `src/i18n/` (English and Vietnamese) |
 | `vendor/tv-ui/` | tv-ui as a git submodule, run from source, with its own pinned renderer in `vendor/stack`. Do not edit it here: change tv-ui in its repository and move the pin |
 | `packages/reel/src/studio/protocol.ts`, `ui.ts`, `frame.ts` | The shared studio protocol (`SceneSnapshot`, `StudioCommand`, `PlayerMessage`), the page of `reel preview`, and the player frame (`inspect`, transient `override`, surface `capture`, `window.__reelPlayer`) |
 | `packages/reel/src/shared` | Code both sides use: codec string, `splitFrames`, `sheetFrames` |
@@ -168,18 +168,35 @@ pnpm bench:reel                                                        # reel's 
   string through `t()` in both languages, and no signal written while a component is set up.
   Its browser test is `packages/reel/test/studio-app.test.ts`; `pnpm test` skips it when the app is
   not built.
-  **Static demo.** `pnpm build:studio:static` (`apps/studio/scripts/static.ts`; `--base`, `--out`,
+  **Static studio.** `pnpm build:studio:static` (`apps/studio/scripts/static.ts`; `--base`, `--out`,
   paths, default the examples and the bench scenes) builds the app with `VITE_REEL_STATIC=1` and
   `REEL_STUDIO_BASE=/reel-studio/`, runs a `reel studio` and a headless Chrome once, and writes each
   composition's player (`players/<id>/`: its minified bundle without the source map, its public files, and a
   page that reads root paths from its own folder) and `compositions.json` (files, assets, check
   report, and each node's place in the source by its creation stack). Paths of the build machine
-  are taken out. A composition with missing assets or a failing player is left out. The app then
-  answers its API in memory (`src/api/static.ts`): a prop edit is a player override and is written
-  into the text the code pane shows, so undo and redo work; creating projects, saving code, uploads, exports,
-  adding or removing layers and writing keyframes say they need `reel studio` (`studio.local` is false);
-  keyframes are still shown and picked, and the caret still selects layers; input props show live in the preview but are not saved, presets say they need
-  `reel studio`, and Ask AI works (without pasting the answer back).
+  are taken out. A composition with missing assets or a failing player is left out. It also builds
+  the page modules once (`runtime/`: `@js-stack/reel` and its subpaths, the renderer, Solid, React,
+  the studio frame and the CLI's page runtime, named in `src/shared/modules.ts`), `runtime/page.html`
+  (the player page with an import map) and `sw.js` (`src/sw/worker.ts`).
+  **Browser backend** (`src/api/browser/`): the static app's `StudioApi`, so no feature forks.
+  `boot.ts` registers the service worker, which adds the cross-origin isolation headers (the WASM
+  compiler needs shared memory; the first visit reloads once) and serves `project/<id>/*` by asking
+  the studio window (`backend.serve`). `store.ts` keeps projects in IndexedDB (text as strings,
+  `public/*` as blobs) or, with the File System Access API, in a folder; `compiler.ts` bundles a
+  project with `@rolldown/browser` (`tools.ts`, loaded on the first project; Solid JSX with
+  `@solidjs/compiler-wasm32-wasi`) with the page modules external, by the same options as the CLI
+  (`pageInputOptions` in `src/node/bundle.ts`, `src/node/jsx.ts`); `backend.ts` runs the shared
+  server code (`prepareProject`, `applyStudioPatch`, `resolveInspect`, `SourceMap`) on a virtual
+  file system (`shims/`: `node:fs`, `node:path`, `node:crypto`, `rolldown/utils`, aliased in
+  `vite.config.js` for the static build only); `export.ts` renders in a hidden page with the CLI's
+  page runtime and muxes in memory (`createMuxer(null, ...)`, `GifWriter` with a sink), and
+  `zip.ts` reads and writes zips. `src/ui/Projects.tsx` lists the projects (`studio.projects`). Its
+  tests: `src/api/browser/*.test.ts` and `packages/reel/test/studio-static.test.ts` (the static
+  build in Chrome on a plain host). `pnpm size` checks that the local app carries none of it and
+  budgets the static app's first load and WASM. When isolation, WebAssembly threads or IndexedDB
+  are missing, the app falls back to the read-only demo (`src/api/static.ts`, `studio.local` false):
+  prop edits are player overrides written into the code pane's text, and writes say they need
+  `reel studio`.
 - **Preview.** `reel preview [paths]` serves a player for every composition
   it finds: timeline, keys (space, arrows, shift for 1 s, `l` loop), problems from `reel check`
   on the timeline, an editor for imported JSON files, and the studio backend APIs (`/api/inspect`,

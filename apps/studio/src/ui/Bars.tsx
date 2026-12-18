@@ -15,7 +15,7 @@ import { zoomTimeline, type TimelineView } from "./Timeline.tsx";
 
 export const TOP = metrics.topBar;
 export const TRANSPORT = metrics.transport;
-export type DialogName = "new-project" | "import-code" | "export" | "problems" | "shortcuts";
+export type DialogName = "new-project" | "import-code" | "export" | "problems" | "shortcuts" | "projects";
 
 const MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 /** A shortcut as it is written on this machine. */
@@ -49,6 +49,11 @@ export function TopBar(props: { studio: Studio; width: number; open: (dialog: Di
           placeholder={t("composition")}
           onValueChange={(id) => id !== null && void s.open(id)}
         />
+        <Show when={s.projects}>
+          <Button size="sm" variant="ghost" onPress={() => props.open("projects")}>
+            {t("projects")}
+          </Button>
+        </Show>
         <IconButton
           icon={FOLDER_PLUS}
           label={t("newProject")}

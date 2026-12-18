@@ -1,8 +1,21 @@
 // An animated GIF writer: each frame gets its own palette (median cut over a 15-bit histogram), its
 // pixels the nearest of those colors, and LZW-compressed codes, written to the file as it comes. A
 // pixel under half opaque becomes the transparent color. Plain code with no dependency, and the
-// same frames always give the same bytes.
+// same frames always give the same bytes. It writes to a file in Node, or to any `GifSink` (the
+// studio's browser export keeps the bytes in memory), so the file system is only touched for a path.
 import { closeSync, openSync, writeSync } from "node:fs";
+
+/** Where a GIF's bytes go, in order: `close` after the last. */
+export interface GifSink {
+  write(bytes: Uint8Array): void;
+  close(): void;
+}
+
+/** A sink that writes a file. */
+function fileSink(path: string): GifSink {
+  const fd = openSync(path, "w");
+  return { write: (bytes) => void writeSync(fd, bytes), close: () => closeSync(fd) };
+}
 
 export interface GifWriterOptions {
   width: number;
@@ -13,19 +26,19 @@ export interface GifWriterOptions {
   loop?: number;
 }
 
-/** Writes a GIF to `path` frame by frame; `finish` closes it, `cancel` gives it up. */
+/** Writes a GIF to `target` (a path or a sink) frame by frame; `finish` closes it, `cancel` gives it up. */
 export class GifWriter {
   readonly width: number;
   readonly height: number;
   private readonly colors: number;
-  private fd: number | null;
+  private sink: GifSink | null;
   frames = 0;
 
-  constructor(path: string, o: GifWriterOptions) {
+  constructor(target: string | GifSink, o: GifWriterOptions) {
     this.width = o.width;
     this.height = o.height;
     this.colors = Math.max(2, Math.min(256, Math.round(o.colors ?? 256)));
-    this.fd = openSync(path, "w");
+    this.sink = typeof target === "string" ? fileSink(target) : target;
     const head = new ByteWriter();
     head.text("GIF89a");
     head.u16(o.width);
@@ -67,21 +80,21 @@ export class GifWriter {
   }
 
   finish(): void {
-    if (this.fd === null) return;
+    if (this.sink === null) return;
     this.write(new Uint8Array([0x3b]));
-    closeSync(this.fd);
-    this.fd = null;
+    this.sink.close();
+    this.sink = null;
   }
 
   cancel(): void {
-    if (this.fd === null) return;
-    closeSync(this.fd);
-    this.fd = null;
+    if (this.sink === null) return;
+    this.sink.close();
+    this.sink = null;
   }
 
   private write(bytes: Uint8Array): void {
-    if (this.fd === null) throw new Error("gif: the file is closed");
-    writeSync(this.fd, bytes);
+    if (this.sink === null) throw new Error("gif: the file is closed");
+    this.sink.write(bytes);
   }
 }
 

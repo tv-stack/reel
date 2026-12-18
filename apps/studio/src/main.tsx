@@ -54,18 +54,21 @@ async function boot(): Promise<void> {
   probe.getExtension("WEBGL_lose_context")?.loseContext();
 
   const screen = createScreen();
-  // The static demo (`pnpm build:studio:static`) has no server: its API answers from the build's
-  // manifest in memory, and its players are pages next to the app. Vite dead-code eliminates
-  // `createStaticApi` in local builds and bundles it directly in static builds (no extra RTT).
+  // The static studio (`pnpm build:studio:static`) has no server. Where the browser can, its API is
+  // answered in the page with projects of its own (api/browser: kept in IndexedDB or a folder,
+  // bundled and exported in the page); elsewhere it is the read-only demo, answered from the build's
+  // manifest in memory with players next to the app. Vite drops both from local builds.
   const isStatic = import.meta.env.VITE_REEL_STATIC === "1";
-  const local = !isStatic;
-  const demo = isStatic ? createStaticApi(`${import.meta.env.BASE_URL}compositions.json`) : null;
+  const manifest = `${import.meta.env.BASE_URL}compositions.json`;
+  const browser = isStatic ? await (await import("./api/browser/boot.ts")).browserStudio(import.meta.env.BASE_URL, manifest) : null;
+  const demo = isStatic && !browser ? createStaticApi(manifest) : null;
   const studio = createStudio({
-    api: demo?.api ?? createApi(),
+    api: browser?.api ?? demo?.api ?? createApi(),
     openPlayer: demo ? demo.openPlayer(openPlayer) : openPlayer,
     show: screen.show,
     audio: createAudioEngine(),
-    local,
+    local: !demo,
+    ...(browser ? { projects: browser.projects, download: browser.download } : {}),
   });
 
   // Start loading the composition & player iframe in parallel with the web font, language chunk and WebGL stage.

@@ -99,8 +99,8 @@ Each change is a small exact edit of the call, written once, with the `Easing`, 
 `spring` import added when it is new, and is one step of undo. What the code computes stays as it
 is: a frame written as `durationInFrames - 30` is shown (an outline diamond) but not dragged, a
 spring's end follows its stiffness, and an interpolate with more than two keyframes becomes a
-spring only after the ones between are removed. In the online demo keyframes are shown and picked,
-and writing them needs `reel studio`.
+spring only after the ones between are removed. The [online studio](#the-online-studio) writes
+them into its browser project the same way.
 
 ## Input props, presets and Ask AI
 
@@ -144,8 +144,7 @@ The pane above the code has four tabs: **Inspector**, **Inputs**, **Presets** an
   as it came, the whole file or the message with its code block. The sites are an option of the
   studio (`aiSites` in `createStudio`), ChatGPT, Claude, Gemini, Grok, Perplexity and Le Chat by default.
 
-In the online demo inputs show in the preview and are not saved, presets say they need `reel studio`,
-and Ask AI works as it does locally (without Paste the answer).
+The [online studio](#the-online-studio) does all of this too, writing into its browser project.
 
 ## Undo, and files that change elsewhere
 
@@ -185,9 +184,35 @@ to the composition unless you name another place.
 | Sheet | Frames across the video in one picture | How many |
 
 Quality is **Low**, **Medium**, **High** (the default; about 8 Mbit/s at 1080p30) or **Maximum**.
-In the online demo, Export says it needs `reel studio` running on your computer. The same exports
+In the [online studio](#the-online-studio) the file downloads when the export ends. The same exports
 are on the command line: `reel render scene.ts -o out/video.webm` (or `.gif`, or a folder for PNG
 frames); see [Rendering](rendering.md).
+
+## The online studio
+
+The studio also runs as a static site, with no `reel studio` behind it
+(`pnpm build:studio:static` builds it). Everything above works there on projects the browser keeps:
+
+- **Projects** in the top bar lists them: open, rename, download as a zip, delete. Start one from a
+  template, from pasted code (an AI chat's answer), from a zip, or as a copy of an example. In a
+  browser with the File System Access API, **Open folder** edits a folder on your computer in place
+  (the browser asks for access); other browsers do not show it. A project is `scene.ts` with its JSON files and `public/` assets,
+  the same layout `reel studio` reads, so a downloaded zip unpacked into a folder opens there too.
+- Code is compiled in the page by a WebAssembly build of the same bundler, loaded the first time a
+  project needs it (about 6 MB, cached after). Imports may name `@js-stack/reel` and its subpaths,
+  Solid and React, and files of the project; any other package is a bundle error at its line.
+- Every edit (dragging, the inspector, keyframes and easing, split, markers, input props, presets,
+  saved code) is written into the project in the browser, with undo.
+- **Export** makes the same files in the page with WebCodecs: MP4 (H.264, AAC, or Opus where the
+  browser has no AAC encoder), WebM (VP9 with alpha, Opus), GIF, PNG frames (as a zip), a still and a sheet, with progress and stop, and
+  downloads them. Frames are drawn by the same page runtime as `reel render`.
+
+What stays local: `reel check`'s report, hardware encoding and `--deterministic` renders, and files
+over the browser's storage quota. The site isolates itself (a service worker adds the cross-origin
+isolation headers the compiler needs) and reloads once on the first visit. A browser without
+service workers, WebAssembly threads or IndexedDB (some private windows) gets the read-only demo:
+the examples play, and edits stay in the tab. Video export needs WebCodecs (in recent desktop
+browsers); the dialog says so when it is missing.
 
 ## Keys
 

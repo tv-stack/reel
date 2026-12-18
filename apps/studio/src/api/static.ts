@@ -206,7 +206,7 @@ export class StaticDoc {
 const demoOnly = (what: string) => new ApiError("demo", t("demoOnly", { what }), 400);
 
 /** Fetches the static manifest, reusing the `<head>` prefetch promise on initial boot when available. */
-async function loadManifest(url: string): Promise<StaticManifest> {
+export async function loadManifest(url: string): Promise<StaticManifest> {
   const g = globalThis as { reelBoot?: Promise<unknown> };
   if (g.reelBoot) {
     const boot = g.reelBoot;

@@ -1,7 +1,7 @@
 # AGENTS.md
 
 `@js-stack/reel`: video as code. A video is a composition whose every frame is a pure function of
-`frame`. It is drawn on the GPU with `@tv-stack/renderer` (WebGL) in headless Chromium and encoded
+`frame`. It is drawn on the GPU with `@js-stack/renderer` (WebGL) in headless Chromium and encoded
 in the page with WebCodecs (H.264, and AAC or Opus for audio); encoded chunks stream to Node and
 are muxed to MP4. No frame is ever screenshotted. Phase 1: an MVP (API, CLI with a still daemon,
 audio, a Solid adapter, a browser entry). Phase 2: agent-first (`reel sheet`, `reel check`, JSON
@@ -68,7 +68,7 @@ code, and an Ask AI panel built on one standard prompt (`src/shared/prompt.ts`).
 
 ## The renderer
 
-`@tv-stack/renderer` is not on npm yet. `pnpm install` runs `scripts/stack.mjs`, which fetches
+`@js-stack/renderer` is not on npm yet. `pnpm install` runs `scripts/stack.mjs`, which fetches
 tv-stack/stack at the commit pinned in that file into `.stack/` (gitignored); the bundler and
 `tsconfig.json` read the renderer's TypeScript source from there. To use another checkout, set
 `REEL_STACK_DIR=/path/to/stack`. To move to a newer renderer, change `STACK_COMMIT` and run
@@ -205,7 +205,7 @@ pnpm bench:reel                                                        # reel's 
   `model/view.ts`, `studio.previewView`), once the zoom, the pan or the pixel ratio has held still
   for `VIEW_SETTLE` (120 ms, `afterSettle` from `@tv-ui/app/pixel-ratio`); meanwhile the last frame is
   stretched. The player (`src/studio/frame.ts`, command `view`) resizes its canvas with
-  `@tv-stack/renderer/resize` and moves the root, capped by `src/shared/view.ts` (`VIEW_MAX_PIXELS`
+  `@js-stack/renderer/resize` and moves the root, capped by `src/shared/view.ts` (`VIEW_MAX_PIXELS`
   3840×2160, `VIEW_MAX_SIDE` 4096; `fitView`); each captured frame carries its `view`, and the
   preview's live texture is placed from it (`screen.view`). A pan inside the part drawn (half a pane
   of room around what shows) draws nothing again. A pinch, Ctrl/Cmd+wheel and Safari's gesture events

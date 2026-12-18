@@ -20,5 +20,5 @@ await preview.draw(42);                                                        /
   plus `draw(frame)`, `takeWarnings()`, `timings` and `canvas`.
 
 It needs WebGL and WebCodecs with an H.264 encoder: current Chrome and Edge. Your bundler must
-resolve `@tv-stack/renderer`, which is not on npm yet. In the published package it is bundled
+resolve `@js-stack/renderer`, which is not on npm yet. In the published package it is bundled
 into the package's build.

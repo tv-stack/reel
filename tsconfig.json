@@ -10,16 +10,16 @@
       "@js-stack/reel/*": [
         "./packages/reel/src/*.ts"
       ],
-      "@tv-stack/renderer": [
+      "@js-stack/renderer": [
         "./.stack/packages/renderer/src/index.ts"
       ],
-      "@tv-stack/renderer/solid": [
+      "@js-stack/renderer/solid": [
         "./.stack/packages/renderer/src/solid.ts"
       ],
-      "@tv-stack/renderer/solid/jsx-runtime": [
+      "@js-stack/renderer/solid/jsx-runtime": [
         "./.stack/packages/renderer/src/solid/jsx-runtime.ts"
       ],
-      "@tv-stack/renderer/resize": [
+      "@js-stack/renderer/resize": [
         "./.stack/packages/renderer/src/resize.ts"
       ],
       "@tv-stack/focus": [

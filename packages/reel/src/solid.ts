@@ -17,14 +17,14 @@ import {
   type Accessor,
   type Element,
 } from "solid-js";
-import { createComponent, createElement, insert, renderInto } from "@tv-stack/renderer/solid";
-import type { Node } from "@tv-stack/renderer";
+import { createComponent, createElement, insert, renderInto } from "@js-stack/renderer/solid";
+import type { Node } from "@js-stack/renderer";
 import type { Composition, CompositionConfig } from "./core/composition.ts";
 import type { InputProps } from "./core/props.ts";
 import { sequence } from "./core/sequence.ts";
 import type { Stage } from "./draw/stage.ts";
 
-import type { ElementProps as RendererElementProps } from "@tv-stack/renderer/solid";
+import type { ElementProps as RendererElementProps } from "@js-stack/renderer/solid";
 
 /** The props of `<view>` and `<text>`: the renderer's, and reel's `wrap`, `name` and `allowOverlap`. */
 export interface ElementProps extends RendererElementProps {

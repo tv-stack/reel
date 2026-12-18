@@ -3,7 +3,7 @@
 // software and converted to RGBA on the CPU, so the same frame gives the same pixels in every
 // page, process and parallel run. The clip's sound joins the soundtrack. Import it from
 // "@js-stack/reel/video"; the core never imports it.
-import type { Node } from "@tv-stack/renderer";
+import type { Node } from "@js-stack/renderer";
 import type { Stage, StageNodeProps } from "./draw/stage.ts";
 
 /** Where a clip plays on the timeline and which part of the file. */

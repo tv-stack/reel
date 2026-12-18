@@ -1,7 +1,7 @@
 // Builds the folder that is published to npm: packages/reel/.pack (`pnpm pack:reel`).
 //
 // In this repository reel runs from its TypeScript source (Node strips the types). A published
-// package cannot: Node does not strip types under node_modules, and @tv-stack/renderer is not on
+// package cannot: Node does not strip types under node_modules, and @js-stack/renderer is not on
 // npm. So the folder holds:
 //   - bin/, src/, templates/, skills/, README.md, LICENSE (AGPL-3.0), COMMERCIAL-LICENSE.md,
 //     CHANGELOG.md as they are; src/ keeps its
@@ -103,10 +103,10 @@ await build({
   external: (id) => peers.some((p) => id === p || id.startsWith(`${p}/`)),
   resolve: {
     alias: {
-      "@tv-stack/renderer/solid/jsx-runtime": join(renderer, "solid/jsx-runtime.ts"),
-      "@tv-stack/renderer/solid": join(renderer, "solid.ts"),
-      "@tv-stack/renderer/resize": join(renderer, "resize.ts"),
-      "@tv-stack/renderer": join(renderer, "index.ts"),
+      "@js-stack/renderer/solid/jsx-runtime": join(renderer, "solid/jsx-runtime.ts"),
+      "@js-stack/renderer/solid": join(renderer, "solid.ts"),
+      "@js-stack/renderer/resize": join(renderer, "resize.ts"),
+      "@js-stack/renderer": join(renderer, "index.ts"),
     },
   },
   logLevel: "warn",
@@ -131,10 +131,10 @@ const config = {
     paths: {
       "@js-stack/reel": [join(pkgRoot, "src/index.ts")],
       "@js-stack/reel/*": [join(pkgRoot, "src/*.ts")],
-      "@tv-stack/renderer": [join(renderer, "index.ts")],
-      "@tv-stack/renderer/solid": [join(renderer, "solid.ts")],
-      "@tv-stack/renderer/solid/jsx-runtime": [join(renderer, "solid/jsx-runtime.ts")],
-      "@tv-stack/renderer/resize": [join(renderer, "resize.ts")],
+      "@js-stack/renderer": [join(renderer, "index.ts")],
+      "@js-stack/renderer/solid": [join(renderer, "solid.ts")],
+      "@js-stack/renderer/solid/jsx-runtime": [join(renderer, "solid/jsx-runtime.ts")],
+      "@js-stack/renderer/resize": [join(renderer, "resize.ts")],
       "@tv-stack/focus": [join(focus, "index.ts")],
       "solid-js": [join(pkgRoot, "node_modules/solid-js")],
       "@solidjs/universal": [join(pkgRoot, "node_modules/@solidjs/universal")],
@@ -165,10 +165,10 @@ if (existsSync(placed.renderer)) renameSync(placed.renderer, join(types, "render
 if (existsSync(placed.focus)) renameSync(placed.focus, join(types, "focus"));
 rmSync(tmp, { recursive: true, force: true });
 const bare = {
-  "@tv-stack/renderer/solid/jsx-runtime": "renderer/solid/jsx-runtime.js",
-  "@tv-stack/renderer/solid": "renderer/solid.js",
-  "@tv-stack/renderer/resize": "renderer/resize.js",
-  "@tv-stack/renderer": "renderer/index.js",
+  "@js-stack/renderer/solid/jsx-runtime": "renderer/solid/jsx-runtime.js",
+  "@js-stack/renderer/solid": "renderer/solid.js",
+  "@js-stack/renderer/resize": "renderer/resize.js",
+  "@js-stack/renderer": "renderer/index.js",
   "@tv-stack/focus": "focus/index.js",
   "@js-stack/reel/solid": "reel/solid.js",
   "@js-stack/reel/layout": "reel/layout.js",

@@ -23,8 +23,8 @@ export const PAGE_MODULES: readonly string[] = [
   "@js-stack/reel/react/jsx-runtime",
   "@js-stack/reel/react/jsx-dev-runtime",
   "@js-stack/reel/react/transitions",
-  "@tv-stack/renderer",
-  "@tv-stack/renderer/solid",
+  "@js-stack/renderer",
+  "@js-stack/renderer/solid",
   "solid-js",
   "react",
 ];

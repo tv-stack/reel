@@ -1,4 +1,4 @@
-// Puts the tv-stack/stack monorepo (the source of @tv-stack/renderer, not on npm yet) in .stack/
+// Puts the tv-stack/stack monorepo (the source of @js-stack/renderer, not on npm yet) in .stack/
 // at the pinned commit. reel's bundler and tsconfig read the renderer's TypeScript source from
 // there. REEL_STACK_DIR points at another checkout instead (then nothing is cloned).
 import { execFileSync } from "node:child_process";
@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const STACK_REPO = "https://github.com/tv-stack/stack.git";
-export const STACK_COMMIT = "dd96bc3c249685c34c3c61579eab28a4b026ffc0";
+export const STACK_COMMIT = "17c8d1c4af08fa51ffec9975985a227fd5eb4577";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dir = join(root, ".stack");

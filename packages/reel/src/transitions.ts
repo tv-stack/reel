@@ -2,7 +2,7 @@
 // fade (through a color), a crossfade, a slide or a wipe. The arithmetic is pure and shared with
 // `@js-stack/reel/solid/transitions` and `@js-stack/reel/react/transitions`; `transitionSeries`
 // builds it on the stage. Import it from "@js-stack/reel/transitions"; the core never imports it.
-import type { Node } from "@tv-stack/renderer";
+import type { Node } from "@js-stack/renderer";
 import type { EasingFunction } from "./core/easing.ts";
 import type { Sequence } from "./core/sequence.ts";
 import type { SequenceBuild, Stage } from "./draw/stage.ts";

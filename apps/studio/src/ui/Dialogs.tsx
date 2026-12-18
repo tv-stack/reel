@@ -1,7 +1,7 @@
 // The dialogs: new project (from template or pasted/imported code), export with its progress, the
 // problems, the keyboard shortcuts, and the questions only the user can answer.
 import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack, type Element } from "solid-js";
-import { Box, Focusable, HostList, useActiveNode, useFocus, useViewport, type Color, type HostNode } from "@tv-ui/base";
+import { Box, Focusable, HostList, useActiveNode, useFocus, useViewport, type Color, type HostLayout, type HostNode } from "@tv-ui/base";
 import { Button, ColorPicker, Dialog, Input, NumberInput, Popover, Progress, Select, Tabs, ThemeProvider, useTheme } from "@tv-ui/component";
 import { tabsIndicator } from "@tv-ui/component/tabs/indicator";
 import { dragToClose } from "@tv-ui/component/dialog/drag";
@@ -40,12 +40,47 @@ const DRAG_FALL_MS = 220;
  * the window less a margin in a narrow one, and the whole stage on a touch screen, where a dialog
  * docks at the bottom as a sheet (tv-ui's `dragToClose`). Read once, as the dialog opens.
  */
-export function useDialogFit(width: number, pad: number = PAD): { width: number; inner: number; body: (height: number) => number } {
+export function useDialogFit(width: number, pad: number = PAD): DialogFit {
+  const theme = useTheme();
   const viewport = useViewport();
   const stage = untrack(viewport);
   const w = COARSE ? stage.width : Math.min(width, stage.width - 16);
-  // A body that scrolls keeps under 70% of the stage, so its header and its pill stay in view.
-  return { width: w, inner: w - 2 * pad, body: (height: number) => Math.max(160, Math.min(height, Math.round(stage.height * 0.7))) };
+  // What the panel holds besides its body (the pill, the title, the footer, the padding), measured
+  // from its layout, and the body's height it was laid out with. With the room above the panel, the
+  // body's height is what keeps the whole panel on the screen: a phone held sideways, the keyboard up.
+  const [chrome, setChrome] = createSignal(0, { ownedWrite: true });
+  const [content, setContent] = createSignal(0, { ownedWrite: true });
+  let shown: number | undefined;
+  const room = () => Math.max(MIN_BODY, viewport().height - theme.spacing.xl - chrome());
+  const give = (height: number | undefined) => (shown = height);
+  return {
+    width: w,
+    inner: w - 2 * pad,
+    // A body that scrolls keeps under 70% of the stage, so its header and its pill stay in view.
+    body: (height: number) => give(Math.max(MIN_BODY, Math.min(height, Math.round(stage.height * 0.7), room()))) as number,
+    fits: () => give(content() > room() ? room() : undefined),
+    layout: (l: HostLayout) => setChrome(Math.max(0, l.height - (shown ?? content()))),
+    content: (l: HostLayout) => setContent(l.height),
+  };
+}
+
+/** The least a body that scrolls shows. */
+const MIN_BODY = 120;
+
+/** A dialog's size on this screen (`useDialogFit`). */
+export interface DialogFit {
+  /** The panel's width. */
+  width: number;
+  /** The body's width, inside the padding. */
+  inner: number;
+  /** The height of a body that scrolls, `height` at most: no more than the screen has room for. */
+  body: (height: number) => number;
+  /** For a body that scrolls only when the panel would not fit the screen: its height then, else undefined. */
+  fits: () => number | undefined;
+  /** The panel's `onLayout`, for `body` and `fits`. */
+  layout: (layout: HostLayout) => void;
+  /** The body content's `onLayout`, for `fits`. */
+  content: (layout: HostLayout) => void;
 }
 
 /**
@@ -118,13 +153,18 @@ export function githubMessage(e: unknown): string {
 type NewMode = "template" | "code" | "github";
 
 export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /** Opens on a tab: a template, code to import (an AI chat's answer), or a GitHub address. Read once. */ mode?: NewMode }): Element {
-  const { width: NEW_WIDTH, inner: NEW_INNER } = useDialogFit(540);
+  const fit = useDialogFit(540);
+  const NEW_WIDTH = fit.width;
+  const NEW_INNER = fit.inner;
   const theme = useTheme();
   const c = theme.colors;
   const look = useLook();
   const mono = { ...theme, typography: { ...theme.typography, fontFamily: MONO } };
   const half = (NEW_INNER - 12) / 2;
-  const third = (NEW_INNER - 24) / 3;
+  // Three fields to a row while each has room for its number and both steppers; on a phone, the rate
+  // and the seconds share a row and the frames go below.
+  const narrow = (NEW_INNER - 24) / 3 < 150;
+  const third = narrow ? half : (NEW_INNER - 24) / 3;
 
   const [mode, setMode] = createSignal<NewMode>(untrack(() => props.mode) ?? "template");
   const [address, setAddress] = createSignal("");
@@ -191,6 +231,20 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /
     setDurationSec(Number((clamped / fps()).toFixed(2)));
     setServerError(null);
   };
+  const framesField = () => (
+    <NumberInput
+      size="sm"
+      width={third}
+      label={t("durationFrames")}
+      min={1}
+      max={36000}
+      step={1}
+      decimals={0}
+      value={frames()}
+      onValueChange={(v) => v !== null && changeFrames(v)}
+    />
+  );
+
   const loadFile = () => {
     pickCodeFile((file) => {
       setCode(file.text);
@@ -266,6 +320,8 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /
       closeLabel={t("close")}
       width={NEW_WIDTH}
       padding={PAD}
+      bodyHeight={fit.fits()}
+      onLayout={fit.layout}
       footer={
         <>
           <Button size="sm" variant="secondary" disabled={submitting()} onPress={() => presence.close()}>
@@ -277,7 +333,7 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /
         </>
       }
     >
-      <Box direction="column" gap={12} width={NEW_INNER}>
+      <Box direction="column" gap={12} width={NEW_INNER} onLayout={fit.content}>
         <Tabs
           size="sm"
           variant="pill"
@@ -412,25 +468,32 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /
                 value={durationSec()}
                 onValueChange={(v) => v !== null && changeSeconds(v)}
               />
-              <NumberInput
-                size="sm"
-                width={third}
-                label={t("durationFrames")}
-                min={1}
-                max={36000}
-                step={1}
-                decimals={0}
-                value={frames()}
-                onValueChange={(v) => v !== null && changeFrames(v)}
-              />
+              <Show when={!narrow}>{framesField()}</Show>
             </ThemeProvider>
           </HostList>
+          <Show when={narrow}>
+            <ThemeProvider theme={mono}>{framesField()}</ThemeProvider>
+          </Show>
           <Box direction="row" align="end" gap={theme.spacing.xs} width={NEW_INNER}>
+            {/* The field first, so its label lines up with the fields above; the swatch beside it opens the picker. */}
+            <ThemeProvider theme={mono}>
+              <Input
+                size="sm"
+                label={t("backgroundColor")}
+                error={colorError()}
+                width={NEW_INNER - metrics.row - theme.spacing.xs}
+                value={background()}
+                onValueChange={(v) => {
+                  setBackground(v);
+                  setServerError(null);
+                }}
+              />
+            </ThemeProvider>
             <Popover
               width={metrics.picker}
               padding={0}
               side="top"
-              align="start"
+              align="end"
               offset={8}
               margin={8}
               title={undefined}
@@ -460,19 +523,6 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /
                 }}
               />
             </Popover>
-            <ThemeProvider theme={mono}>
-              <Input
-                size="sm"
-                label={t("backgroundColor")}
-                error={colorError()}
-                width={NEW_INNER - metrics.row - theme.spacing.xs}
-                value={background()}
-                onValueChange={(v) => {
-                  setBackground(v);
-                  setServerError(null);
-                }}
-              />
-            </ThemeProvider>
           </Box>
         </Show>
         <Show when={mode() === "code"}>
@@ -614,6 +664,8 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
       closeLabel={t("close")}
       width={fit.width}
       padding={PAD}
+      bodyHeight={fit.fits()}
+      onLayout={fit.layout}
       footer={
         <>
           <Button ref={(n: HostNode) => void (closeButton = n)} size="sm" variant="secondary" onPress={() => presence.close()}>
@@ -625,7 +677,7 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
         </>
       }
     >
-      <Box direction="column" gap={12} width={INNER}>
+      <Box direction="column" gap={12} width={INNER} onLayout={fit.content}>
         <Tabs
           size="sm"
           variant="pill"
@@ -788,7 +840,9 @@ export function ProblemsDialog(props: { studio: Studio; onClose: () => void }): 
   const theme = useTheme();
   const c = theme.colors;
   const { studio: s } = props;
-  const { width: W, inner, body } = useDialogFit(620);
+  const fit = useDialogFit(620);
+  const W = fit.width;
+  const inner = fit.inner;
   const all = createMemo(() => [...(s.error() ? [{ ...s.error()!, severity: "error" as const, suggestion: s.error()!.hint ?? "", frames: null }] : []), ...(s.report()?.problems ?? [])]);
   const presence = useDialogPresence(() => props.onClose());
   const go = (p: { frames: [number, number] | null; file?: string; line?: number; column?: number }) => {
@@ -812,9 +866,10 @@ export function ProblemsDialog(props: { studio: Studio; onClose: () => void }): 
       closeLabel={t("close")}
       width={W}
       padding={PAD}
-      bodyHeight={all().length > 5 ? body(420) : undefined}
+      bodyHeight={all().length > 5 ? fit.body(420) : fit.fits()}
+      onLayout={fit.layout}
     >
-      <Box direction="column" gap={6} width={inner}>
+      <Box direction="column" gap={6} width={inner} onLayout={fit.content}>
         <Show when={all().length} fallback={<Label color={c.mutedForeground}>{t("noProblems")}</Label>}>
           <For each={all()} keyed={false}>
             {(p) => (
@@ -864,7 +919,9 @@ const SHORTCUTS: [string, MessageKey][] = [
 ];
 export function ShortcutsDialog(props: { onClose: () => void }): Element {
   const c = useTheme().colors;
-  const { width: W, inner: INNER, body } = useDialogFit(WIDTH);
+  const fit = useDialogFit(WIDTH);
+  const W = fit.width;
+  const INNER = fit.inner;
   const presence = useDialogPresence(() => props.onClose());
   return (
     <Dialog
@@ -876,7 +933,8 @@ export function ShortcutsDialog(props: { onClose: () => void }): Element {
       drag={dragToClose({ pointer: true, label: t("close") })}
       closeLabel={t("close")}
       width={W}
-      bodyHeight={body(560)}
+      bodyHeight={fit.body(560)}
+      onLayout={fit.layout}
       padding={PAD}
     >
       <Box direction="column" gap={6} width={INNER}>
@@ -922,6 +980,8 @@ export function QuestionDialog(props: { question: Question }): Element {
       closeOnPressOutside={false}
       width={fit.width}
       padding={PAD}
+      bodyHeight={fit.fits()}
+      onLayout={fit.layout}
       footer={
         <For each={parts.choices}>
           {(choice, i) => (
@@ -932,7 +992,9 @@ export function QuestionDialog(props: { question: Question }): Element {
         </For>
       }
     >
-      <Label size="md" width={fit.inner} maxLines={8} color={c.foreground}>{t(parts.text, { file })}</Label>
+      <Box width={fit.inner} onLayout={fit.content}>
+        <Label size="md" width={fit.inner} maxLines={8} color={c.foreground}>{t(parts.text, { file })}</Label>
+      </Box>
     </Dialog>
   );
 }

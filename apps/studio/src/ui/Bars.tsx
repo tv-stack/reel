@@ -278,11 +278,13 @@ export function TransportBar(props: { studio: Studio; width: number; view: Cell<
       <IconButton side="top" icon={MAGNET} active={timeline.snap()} label={t(timeline.snap() ? "snapOn" : "snapOff")} shortcut="S" onPress={() => timeline.snap.update((on) => !on)} />
     </HostList>
   );
-  // A phone or a tablet has no room for both halves: they are one row that a finger swipes.
+  // A phone or a tablet has no room for both halves, nor a touch screen's larger controls in the
+  // desktop's panes: they are one row that a finger swipes.
+  const swipes = () => compact() || TOUCH;
   return (
-    <Box width={props.width} height={TRANSPORT} direction="row" align="center" justify="space-between" padding={[0, compact() ? 4 : 10]} color={c.surface}>
+    <Box width={props.width} height={TRANSPORT} direction="row" align="center" justify="space-between" padding={[0, swipes() ? 4 : 10]} color={c.surface}>
       <Show
-        when={compact()}
+        when={swipes()}
         fallback={
           <>
             {start()}

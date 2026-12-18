@@ -178,8 +178,11 @@ pnpm bench:reel                                                        # reel's 
   not built.
   **Phones and tablets.** The same build lays out by the stage's width (`formFactor`: phone under
   600, tablet to 1024, desktop above; `Shell.tsx` picks `PhoneShell`, `TabletShell` or the desktop
-  panes) and sizes for a finger where `(pointer: coarse)` matches (`TOUCH` in `theme.ts`: larger type
-  and spacing, 44px rows and icon buttons, `metrics.icon`, `metrics.tabBar`). `followDevice()`
+  panes) and sizes for a finger where `(pointer: coarse)` matches (`TOUCH` in `theme.ts`: a compact
+  density a step above the desktop's, 32px rows, controls and icon buttons, `metrics.icon`,
+  `metrics.tabBar`; a finger's target comes from tv-ui's touch reach, a tap within 12px of a control
+  pressing it, never from padding). A dialog's body scrolls when its panel would not fit the screen
+  (`useDialogFit`'s `fits` and `layout` in `ui/Dialogs.tsx`). `followDevice()`
   (`lib/device.ts`) keeps the stage the window's size above the on-screen keyboard
   (`visualViewport`) and reads the safe area's insets; the canvas draws at most 2 device pixels per
   CSS pixel and the preview quality starts at 1/2 on touch and narrow screens. Swipe and inertia
@@ -203,7 +206,7 @@ pnpm bench:reel                                                        # reel's 
   A finished export on touch waits in the export dialog for **Share** (`navigator.share` with the
   file) or **Save to device** (`lib/download.ts`). Nothing in it is a native API, so a native web
   view shell can load the same build. Its browser test is `packages/reel/test/studio-mobile.test.ts`
-  (390x844 and 820x1180 with touch events); `window.__studioViews` and `window.__studioTimeline`
+  (390x844, 844x390 and 820x1180 with touch events: taps beside compact controls, a Select and the close button in a dialog, a dialog's body swiped with its footer in view); `window.__studioViews` and `window.__studioTimeline`
   tell it where the preview's view, the timeline's clips and keyframes are.
   **Static studio.** `pnpm build:studio:static` (`apps/studio/scripts/static.ts`; `--base`, `--out`,
   paths, default the examples and the bench scenes) builds the app with `VITE_REEL_STATIC=1` and

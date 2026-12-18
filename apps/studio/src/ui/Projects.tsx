@@ -141,6 +141,7 @@ export function ProjectsDialog(props: { studio: Studio; onClose: () => void; onN
       width={fit.width}
       padding={PAD}
       bodyHeight={fit.body(460)}
+      onLayout={fit.layout}
     >
       <Box direction="column" gap={12} width={INNER}>
         <Label width={INNER} maxLines={3} color={c.mutedForeground}>{t("projectsNote")}</Label>

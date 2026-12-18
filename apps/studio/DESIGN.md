@@ -392,7 +392,7 @@ The same build lays itself out by the stage's width (`formFactor` in `model/layo
 - **The transport** keeps one row: its controls are a `HostList` that swipes sideways when they do
   not fit; the volume slider is left out on touch (the device has its own).
 - **Dialogs** are as wide as the stage on touch (`useDialogFit`), docked at the bottom by tv-ui,
-  their bodies at most 70% of the height.
+  their bodies at most 70% of the height, and every body scrolls when its panel would not fit.
 - **Insets and the keyboard:** the page asks for `viewport-fit=cover`; the safe area's insets
   (`env(safe-area-inset-*)`, read by `lib/device.ts`) pad the top bar, the tab bar and the sheet.
   The stage ends above an on-screen keyboard (from `visualViewport`), so a docked sheet and the
@@ -403,12 +403,23 @@ The same build lays itself out by the stage's width (`formFactor` in `model/layo
 Touch sizes apply where a finger is the main pointer (`(pointer: coarse)`, `TOUCH` in `theme.ts`),
 whatever the width:
 
-- **Type:** `sm` 14/20, `md` 16/24 (no zoom on focus), `lg` 20/28. **Spacing:** `xs` 12, `sm` 12,
-  `md` 16, `lg` 20, `xl` 32, so every control is at least 44px tall.
-- **Metrics:** top bar, transport and panel header 52; row 44; `icon` 44 (every `IconButton`'s
-  least size; 26 with a mouse); asset row 52 with a 40×40 thumbnail; ruler 32; track 44; code 14px
-  on 22px lines. Preview handles are 11px with a 22px catch; clip ends, keyframes and markers catch
-  a finger at 14 to 22px.
+- **Density:** compact like the desktop, a step larger: a finger's target comes from tv-ui's touch
+  reach, not from the size of what is drawn. A tap that lands on nothing pressable presses the
+  control nearest it within 12px (`TOUCH_REACH`), in the layer it lands in (a dialog's or a sheet's
+  panel included), so a 32px button with room around it takes taps over 56px. Rows that touch each
+  other keep their own 32px each. Never pad a control's box only to catch a finger.
+- **Type:** `sm` 14/20, `md` 15/20, `lg` 18/24. **Spacing:** `xs` 6, `sm` 10, `md` 14, `lg` 20,
+  `xl` 32, so a small button, tab, select and field are 20 + 2 × 6 = 32px tall: as tall as a row.
+- **Metrics:** top bar 44, transport 40, panel header 36; row 32; `icon` 32 (every `IconButton`'s
+  least size; 26 with a mouse; its glyph 60% of it); asset row 44 with a 34×34 thumbnail; ruler 26;
+  track 32; tab bar 52; code 13px on 20px lines. Preview handles are 11px with a 22px catch; clip
+  ends, keyframes and markers catch a finger at 14 to 22px.
+- **Dialogs:** a dialog's body scrolls when the panel would not fit the screen (a phone held
+  sideways, the keyboard up; `useDialogFit`'s `fits`, from the panel's and the body's layouts), so
+  its footer stays in view; a body that always scrolls keeps under 70% of the height and the room
+  the screen has.
+- **Fields:** a color field is the text field with the swatch after it, so its label lines up with
+  the other fields'.
 - **Gestures:** a finger drags a layer, a clip, a clip's end or a keyframe (with the same snapping
   as the mouse: the playhead, markers, other clips' ends); on empty timeline it scrolls, and a tap
   there seeks. Two fingers pinch to zoom and pan the preview and the timeline (`createPinch`), and
@@ -443,6 +454,7 @@ worker keeps the app shell, so it opens with no network.
   a 390x844 phone) and fix what does not match.
 - tv-ui components only; no DOM layer.
 - No scale on focus or hover; no shadows.
-- Every control a finger presses is at least 44px on touch (`metrics.icon`, `metrics.row`).
+- Under a finger, controls are compact (`metrics.row`, `metrics.icon`: 32px) and take taps within
+  12px around them (tv-ui's touch reach); never pad a box only to catch a finger.
 - Every string goes through `t()` in English and Vietnamese.
 - A new token goes in `theme.ts` for both themes and in this file.

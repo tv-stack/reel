@@ -205,6 +205,23 @@ function ColorField(props: FieldProps): Element {
   const written = () => (props.state.value === undefined ? "" : shortColor(String(parseColor(props.state.value) ?? props.state.value)));
   return (
     <Box direction="row" align="end" gap={theme.spacing.xs} width={props.width}>
+      {/* The field first, so its label lines up with the other fields' labels; the swatch beside it opens the picker. */}
+      <Input
+        label={name()}
+        size="sm"
+        width={props.width - metrics.row - theme.spacing.xs}
+        value={typed() ?? written()}
+        placeholder={t("none")}
+        onValueChange={(v) => {
+          setTyped(v);
+          if (parseColor(v)) props.onChange(v.trim());
+        }}
+        onFocusChange={(on) => {
+          if (on) return;
+          setTyped(null);
+          props.onDone();
+        }}
+      />
       <Popover
         width={metrics.picker}
         padding={0}
@@ -218,13 +235,13 @@ function ColorField(props: FieldProps): Element {
         trigger={(control) => (
           <Focusable
             ref={(n: HostNode) => void setSwatch({ node: n })}
-            width={24}
-            height={24}
+            width={metrics.row}
+            height={metrics.row}
             label={`${t("pickColor")}: ${name()}`}
             onPress={() => control.open()}
             style={fieldStyle(theme)}
           >
-            <Box x={3} y={3} width={18} height={18} color={color()} />
+            <Box x={3} y={3} width={metrics.row - 6} height={metrics.row - 6} color={color()} />
           </Focusable>
         )}
       >
@@ -237,22 +254,6 @@ function ColorField(props: FieldProps): Element {
           onValueChange={(v) => props.onChange(shortColor(String(v)))}
         />
       </Popover>
-      <Input
-        label={name()}
-        size="sm"
-        width={props.width - 24 - theme.spacing.xs}
-        value={typed() ?? written()}
-        placeholder={t("none")}
-        onValueChange={(v) => {
-          setTyped(v);
-          if (parseColor(v)) props.onChange(v.trim());
-        }}
-        onFocusChange={(on) => {
-          if (on) return;
-          setTyped(null);
-          props.onDone();
-        }}
-      />
     </Box>
   );
 }

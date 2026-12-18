@@ -64,6 +64,7 @@ export function GalleryDialog(props: { studio: Studio; onClose: () => void; onSh
       width={fit.width}
       padding={PAD}
       bodyHeight={fit.body(480)}
+      onLayout={fit.layout}
     >
       <Box direction="column" gap={12} width={INNER}>
         <Label width={INNER} maxLines={3} color={c.mutedForeground}>{t("galleryNote", { repo: `${g.repo.owner}/${g.repo.repo}` })}</Label>
@@ -189,6 +190,7 @@ export function ShareDialog(props: { studio: Studio; onClose: () => void }): Ele
       width={fit.width}
       padding={PAD}
       bodyHeight={fit.body(520)}
+      onLayout={fit.layout}
       footer={
         <>
           <Button size="sm" variant="secondary" disabled={!ok()} onPress={() => s.share.openUrl(uploadPage(s.gallery.repo))}>

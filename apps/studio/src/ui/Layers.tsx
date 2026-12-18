@@ -1,9 +1,9 @@
 // The layers of the composition, the front-most first, and its sounds. Selecting here selects on
 // the preview, the timeline and in the inspector.
 import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack, type Element } from "solid-js";
-import { Box, Focusable, HostList, useBounds, useFocus, useFocusVisible, type HostKeyEvent, type HostNode } from "@tv-ui/base";
-import { Icon, MenuButton, useTheme, type TreeViewItem } from "@tv-ui/component";
-import { eye, eyeOff, trash2 } from "@tv-ui/component/icons";
+import { Box, createMenuTrigger, Focusable, HostList, useBounds, useFocus, useFocusVisible, type HostKeyEvent, type HostNode } from "@tv-ui/base";
+import { Icon, Menu, useTheme, type TreeViewItem } from "@tv-ui/component";
+import { chevronDown, chevronRight, eye, eyeOff, plus, trash2 } from "@tv-ui/component/icons";
 import { scrollBar } from "@tv-ui/component/scroll-bar";
 import { edgeIndex, edgeKey, flattenTree, treeNodeLabel, type TreeRow } from "@tv-ui/core";
 import { t } from "../i18n/index.ts";
@@ -18,6 +18,9 @@ import { iconOf } from "./Timeline.tsx";
 
 const TRAILING_W = TOUCH ? metrics.icon + 4 : 28;
 const EYE_SIZE = TOUCH ? metrics.icon : 24;
+/** A row's small glyphs (the expand mark, the kind), and the expand mark's catch from the row's indent. */
+const GLYPH = TOUCH ? 14 : 12;
+const EXPAND_CATCH = TOUCH ? 26 : 18;
 
 /** A row's `icon` carries its kind, so a row is drawn from its item alone. */
 const rowOf = (item: Item): TreeViewItem => ({ value: item.key, label: item.node.label, icon: item.kind, ...(item.children.length ? { items: item.children.toReversed().map(rowOf) } : {}) });
@@ -119,13 +122,16 @@ export function Layers(props: { studio: Studio; width: number; height: number; h
     s.addNode(kind, { ...at, ...look }, name, t("edit_add", { name }));
   };
 
+  // The add button's menu: a text, a box or a sequence.
+  const addMenu = createMenuTrigger();
   return (
     <Box width={props.width} height={props.height} color={c.surface}>
       <Header title={t("layers")} width={props.width} lead={props.header}>
         <IconButton icon={trash2} label={t("deleteLayer")} shortcut="Del" disabled={!s.selected()} onPress={() => removeSelected(s)} />
-        <MenuButton
-          size="sm"
-          variant="ghost"
+        <IconButton icon={plus} label={t("addLayer")} ref={(n: HostNode) => addMenu.button.ref(n)} onPress={() => addMenu.show()} />
+        <Menu
+          {...addMenu.menu}
+          onClose={addMenu.close}
           label={t("addLayer")}
           placement="bottom-end"
           items={[
@@ -133,9 +139,7 @@ export function Layers(props: { studio: Studio; width: number; height: number; h
             { label: t("addBox"), onSelect: () => add("view") },
             { label: t("addSequence"), onSelect: () => add("sequence") },
           ]}
-        >
-          +
-        </MenuButton>
+        />
       </Header>
       <Box y={HEADER} width={props.width} height={props.height - HEADER} clip>
         <Show when={flat().length} fallback={<Note text={s.loading() ? t("loading") : t("noLayers")} width={props.width} />}>
@@ -255,7 +259,7 @@ function LayerRow(props: {
           })}
           onPointerDown={(e) => {
             held.onPointerDown(e);
-            if (props.row.hasChildren && e.x >= left() - 4 && e.x <= left() + 18) {
+            if (props.row.hasChildren && e.x >= left() - 4 && e.x <= left() + EXPAND_CATCH) {
               props.onToggleExpand();
               return true;
             }
@@ -281,12 +285,14 @@ function LayerRow(props: {
         >
           <Box width={mainWidth()} height={ROW}>
             <Show when={props.row.hasChildren}>
-              <Label x={left()} y={textY()} color={ink()}>{props.row.expanded ? "–" : "+"}</Label>
+              <Box x={left() - 2} y={Math.round((ROW - GLYPH) / 2)}>
+                <Icon icon={props.row.expanded ? chevronDown : chevronRight} size={GLYPH} color={ink()} />
+              </Box>
             </Show>
-            <Box x={left() + 14} y={Math.round((ROW - 12) / 2)}>
-              <Icon icon={iconOf(props.row.item.icon as Clip["kind"])} size={12} color={iconInk()} />
+            <Box x={left() + GLYPH + 2} y={Math.round((ROW - GLYPH) / 2)}>
+              <Icon icon={iconOf(props.row.item.icon as Clip["kind"])} size={GLYPH} color={iconInk()} />
             </Box>
-            <Label x={left() + 32} y={textY()} width={Math.max(20, mainWidth() - left() - 32 - 4)} color={ink()}>
+            <Label x={left() + 2 * GLYPH + 8} y={textY()} width={Math.max(20, mainWidth() - left() - 2 * GLYPH - 12)} color={ink()}>
               {props.row.item.label}
             </Label>
           </Box>

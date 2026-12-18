@@ -267,7 +267,8 @@ The studio works on a phone or a tablet in its browser, with the same projects a
   outside the preview, swipes scroll as always; drag clips, their ends and keyframes, which snap to the playhead, markers
   and other clips; swipe lists, panels and code to scroll. A long press on a layer (in the preview,
   the layers or the timeline) opens its menu: show or hide, split, show in the code, delete, and on
-  the timeline lock and mute its track. Every control is at least 44 px for a finger.
+  the timeline lock and mute its track. Controls stay compact, and a tap just beside a small one
+  (within 12 px) still presses it. A dialog taller than the screen scrolls, and its buttons stay in view.
 - When the keyboard opens, the studio fits above it, so the field you type in stays in view.
 - The preview starts at 1/2 quality on a phone or a tablet; switch to Full in the transport.
 - A finished export waits in the export dialog: **Share** hands it to another app (or the photos

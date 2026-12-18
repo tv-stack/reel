@@ -326,7 +326,13 @@ export function createStudio(o: StudioOptions) {
     try {
       opened = await o.openPlayer(info.url, info.version, {
         onFrame(bitmap, at) {
-          if (stale() && !shown) return bitmap.close();
+          if (stale() && !shown) {
+            // Another composition opened before this one drew: let the wait for its first frame
+            // end, so this load (and a create or import waiting on it) finishes.
+            first?.();
+            first = null;
+            return bitmap.close();
+          }
           if (player !== opened && shown) return bitmap.close();
           if (!shown) {
             shown = true;
@@ -341,10 +347,9 @@ export function createStudio(o: StudioOptions) {
           first = null;
         },
         onError(problem) {
-          if (!stale()) {
-            void reportError(info.id, problem);
-            first?.();
-          }
+          if (!stale()) void reportError(info.id, problem);
+          first?.();
+          first = null;
         },
       }, { scale: previewQuality.now(), ...triedProps() });
       if (stale()) return opened.close();

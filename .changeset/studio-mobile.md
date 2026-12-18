@@ -11,4 +11,5 @@ with snapping, swipe scrolling with inertia, a layout that stays above the on-sc
 inside the safe area, 1/2 preview quality and a capped pixel ratio. Exports on a phone are shared
 through the system's share sheet or saved to the device. The online studio is an installable web
 app (manifest, icons, an app shell kept for offline use). The Gallery dialog now closes once Open a
-copy has loaded the project.
+copy has loaded the project, and a new project's dialog closes even when another composition is
+opened before the new one has drawn.

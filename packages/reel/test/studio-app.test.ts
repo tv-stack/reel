@@ -448,6 +448,7 @@ describe.skipIf(!ready)("the studio app", { timeout: 90_000 }, () => {
     await until("new scene.ts written on disk", () => existsSync(join(dir, "fresh-intro/scene.ts")));
     await inPage("the new project opened and rendered", '__studio.current()?.name.endsWith("fresh-intro/scene.ts") && __studio.index()?.all.some((i) => i.node.label === "title")');
     expect(readFileSync(join(dir, "fresh-intro/scene.ts"), "utf8")).toContain("Fresh Intro");
+    await inPage("the dialog closed", '!__studioPlace("Create project")');
   });
 
   it("imports pasted AI-generated code via the dialog and handles invalid code without crashing", async () => {
@@ -486,9 +487,11 @@ export default defineComposition({
     await until("ai-demo scene.ts written", () => existsSync(join(dir, "ai-demo/scene.ts")));
     await inPage("imported scene rendered", '__studio.current()?.name.endsWith("ai-demo/scene.ts") && __studio.index()?.all.some((i) => i.node.label === "hero")');
     expect(readFileSync(join(dir, "ai-demo/scene.ts"), "utf8")).toContain("Imported AI Scene");
-    // Switch back to the original composition for cleanliness.
+    // Switch back to the original composition for cleanliness, at once: a composition opened
+    // before the new one has drawn must not leave the dialog waiting for it.
     await page.evaluate('__studio.open("0")');
     await inPage("original scene back", '__studio.currentId() === "0" && __studio.index()');
+    await inPage("the dialog closed", '!__studioPlace("Import & open")');
   });
 
   it("edits an input prop live and saves it, inserts a preset and undoes it, and copies the Ask AI prompt", async () => {
@@ -599,12 +602,7 @@ export default defineComposition({
       await mouse("mouseMoved", pillX, pillY + i * 20, 1);
       await wait(16);
     }
-    // A slow runner draws the panel a few frames behind the mouse: let go once it has followed it,
-    // so the release lands on the pill.
-    await inPage("the panel under the mouse", `__studioPlace("Close")?.y >= ${closeBtn.y + 340}`, 5_000);
-    // And holds still there for a moment before the release: let go while the runner is still
-    // working through the moves, the panel sprang back on CI.
-    await wait(600);
+    await wait(100);
     const beforeRelease = await page.evaluate<{ y: number }>('__studioPlace("Close")');
     await mouse("mouseReleased", pillX, pillY + 360);
     // Mid-flight (60ms into the 220ms fall) the dialog is still mounted and lower than where it was
@@ -612,7 +610,7 @@ export default defineComposition({
     // counts (a toast's "Close" on the right is not it), and the fall is not checked.
     await wait(60);
     const midFall = await page.evaluate<{ x: number; y: number } | null>('(() => { const r = __studioPlace("Close"); return r && r.x < 1000 ? r : null; })()');
-    if (midFall) console.log("DIAG", JSON.stringify({ closeBtn, beforeRelease, midFall }));
+    if (midFall) expect(midFall.y).toBeGreaterThan(beforeRelease.y);
     await inPage("shortcuts dialog closed by drag", `!(${dialogOpenExpr})`);
   });
 

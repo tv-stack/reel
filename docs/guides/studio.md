@@ -225,7 +225,8 @@ about it and a thumbnail; **Open a copy** pulls it as above.
 The studio also runs as a static site, with no `reel studio` behind it
 (`pnpm build:studio:static` builds it). Everything above works there on projects the browser keeps:
 
-- **Projects** in the top bar lists them: open, rename, download as a zip, delete. Start one from a
+- **Projects** in the top bar lists them: open, rename, download as a zip, delete. With no project
+  open it opens on its own, once; closed, it stays closed when you switch the language or the theme. Start one from a
   template, from pasted code (an AI chat's answer), from a zip, or as a copy of an example. In a
   browser with the File System Access API, **Open folder** edits a folder on your computer in place
   (the browser asks for access); other browsers do not show it. A project is `scene.ts` with its JSON files and `public/` assets,

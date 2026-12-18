@@ -165,7 +165,10 @@ pnpm bench:reel                                                        # reel's 
   code pane's caret selecting the layer of its line without taking the focus (`itemAtLine`); tv-ui's tokens are in `themes`, the studio's own (`canvas`,
   `frame`, `hairline`, `accent`, `selection`, ...) in `looks`, read with `useLook()`, and the sizes, cursors, bordered field and color picker frame (`metrics`, `cursors`, `fieldStyle`, `pickerFrame`: a picker in a popover draws the frame itself, since a child with a fill covers the popover's inset border) all in `src/theme.ts`; `apps/studio/DESIGN.md` is the design system's specification. Rules of
   the app: tv-ui components only (no DOM layer), no scale on focus, colors from the theme, every
-  string through `t()` in both languages, and no signal written while a component is set up.
+  string through `t()` in both languages, no signal written while a component is set up, and
+  nothing that runs once per visit kept in a component's own state: a theme or language switch draws
+  the whole app again (`<Show keyed>` in `main.tsx`), so the Projects dialog that opens when there is
+  no project is remembered per studio outside `Shell` (`offered` in `ui/Shell.tsx`).
   Anything added follows Studio's own style exactly (`apps/studio/DESIGN.md`, "Rules") and never
   falls back to a tv-ui default where Studio differs: radius 0 (tv-ui caps round shapes at
   `radius.full`, so its pills, knobs, thumbs and dots are square too), 1px borders, hover changes

@@ -163,7 +163,7 @@ pnpm bench:reel                                                        # reel's 
   `MONO` for timecodes, numbers and code, keyframe tracks under a layer's timeline row (diamonds
   that drag, a curve editor in the inspector; `model/keyframes.ts`, `ui/Keyframes.tsx`), and the
   code pane's caret selecting the layer of its line without taking the focus (`itemAtLine`); tv-ui's tokens are in `themes`, the studio's own (`canvas`,
-  `frame`, `hairline`, `accent`, `selection`, ...) in `looks`, read with `useLook()`, and the sizes, cursors and bordered field (`metrics`, `cursors`, `fieldStyle`) all in `src/theme.ts`; `apps/studio/DESIGN.md` is the design system's specification. Rules of
+  `frame`, `hairline`, `accent`, `selection`, ...) in `looks`, read with `useLook()`, and the sizes, cursors, bordered field and color picker frame (`metrics`, `cursors`, `fieldStyle`, `pickerFrame`: a picker in a popover draws the frame itself, since a child with a fill covers the popover's inset border) all in `src/theme.ts`; `apps/studio/DESIGN.md` is the design system's specification. Rules of
   the app: tv-ui components only (no DOM layer), no scale on focus, colors from the theme, every
   string through `t()` in both languages, and no signal written while a component is set up.
   Anything added follows Studio's own style exactly (`apps/studio/DESIGN.md`, "Rules") and never

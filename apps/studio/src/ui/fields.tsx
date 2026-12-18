@@ -7,7 +7,7 @@ import { numberScrub } from "@tv-ui/component/number-input/scrub";
 import { propName, t, type MessageKey } from "../i18n/index.ts";
 import { lazyComponent } from "../lib/lazy.tsx";
 import { parseColor, shortColor, type FieldSpec, type FieldState } from "../model/props.ts";
-import { fieldStyle, metrics, MONO } from "../theme.ts";
+import { fieldStyle, metrics, MONO, pickerFrame, useLook } from "../theme.ts";
 import { Label } from "./parts.tsx";
 
 export interface FieldProps {
@@ -195,7 +195,7 @@ const LazyColorPicker = lazyComponent(async () => ({ default: (await import("@tv
 
 function ColorField(props: FieldProps): Element {
   const theme = useTheme();
-  const c = theme.colors;
+  const look = useLook();
   // A mouse press opens the picker before it focuses the swatch, so the swatch is named as the anchor.
   const [swatch, setSwatch] = createSignal<{ node: HostNode } | null>(null, { ownedWrite: true });
   const name = () => props.state.spec.label ?? propName(props.state.spec.prop);
@@ -206,7 +206,7 @@ function ColorField(props: FieldProps): Element {
   return (
     <Box direction="row" align="end" gap={theme.spacing.xs} width={props.width}>
       <Popover
-        width={264}
+        width={metrics.picker}
         padding={0}
         side="left"
         align="start"
@@ -231,9 +231,8 @@ function ColorField(props: FieldProps): Element {
         <LazyColorPicker
           size="sm"
           showInput={false}
-          width={262}
+          {...pickerFrame(theme, look)}
           value={color()}
-          border={{ width: 0, color: c.border }}
           swatches={["#ffffffff", "#000000ff", "#fb923cff", "#60a5faff", "#4ade80ff", "#f87171ff"]}
           onValueChange={(v) => props.onChange(shortColor(String(v)))}
         />

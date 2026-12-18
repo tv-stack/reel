@@ -5,6 +5,7 @@ import { Box, Focusable, HostList, useActiveNode, useFocus, useViewport, type Co
 import { Button, ColorPicker, Dialog, Input, NumberInput, Popover, Progress, Select, Tabs, ThemeProvider, useTheme } from "@tv-ui/component";
 import { tabsIndicator } from "@tv-ui/component/tabs/indicator";
 import { dragToClose } from "@tv-ui/component/dialog/drag";
+import { dialogResize } from "@tv-ui/component/dialog/resize";
 import { ApiError } from "../api/client.ts";
 import type { ExportKind, ExportQuality, ProjectTemplate, RenderJob, RenderRequest } from "../api/types.ts";
 import { t, type MessageKey } from "../i18n/index.ts";
@@ -259,6 +260,8 @@ export function NewProjectDialog(props: { studio: Studio; onClose: () => void; /
       title={t("newProjectTitle")}
       titleAlign="center"
       drag={dragToClose({ pointer: true, label: t("close") })}
+      // Its height changes with its tab or its list: eased on the theme's motion, not a jump.
+      resize={dialogResize()}
       closeLabel={t("close")}
       width={NEW_WIDTH}
       padding={PAD}
@@ -606,6 +609,8 @@ export function ExportDialog(props: { studio: Studio; onClose: () => void }): El
       title={t("exportTitle")}
       titleAlign="center"
       drag={dragToClose({ pointer: true, label: t("close") })}
+      // Its height changes with its tab or its list: eased on the theme's motion, not a jump.
+      resize={dialogResize()}
       closeLabel={t("close")}
       width={fit.width}
       padding={PAD}
@@ -802,6 +807,8 @@ export function ProblemsDialog(props: { studio: Studio; onClose: () => void }): 
       title={t("problemsTitle")}
       titleAlign="center"
       drag={dragToClose({ pointer: true, label: t("close") })}
+      // Its height changes with its tab or its list: eased on the theme's motion, not a jump.
+      resize={dialogResize()}
       closeLabel={t("close")}
       width={W}
       padding={PAD}

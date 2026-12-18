@@ -106,7 +106,7 @@ export function AssetThumb(props: { kind: Asset["kind"]; url: string | null; nam
             height={props.size - 2 * LINE}
             src={src()}
             fit="cover"
-            radius={0}
+            radius={theme.radius.sm}
             color={c.muted}
             alt={t("thumbnailOf", { name: props.name })}
             fallback={icon()}

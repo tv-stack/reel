@@ -93,7 +93,7 @@ export function GalleryDialog(props: { studio: Studio; onClose: () => void; onSh
                         style={{ radius: theme.radius.sm, color: CLEAR, alpha: 1, $hover: { color: c.muted }, $focus: { color: c.focus }, $disabled: { alpha: 0.4 } }}
                       >
                         <Box width={THUMB.width + 2 * LINE} height={THUMB.height + 2 * LINE} color={c.muted} border={{ width: LINE, color: look.frame }} clip>
-                          <Image x={LINE} y={LINE} width={THUMB.width} height={THUMB.height} src={g.thumbnail(e())} fit="cover" radius={0} color={c.muted} alt={e().title} />
+                          <Image x={LINE} y={LINE} width={THUMB.width} height={THUMB.height} src={g.thumbnail(e())} fit="cover" radius={theme.radius.sm} color={c.muted} alt={e().title} />
                         </Box>
                         <Box width={text} direction="column" gap={3}>
                           <Label width={text} color={c.foreground}>{e().title}</Label>
@@ -220,7 +220,7 @@ export function ShareDialog(props: { studio: Studio; onClose: () => void }): Ele
         <Input size="sm" width={INNER - 14} label={t("entryDescription")} value={form().description} error={error("description")} onValueChange={set("description")} />
         <HostList orientation="horizontal" scroll="none" gap={12} align="start">
           <Box width={THUMB.width + 2 * LINE} height={THUMB.height + 2 * LINE} color={c.muted} border={{ width: LINE, color: look.frame }} clip>
-            <Show when={thumb()}>{(shot) => <Image x={LINE} y={LINE} width={THUMB.width} height={THUMB.height} src={shot().url} fit="cover" radius={0} color={c.muted} alt={t("shareThumb")} />}</Show>
+            <Show when={thumb()}>{(shot) => <Image x={LINE} y={LINE} width={THUMB.width} height={THUMB.height} src={shot().url} fit="cover" radius={theme.radius.sm} color={c.muted} alt={t("shareThumb")} />}</Show>
           </Box>
           <Box direction="column" gap={6} width={INNER - 14 - THUMB.width - 2 * LINE - 12}>
             <Label width={INNER - 14 - THUMB.width - 2 * LINE - 12} maxLines={3} color={c.mutedForeground}>

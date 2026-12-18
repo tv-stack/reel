@@ -39,7 +39,7 @@ export function layerEntries(s: Studio, key: string, onCode: () => void): MenuEn
         onCode();
       },
     });
-  if (!s.isItemLocked(key)) entries.push({ label: t("deleteLayer"), onSelect: () => removeSelected(s) });
+  if (!s.isItemLocked(key)) entries.push({ label: t("deleteLayer"), destructive: true, onSelect: () => removeSelected(s) });
   return entries;
 }
 

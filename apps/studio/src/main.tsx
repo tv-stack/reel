@@ -13,6 +13,7 @@ import { liveTexture } from "@tv-ui/adapter-tvstack/live-texture";
 import { liveViewport } from "@tv-ui/adapter-tvstack/live-viewport";
 import { motion } from "@tv-ui/adapter-tvstack/motion";
 import { overlay } from "@tv-ui/adapter-tvstack/overlay";
+import { pointerTarget } from "@tv-ui/adapter-tvstack/pointer-target";
 import { rightClick } from "@tv-ui/adapter-tvstack/right-click";
 import { createEffect, Show } from "solid-js";
 import { createApi } from "./api/client.ts";
@@ -86,7 +87,7 @@ async function boot(): Promise<void> {
     startTvStack({
       theme: themes[themeName.now()],
       stage: studioStage(),
-      add: [overlay, image, motion, clipboard, rightClick, desktop, liveViewport, liveTexture],
+      add: [overlay, image, motion, clipboard, rightClick, desktop, pointerTarget, liveViewport, liveTexture],
       // A mouse drags layers and clips, not lists; on a touch screen a swipe scrolls the list under
       // it and glides on, as a web page does (tv-ui's dragScroll and touch).
       off: HAS_TOUCH ? [] : ["dragScroll", "touch"],
@@ -146,6 +147,9 @@ async function boot(): Promise<void> {
   });
 
   await started;
+  // The installed app's shell is kept for offline use only now, so a first visit's slow network
+  // fetches the studio's own files first.
+  browser?.keepShell();
 }
 
 void boot();

@@ -576,11 +576,11 @@ test("code pane soft-wraps long lines with blank continuation gutters, accurate 
   expect(updatedFirstLine).toContain("!");
   expect(updatedFirstLine.startsWith("!")).toBe(false);
 
-  // CodePane scrollbar is 6px thin with rounded pill thumb and color-only hover.
+  // CodePane scrollbar is 6px thin with a square thumb (radius.full, 0 in the studio) and color-only hover.
   const scrollbar = labeled(root, "Scroll the code");
   expect(scrollbar.get("width")).toBe(6);
   expect(scrollbar.get("style")).toMatchObject({
-    radius: 3,
+    radius: 0,
     color: themes.dark.scrollBar!.thumb,
     $hover: { color: themes.dark.scrollBar!.thumbActive },
   });

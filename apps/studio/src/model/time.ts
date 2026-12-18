@@ -208,3 +208,18 @@ export function splitAudioProps(
   };
   return { first, second };
 }
+
+/**
+ * Where a marker's popup goes in the timeline's lane (`left` to `right`, `top` the ruler's bottom
+ * edge, `bottom` the pane's): under the ruler, so the ruler and the marker's flag stay in sight,
+ * beside the marker's line (`markerX`), on its right or else its left, the side that leaves the
+ * playhead (`playX`) uncovered first. When neither side has room (a phone), it spans what it can at
+ * the pane's bottom, away from the flags at the top.
+ */
+export function markerPopupPlace(o: { left: number; right: number; top: number; bottom: number; markerX: number; playX: number; width: number; height: number; gap: number }): { x: number; y: number } {
+  const sides = [o.markerX + o.gap, o.markerX - o.gap - o.width].filter((x) => x >= o.left && x + o.width <= o.right);
+  const clear = sides.find((x) => o.playX < x || o.playX > x + o.width);
+  const x = clear ?? sides[0];
+  if (x !== undefined) return { x, y: o.top + o.gap };
+  return { x: Math.max(o.left, Math.min(o.markerX - o.width / 2, o.right - o.width)), y: Math.max(o.top + o.gap, o.bottom - o.gap - o.height) };
+}

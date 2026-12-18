@@ -578,14 +578,17 @@ export default defineComposition({
     await wait(500);
     expect(await page.evaluate<boolean>(dialogOpenExpr)).toBe(true);
     // Dragging past the threshold (280px) plays the slide-down exit animation before unmounting.
+    // The drag goes well past it (360px): a slow runner coalesces moves, and a release right at
+    // the threshold can spring back.
     await mouse("mouseMoved", pillX, pillY);
     await mouse("mousePressed", pillX, pillY, 1);
-    for (let i = 1; i <= 14; i++) {
+    for (let i = 1; i <= 18; i++) {
       await mouse("mouseMoved", pillX, pillY + i * 20, 1);
       await wait(16);
     }
+    await wait(100);
     const beforeRelease = await page.evaluate<{ y: number }>('__studioPlace("Close")');
-    await mouse("mouseReleased", pillX, pillY + 280);
+    await mouse("mouseReleased", pillX, pillY + 360);
     // Mid-flight (60ms into the 220ms fall): dialog is still mounted and visibly sliding further down.
     await wait(60);
     const midFall = await page.evaluate<{ y: number } | null>('__studioPlace("Close")');

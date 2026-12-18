@@ -187,6 +187,33 @@ Chất lượng là **Thấp**, **Vừa**, **Cao** (mặc định; khoảng 8 Mb
 vậy: `reel render scene.ts -o out/video.webm` (hoặc `.gif`, hoặc một thư mục cho khung PNG); xem
 [Rendering](rendering.md).
 
+## Từ GitHub, và thư viện
+
+**Dự án mới → Từ GitHub** lấy một dự án từ một kho công khai: dán địa chỉ của kho, của một thư mục
+trong đó (`https://github.com/<owner>/<repo>/tree/main/my-video`) hoặc của tệp `scene.ts` của nó
+(`/blob/...`). Studio chép `scene.ts` (hoặc `scene.tsx`) của thư mục, các tệp mã và JSON khác và các
+tệp trong `public/` vào một dự án mới rồi mở nó; `node_modules`, `out`, tệp ẩn và dự án khác trong
+thư mục con thì không. Việc này chạy được trong `reel studio` (một thư mục mới) và trong studio trực
+tuyến (một dự án trong trình duyệt). Không cần đăng nhập: GitHub cho 60 lần gọi API mỗi giờ khi chưa
+đăng nhập, mỗi lần nhập dùng một hoặc hai lần (các tệp lấy từ máy chủ raw, không bị giới hạn này);
+khi hết, hộp thoại sẽ báo lúc nào thử lại được.
+
+**Thư viện** ở thanh trên liệt kê các dự án mọi người chia sẻ, từ kho thư viện (mặc định
+`tv-stack/reel-gallery`; kho khác bằng `?gallery=owner/repo` trong địa chỉ của studio). Mỗi mục chỉ
+là một liên kết tới kho của chính tác giả, kèm tiêu đề, tác giả, một dòng mô tả và ảnh thu nhỏ;
+**Mở một bản sao** lấy nó về như trên.
+
+**Chia sẻ lên thư viện** (trong Thư viện) thêm dự án của bạn qua ba bước:
+
+1. Đưa dự án lên một kho công khai của bạn: **Tải dự án** cho thư mục của nó dạng zip có README;
+   tạo một kho (**Tạo kho**) rồi đẩy hoặc tải các tệp lên.
+2. Mô tả: tiêu đề, tên người dùng GitHub, mô tả ngắn và địa chỉ kho. Ảnh thu nhỏ là khung hình ở
+   đầu phát (640×360, tối đa 200 KB; **Dùng khung hình hiện tại** để chụp lại).
+3. **Tải tệp của mục** cho `<slug>.json` và `<slug>.jpg`; **Mở trang tải lên** mở trang tải lên của
+   thư viện trên GitHub, nơi bạn thả cả hai tệp: GitHub tạo bản fork và mở pull request. Phần kiểm
+   tra của thư viện đọc mục, kiểm tra ảnh thu nhỏ, tải kho của bạn và render một khung hình của cảnh
+   trước khi ai đó gộp nó. Studio không bao giờ giữ token.
+
 ## Studio trực tuyến
 
 Studio cũng chạy như một trang tĩnh, không cần `reel studio` phía sau (`pnpm build:studio:static`

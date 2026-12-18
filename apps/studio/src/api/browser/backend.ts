@@ -16,7 +16,7 @@ import type { Asset, CompositionInfo, ReelProblem, StudioEvent } from "../types.
 import { compile, ROOT, type Build, type BuildKind, type CompileOptions } from "./compiler.ts";
 import { vfs } from "./shims/vfs.ts";
 import { isTextFile, safePath, type FileRecord, type ProjectRecord, type ProjectStore } from "./store.ts";
-import { readZip, writeZip } from "./zip.ts";
+import { readZip, writeZip } from "../../lib/zip.ts";
 
 /** What the backend loads before its first bundle or parse: the bundler, and the parser's binding. */
 export interface Tools extends CompileOptions {
@@ -389,7 +389,9 @@ export function createBrowserBackend(o: BrowserBackendOptions) {
       throw apiError(e);
     }
     if ((await names()).has(request.name.trim().toLowerCase())) throw new ApiError("project-exists", `a project is already called ${request.name.trim()}`, 409);
-    return addProject(request.name.trim(), prepared.entryName, [{ path: prepared.entryName, data: prepared.code }]);
+    const base = `/projects/${folderName(request.name)}/`;
+    const others = prepared.files.map((f) => ({ path: f.path.slice(base.length), data: f.text }));
+    return addProject(request.name.trim(), prepared.entryName, [...others, { path: prepared.entryName, data: prepared.code }]);
   }
 
   const projects = {

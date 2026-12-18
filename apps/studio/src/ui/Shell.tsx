@@ -32,6 +32,9 @@ const NewProjectDialog = lazyComponent(async () => ({ default: (await loadDialog
 const ExportDialog = lazyComponent(async () => ({ default: (await loadDialogs()).ExportDialog }));
 const ProblemsDialog = lazyComponent(async () => ({ default: (await loadDialogs()).ProblemsDialog }));
 const ShortcutsDialog = lazyComponent(async () => ({ default: (await loadDialogs()).ShortcutsDialog }));
+const loadGallery = () => import("./Gallery.tsx");
+const GalleryDialog = lazyComponent(async () => ({ default: (await loadGallery()).GalleryDialog }));
+const ShareDialog = lazyComponent(async () => ({ default: (await loadGallery()).ShareDialog }));
 const ProjectsDialog = lazyComponent(async () => ({ default: (await import("./Projects.tsx")).ProjectsDialog }));
 const QuestionDialog = lazyComponent(async () => ({ default: (await loadDialogs()).QuestionDialog }));
 
@@ -342,8 +345,14 @@ export function Shell(props: { studio: Studio; screen: Screen }): Element {
           }
         />
       </Show>
-      <Show when={dialog() === "new-project" || dialog() === "import-code" ? dialog() : null} keyed>
-        {(d) => <NewProjectDialog studio={s} mode={d === "import-code" ? "code" : "template"} onClose={() => setDialog(null)} />}
+      <Show when={dialog() === "new-project" || dialog() === "import-code" || dialog() === "import-github" ? dialog() : null} keyed>
+        {(d) => <NewProjectDialog studio={s} mode={d === "import-code" ? "code" : d === "import-github" ? "github" : "template"} onClose={() => setDialog(null)} />}
+      </Show>
+      <Show when={dialog() === "gallery"}>
+        <GalleryDialog studio={s} onClose={() => setDialog(null)} onShare={() => setDialog("share")} />
+      </Show>
+      <Show when={dialog() === "share"}>
+        <ShareDialog studio={s} onClose={() => setDialog(null)} />
       </Show>
       <Show when={dialog() === "export"}>
         <ExportDialog studio={s} onClose={() => setDialog(null)} />

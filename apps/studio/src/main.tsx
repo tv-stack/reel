@@ -22,6 +22,7 @@ import { createAudioEngine } from "./player/audio.ts";
 import { openPlayer } from "./player/bridge.ts";
 import { createScreen } from "./player/screen.ts";
 import { createStudio } from "./studio.ts";
+import { download } from "./lib/download.ts";
 import { themeName, themes } from "./theme.ts";
 import { uploadFiles } from "./ui/Assets.tsx";
 import { Shell } from "./ui/Shell.tsx";
@@ -68,7 +69,10 @@ async function boot(): Promise<void> {
     show: screen.show,
     audio: createAudioEngine(),
     local: !demo,
-    ...(browser ? { projects: browser.projects, download: browser.download } : {}),
+    download,
+    ...(browser ? { projects: browser.projects } : {}),
+    // The gallery's repository: `?gallery=owner/repo` (or `owner/repo#branch`), else the default.
+    ...(new URLSearchParams(location.search).get("gallery") ? { gallery: new URLSearchParams(location.search).get("gallery")! } : {}),
   });
 
   // Start loading the composition & player iframe in parallel with the web font, language chunk and WebGL stage.

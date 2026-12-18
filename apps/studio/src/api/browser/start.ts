@@ -1,6 +1,7 @@
 // Starts the browser backend in the static studio: the store (IndexedDB, else memory), the bundler
 // loaded on first use, the export runner, the answers to the service worker's questions, and the
 // examples of the site's manifest (`compositions.json`), which a project can be copied from.
+import { download } from "../../lib/download.ts";
 import { baseName } from "../../model/export.ts";
 import type { ProjectsApi } from "../projects.ts";
 import { loadManifest } from "../static.ts";
@@ -10,19 +11,6 @@ import type { BrowserStudio } from "./boot.ts";
 import { createExporter } from "./export.ts";
 import { indexedDbStore, memoryStore } from "./store.ts";
 import { loadTools } from "./tools.ts";
-
-/** Hands a file to the user: a download. */
-export function download(name: string, blob: Blob): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.rel = "noopener";
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
 
 export async function startBrowserStudio(base: string, manifestUrl: string): Promise<BrowserStudio> {
   const store = await indexedDbStore().catch(() => memoryStore());

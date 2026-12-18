@@ -15,7 +15,7 @@ import { splitFrames } from "../../../../../packages/reel/src/shared/segments.ts
 import { ApiError } from "../client.ts";
 import type { ExportKind, RenderJob, RenderRequest } from "../types.ts";
 import type { Build } from "./compiler.ts";
-import { writeZip } from "./zip.ts";
+import { writeZip } from "../../lib/zip.ts";
 
 /** What an export needs of its project. */
 export interface ExportOptions {

@@ -344,6 +344,10 @@ export async function startPreview(o: PreviewOptions): Promise<Preview> {
       }
       mkdirSync(prepared.dir, { recursive: true });
       try {
+        for (const file of prepared.files) {
+          mkdirSync(dirname(file.path), { recursive: true });
+          writeManagedFile(file.path, file.text);
+        }
         writeManagedFile(prepared.entry, prepared.code);
         let b;
         try {

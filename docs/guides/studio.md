@@ -188,6 +188,34 @@ In the [online studio](#the-online-studio) the file downloads when the export en
 are on the command line: `reel render scene.ts -o out/video.webm` (or `.gif`, or a folder for PNG
 frames); see [Rendering](rendering.md).
 
+## From GitHub, and the gallery
+
+**New project → From GitHub** pulls a project from a public repository: paste the address of the
+repository, of a folder in it (`https://github.com/<owner>/<repo>/tree/main/my-video`) or of its
+`scene.ts` (`/blob/...`). The studio copies the folder's `scene.ts` (or `scene.tsx`), its other code
+and JSON files and its `public/` files into a new project and opens it; `node_modules`, `out` and
+hidden files stay out, and so does another project in a subfolder. It works in `reel studio` (a
+new folder) and in the online studio (a browser project). No sign-in is needed: GitHub allows 60
+of its API calls an hour without one, and an import takes one or two (the files come from the raw
+host, which has no such limit); when they run out the dialog says when to try again.
+
+**Gallery** in the top bar lists the projects people share, from the gallery repository
+(`tv-stack/reel-gallery` by default; another one with `?gallery=owner/repo` in the studio's
+address). An entry is only a link to the author's own repository, with a title, the author, a line
+about it and a thumbnail; **Open a copy** pulls it as above.
+
+**Share to gallery** (in the Gallery) adds yours in three steps:
+
+1. Put the project in a public repository of your own: **Download project** gives its folder as a
+   zip with a README; create a repository (**Create a repository**) and push or upload the files.
+2. Describe it: title, your GitHub user name, a short description and the repository's address.
+   The thumbnail is the frame at the playhead (640×360, at most 200 KB; **Use the current frame**
+   takes it again).
+3. **Download entry files** gives `<slug>.json` and `<slug>.jpg`; **Open the upload page** opens the
+   gallery's upload page on GitHub, where you drop both: GitHub makes a fork and opens a pull
+   request. The gallery's checks read the entry, check the thumbnail, fetch your repository and
+   render a frame of its scene before anyone merges it. The studio never holds a token.
+
 ## The online studio
 
 The studio also runs as a static site, with no `reel studio` behind it

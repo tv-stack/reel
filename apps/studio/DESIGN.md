@@ -215,6 +215,22 @@ bar and **Stop**; Export is disabled while a job runs. In the static studio, a m
 note says the file downloads when the export ends, and, for Video and WebM in a browser without
 WebCodecs, a `warning` line says so before anything starts.
 
+## From GitHub, the gallery and sharing
+
+**New project** has a third tab, **From GitHub**: a muted note and one sm `Input` for the address
+(an inline error while it is not a GitHub address); the primary button reads **Import from GitHub**
+and **Importing…** while it runs, and a failure shows in the dialog's error box (the hourly limit
+says when it resets). A ghost **Gallery** button in the top bar (in both studios) opens a 640-wide
+dialog: a muted note naming the gallery repository, a primary **Share to gallery**, a `frame` line,
+then one `Focusable` row per entry with a 160×90 thumbnail in a 1px `frame` box, the title, a muted
+"by author" line and the description (Importing… while it opens; a `warning` line under the row
+when it fails). **Share to the gallery** is the same dialog shape with three numbered steps, each a
+foreground title and a muted note: secondary **Download project** and **Create a repository**;
+Title and GitHub user name side by side, the repository address and the description full width,
+the 160×90 thumbnail with its size and **Use the current frame**; the entry's file names in `MONO`.
+Its footer holds **Open the upload page** (secondary) and **Download entry files** (primary), so
+they stay in view while the body scrolls.
+
 ## Projects (the static studio)
 
 A ghost **Projects** button after the composition picker opens a 600-wide dialog (the same `Dialog`

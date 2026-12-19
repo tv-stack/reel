@@ -22,7 +22,7 @@
       "@js-stack/renderer/resize": [
         "./.stack/packages/renderer/src/resize.ts"
       ],
-      "@tv-stack/focus": [
+      "@vie-stack/focus": [
         "./.stack/packages/focus/src/index.ts"
       ],
       "solid-js": [

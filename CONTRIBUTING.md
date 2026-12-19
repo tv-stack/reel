@@ -63,12 +63,12 @@ script, and its changelog entry says how. Releases are made by the maintainers: 
 
 ## License of contributions
 
-reel is under the AGPL-3.0-only, and tv-stack also offers it under a commercial license
+reel is under the AGPL-3.0-only, and vie-stack also offers it under a commercial license
 (`COMMERCIAL-LICENSE.md`). By opening a pull request you agree that:
 
 1. your contribution is your own work, or you have the right to submit it;
 2. it is licensed to everyone under the AGPL-3.0-only, like the rest of reel; and
-3. you grant tv-stack a perpetual, worldwide, royalty-free, irrevocable license to use, change
+3. you grant vie-stack a perpetual, worldwide, royalty-free, irrevocable license to use, change
    and relicense your contribution, including under the commercial license.
 
 You keep the copyright of what you wrote. The templates (`packages/reel/templates/`) and the

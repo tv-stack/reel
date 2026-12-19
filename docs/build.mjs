@@ -24,7 +24,7 @@ const root = join(docs, "..");
 const pkg = join(root, "packages/reel");
 const out = join(docs, "dist");
 const media = process.argv.includes("--media");
-const REPO = "https://github.com/tv-stack/reel";
+const REPO = "https://github.com/vie-stack/reel";
 
 // The left-hand navigation: [title, page path without .html] in order, in groups.
 const NAV = [

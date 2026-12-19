@@ -33,7 +33,7 @@ export function rendererEntry(): string {
   }
   throw new ReelError(
     "internal",
-    "@js-stack/renderer source not found. Run `pnpm stack` (clones tv-stack/stack into .stack/) or set REEL_STACK_DIR.",
+    "@js-stack/renderer source not found. Run `pnpm stack` (clones vie-stack/stack into .stack/) or set REEL_STACK_DIR.",
   );
 }
 

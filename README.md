@@ -74,13 +74,13 @@ blur có bán kính đổi theo khung (`stage.variableBlur`), viết cảnh bằ
 ## Giấy phép
 
 Mã của reel dùng hai giấy phép: [AGPL-3.0](LICENSE) (chỉ phiên bản 3), hoặc một giấy phép thương
-mại của tv-stack ([COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)). Copyright tv-stack.
+mại của vie-stack ([COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)). Copyright vie-stack.
 
 - **Video bạn render là của bạn.** Giấy phép áp lên mã của reel, không áp lên video, ảnh hay
   sheet mà nó tạo ra.
 - **Template và ví dụ dùng MIT-0.** Các tệp `reel init` chép vào dự án của bạn và các ví dụ trong
   `examples/` có thể sửa, phát hành, giữ kín, không cần giữ thông báo bản quyền.
 - **Công ty không đáp ứng được AGPL** (sản phẩm đóng, dịch vụ SaaS không công bố mã) xin giấy phép
-  thương mại bằng một issue hoặc discussion trên tv-stack/reel có tiêu đề "Commercial license".
-- Đóng góp được nhận theo AGPL-3.0, kèm quyền để tv-stack cấp chúng theo giấy phép thương mại
+  thương mại bằng một issue hoặc discussion trên vie-stack/reel có tiêu đề "Commercial license".
+- Đóng góp được nhận theo AGPL-3.0, kèm quyền để vie-stack cấp chúng theo giấy phép thương mại
   ([CONTRIBUTING.md](CONTRIBUTING.md)).

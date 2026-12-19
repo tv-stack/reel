@@ -39,7 +39,7 @@ code, and an Ask AI panel built on one standard prompt (`src/shared/prompt.ts`).
 | `packages/reel/src/charts.ts` | `@js-stack/reel/charts`: `barChart`, `lineChart`, `pieChart` (reel nodes and svg shapes, grow-in by frame) |
 | `packages/reel/src/transitions.ts`, `src/solid/transitions.ts`, `src/react/transitions.ts` | `@js-stack/reel/transitions` (`transitionSeries`, `fade`, `crossfade`, `slide`, `wipe`, the pure arithmetic) and `<TransitionSeries>` for Solid and React |
 | `packages/reel/src/react.ts`, `src/react/` | `@js-stack/reel/react`: `defineReactComposition` (a react-reconciler host), the same hooks and components as Solid; its JSX runtime |
-| `apps/studio/` | The app `reel studio` serves, drawn with tv-ui: `src/main.tsx` (the only file that names the adapter and renderer), `src/studio.ts` (state and every action: multi-select, track lock/mute, markers, split, audio volume/mute, safe area), `src/model/` (pure logic: stage snap/resize/align, timeline, scene, props, history, tokens), `src/player/` (the hidden player frame, live texture, and Web Audio synced playback + waveform extractor), `src/ui/` (the panels; beside the inspector `Inputs.tsx`, `Presets.tsx`, `AskAI.tsx`), `src/model/presets.ts` (each preset's code), `src/model/ai.ts` (the AI sites, `aiSites` option), `scripts/presets.ts` (`pnpm studio:presets`: the presets' thumbnails in `public/presets/`, rendered by reel), `src/api/browser/` and `src/sw/` (the static build's browser backend and service worker), `src/ui/Projects.tsx` (its projects), `src/lib/github.ts` (a project pulled from a GitHub address, in both studios), `src/lib/gallery.ts` and `src/ui/Gallery.tsx` (the gallery, `tv-stack/reel-gallery` by default or `?gallery=`, and sharing to it), `src/i18n/` (English and Vietnamese), `src/model/layout.ts` (the phone and tablet layouts, the keyboard inset, the pixel ratio cap, the pinch: pure), `src/lib/device.ts` (the coarse pointer, the safe area, the on-screen keyboard, the stage that follows them), `src/ui/Mobile.tsx` (`PhoneShell`, `TabletShell`, the tab bar and panel tabs), `src/ui/LayerMenu.tsx` (the layer menu of a long press or a right click), `scripts/icons.ts` (`pnpm studio:icons`: the installed app's icons in `public/icons/`) |
+| `apps/studio/` | The app `reel studio` serves, drawn with tv-ui: `src/main.tsx` (the only file that names the adapter and renderer), `src/studio.ts` (state and every action: multi-select, track lock/mute, markers, split, audio volume/mute, safe area), `src/model/` (pure logic: stage snap/resize/align, timeline, scene, props, history, tokens), `src/player/` (the hidden player frame, live texture, and Web Audio synced playback + waveform extractor), `src/ui/` (the panels; beside the inspector `Inputs.tsx`, `Presets.tsx`, `AskAI.tsx`), `src/model/presets.ts` (each preset's code), `src/model/ai.ts` (the AI sites, `aiSites` option), `scripts/presets.ts` (`pnpm studio:presets`: the presets' thumbnails in `public/presets/`, rendered by reel), `src/api/browser/` and `src/sw/` (the static build's browser backend and service worker), `src/ui/Projects.tsx` (its projects), `src/lib/github.ts` (a project pulled from a GitHub address, in both studios), `src/lib/gallery.ts` and `src/ui/Gallery.tsx` (the gallery, `vie-stack/reel-gallery` by default or `?gallery=`, and sharing to it), `src/i18n/` (English and Vietnamese), `src/model/layout.ts` (the phone and tablet layouts, the keyboard inset, the pixel ratio cap, the pinch: pure), `src/lib/device.ts` (the coarse pointer, the safe area, the on-screen keyboard, the stage that follows them), `src/ui/Mobile.tsx` (`PhoneShell`, `TabletShell`, the tab bar and panel tabs), `src/ui/LayerMenu.tsx` (the layer menu of a long press or a right click), `scripts/icons.ts` (`pnpm studio:icons`: the installed app's icons in `public/icons/`) |
 | `vendor/tv-ui/` | tv-ui as a git submodule, run from source, with its own pinned renderer in `vendor/stack`. Do not edit it here: change tv-ui in its repository and move the pin |
 | `packages/reel/src/studio/protocol.ts`, `ui.ts`, `frame.ts` | The shared studio protocol (`SceneSnapshot`, `StudioCommand`, `PlayerMessage`), the page of `reel preview`, and the player frame (`inspect`, transient `override`, surface `capture`, `window.__reelPlayer`) |
 | `packages/reel/src/shared` | Code both sides use: codec string, `splitFrames`, `sheetFrames` |
@@ -64,12 +64,12 @@ code, and an Ask AI panel built on one standard prompt (`src/shared/prompt.ts`).
 | `bench/` | The benchmark: the three scenes in reel and in the other tools, `run.mjs`, results; `encode.mjs` (parallel, hardware, quality), `preview.mjs` (reload time), `reel/scenes/long/` (60 s scenes), `content.mjs` (reel only: the video-in-video and chart scenes in `reel/scenes/content/`) |
 | `docs/` | The docs site: Markdown pages, `build.mjs` (pages, API and CLI references generated from the source and README, the benchmark page from `bench/results.json`, examples; `--media` renders their videos), `overflow.ts` (no element on any page wider than the screen, 320 to 1920 px), `style.css`; output in `docs/dist` |
 | `examples/` | Runnable examples, each with a README: `title-intro`, `poster-list` (data.json), `trailer-audio`, `react-intro`, `solid-intro`, `demo`, `video-in-video` (its clip rendered by `tools/clip.mjs`), `svg-shapes`, `charts` (data.json), `transitions`; generated `public/` files are ignored and made by their `tools/*.mjs` |
-| `scripts/stack.mjs` | Puts tv-stack/stack (the renderer's source) in `.stack/` at a pinned commit |
+| `scripts/stack.mjs` | Puts vie-stack/stack (the renderer's source) in `.stack/` at a pinned commit |
 
 ## The renderer
 
 `@js-stack/renderer` is not on npm yet. `pnpm install` runs `scripts/stack.mjs`, which fetches
-tv-stack/stack at the commit pinned in that file into `.stack/` (gitignored); the bundler and
+vie-stack/stack at the commit pinned in that file into `.stack/` (gitignored); the bundler and
 `tsconfig.json` read the renderer's TypeScript source from there. To use another checkout, set
 `REEL_STACK_DIR=/path/to/stack`. To move to a newer renderer, change `STACK_COMMIT` and run
 `pnpm stack`.
@@ -260,7 +260,7 @@ pnpm bench:reel                                                        # reel's 
   `scene.ts` with no token (`lib/github.ts`: the REST API for the tree, the raw host for the files)
   and makes the project through the same API in both studios: `createComposition` with `files` (its
   other code and data, written before the first build; `prepareFiles` in `create.ts`) and uploads
-  for `public/`. The gallery is its own repository (tv-stack/reel-gallery): entries are links with
+  for `public/`. The gallery is its own repository (vie-stack/reel-gallery): entries are links with
   a thumbnail, never project code; sharing downloads the entry's two files and opens GitHub's
   upload page (a fork and a pull request), and that repository's CI checks and renders the entry.
   Their browser tests fake GitHub in the page (`test/fixtures/github-fake.ts`).
@@ -398,7 +398,7 @@ What an agent must know:
 - Comments say what the code does and why, in plain sentences.
 - Other tools are named only inside `bench/` and its results.
 - **License.** reel's code is AGPL-3.0-only plus a commercial license (`LICENSE`,
-  `COMMERCIAL-LICENSE.md`; copyright tv-stack). The videos it renders belong to their makers.
+  `COMMERCIAL-LICENSE.md`; copyright vie-stack). The videos it renders belong to their makers.
   Templates (`packages/reel/templates/`) and `examples/` are MIT-0 and carry an
   `SPDX-License-Identifier: MIT-0` line; a new template or example does too. Never write "MIT"
   for reel's own code.

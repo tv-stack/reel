@@ -1,20 +1,20 @@
-// Starts the studio on tv-ui's app defaults (@tv-ui/app/tvstack): a stage of CSS pixels that follows
+// Starts the studio on tv-ui's app defaults (@tv-ui/app/viestack): a stage of CSS pixels that follows
 // the window and the on-screen keyboard (lib/device.ts), no TV input modes, and the extensions the
 // studio uses; on a touch screen, swiping lists and the finger's own handling too. Only this file
 // names the adapter and the renderer; everything else imports @tv-ui/* alone. A native shell's web
 // view loads the same build.
-import { startTvStack } from "@tv-ui/app/tvstack";
+import { startVieStack } from "@tv-ui/app/viestack";
 import { AppFrame } from "@tv-ui/app/frame";
-import { metaOf } from "@tv-ui/adapter-tvstack";
-import { clipboard } from "@tv-ui/adapter-tvstack/clipboard";
-import { desktop } from "@tv-ui/adapter-tvstack/desktop";
-import { image } from "@tv-ui/adapter-tvstack/image";
-import { liveTexture } from "@tv-ui/adapter-tvstack/live-texture";
-import { liveViewport } from "@tv-ui/adapter-tvstack/live-viewport";
-import { motion } from "@tv-ui/adapter-tvstack/motion";
-import { overlay } from "@tv-ui/adapter-tvstack/overlay";
-import { pointerTarget } from "@tv-ui/adapter-tvstack/pointer-target";
-import { rightClick } from "@tv-ui/adapter-tvstack/right-click";
+import { metaOf } from "@tv-ui/adapter-viestack";
+import { clipboard } from "@tv-ui/adapter-viestack/clipboard";
+import { desktop } from "@tv-ui/adapter-viestack/desktop";
+import { image } from "@tv-ui/adapter-viestack/image";
+import { liveTexture } from "@tv-ui/adapter-viestack/live-texture";
+import { liveViewport } from "@tv-ui/adapter-viestack/live-viewport";
+import { motion } from "@tv-ui/adapter-viestack/motion";
+import { overlay } from "@tv-ui/adapter-viestack/overlay";
+import { pointerTarget } from "@tv-ui/adapter-viestack/pointer-target";
+import { rightClick } from "@tv-ui/adapter-viestack/right-click";
 import { createEffect } from "solid-js";
 import { createApi } from "./api/client.ts";
 import { createStaticApi } from "./api/static.ts";
@@ -84,7 +84,7 @@ async function boot(): Promise<void> {
   const started = studio.start(wanted);
 
   const [{ render, renderer }] = await Promise.all([
-    startTvStack({
+    startVieStack({
       theme: studioTheme,
       stage: studioStage(),
       add: [overlay, image, motion, clipboard, rightClick, desktop, pointerTarget, liveViewport, liveTexture],

@@ -181,7 +181,7 @@ export default defineComposition({
       const name = s.node({ name: "package", x: SAFE_X, y: 360, w: W - 2 * SAFE_X, text: "@js-stack/reel", fontSize: 150, fontWeight: 800, color: COLORS.text, textAlign: "center" });
       while (!s.fit(name).fits && name.fontSize > 48) name.fontSize -= 4;
       const line = s.node({ name: "close line", x: W / 2, y: 560, w: 0, h: 8, radius: 4, color: COLORS.accent });
-      const url = s.node({ name: "repo", x: SAFE_X, y: 600, w: W - 2 * SAFE_X, text: "github.com/tv-stack/reel", fontSize: 60, fontWeight: 600, color: COLORS.accent, textAlign: "center" });
+      const url = s.node({ name: "repo", x: SAFE_X, y: 600, w: W - 2 * SAFE_X, text: "github.com/vie-stack/reel", fontSize: 60, fontWeight: 600, color: COLORS.accent, textAlign: "center" });
       const tag = s.node({ name: "tagline", x: SAFE_X, y: 700, w: W - 2 * SAFE_X, text: "Làm video bằng code. Mã nguồn mở, AGPL-3.0.", fontSize: 40, color: COLORS.soft, textAlign: "center" });
       return (f) => {
         bg.alpha = interpolate(f, [0, 20], [0, 1]);

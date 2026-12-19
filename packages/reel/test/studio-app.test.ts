@@ -5,6 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inflateSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { findChrome, launchChrome, type CdpBrowser, type CdpPage } from "../src/node/cdp.ts";
 import { startPreview, studioAppDir, type Preview } from "../src/node/preview.ts";
@@ -24,6 +25,33 @@ const ready = (() => {
 
 const KEYS: Record<string, number> = { Enter: 13, Escape: 27, Backspace: 8, End: 35 };
 const CONTROL = 2;
+
+/** The RGB of a screenshot's pixels (8-bit RGB or RGBA PNG, not interlaced, as Chrome writes it). */
+function pngPixels(png: Buffer): { width: number; channels: number; data: Uint8Array } {
+  const width = png.readUInt32BE(16);
+  const height = png.readUInt32BE(20);
+  const channels = png[25] === 6 ? 4 : 3;
+  const chunks: Buffer[] = [];
+  for (let at = 8; at < png.length; at += png.readUInt32BE(at) + 12) {
+    if (png.toString("latin1", at + 4, at + 8) === "IDAT") chunks.push(png.subarray(at + 8, at + 8 + png.readUInt32BE(at)));
+  }
+  const raw = inflateSync(Buffer.concat(chunks));
+  const stride = width * channels;
+  const data = new Uint8Array(stride * height);
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (stride + 1)]!;
+    const row = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+    for (let x = 0; x < stride; x++) {
+      const a = x >= channels ? data[y * stride + x - channels]! : 0;
+      const b = y > 0 ? data[(y - 1) * stride + x]! : 0;
+      const c = x >= channels && y > 0 ? data[(y - 1) * stride + x - channels]! : 0;
+      const p = a + b - c;
+      const [pa, pb, pc] = [Math.abs(p - a), Math.abs(p - b), Math.abs(p - c)];
+      data[y * stride + x] = (row[x]! + [0, a, b, (a + b) >> 1, pa <= pb && pa <= pc ? a : pb <= pc ? b : c][filter]!) & 255;
+    }
+  }
+  return { width, channels, data };
+}
 
 // A machine with no GPU draws in software, where one screenshot of the app can take a second.
 describe.skipIf(!ready)("the studio app", { timeout: 90_000 }, () => {
@@ -105,6 +133,31 @@ describe.skipIf(!ready)("the studio app", { timeout: 90_000 }, () => {
     expect(html).not.toContain("\\0110ang");
     await inPage("splash dismissed", "!document.getElementById('splash')");
     expect((await fetch(new URL("/preview", studio.url))).status).toBe(200);
+  });
+
+  it("the mouse over a button changes its background only: no ring or border shows around it", async () => {
+    await inPage("the Gallery button", `__studioPlace("Gallery", true)`);
+    const r = (await page.evaluate<{ x: number; y: number; width: number; height: number }>(`__studioPlace("Gallery", true)`))!;
+    const [x0, y0, x1, y1] = [Math.floor(r.x), Math.floor(r.y), Math.ceil(r.x + r.width), Math.ceil(r.y + r.height)];
+    const shot = async () => pngPixels(Buffer.from(await page.screenshot(1440, 900)));
+    const differ = (a: Awaited<ReturnType<typeof shot>>, b: typeof a, x: number, y: number) => {
+      const i = (y * a.width + x) * a.channels;
+      return Math.abs(a.data[i]! - b.data[i]!) + Math.abs(a.data[i + 1]! - b.data[i + 1]!) + Math.abs(a.data[i + 2]! - b.data[i + 2]!) > 6;
+    };
+    await mouse("mouseMoved", 4, 450);
+    await wait(400);
+    const rest = await shot();
+    await mouse("mouseMoved", r.x + r.width / 2, r.y + r.height / 2);
+    // Software drawing can take a while to show the hover: look again until the middle changes.
+    let hover = await shot();
+    for (let i = 0; i < 20 && !differ(rest, hover, x0 + 2, y0 + 2); i++) hover = await shot();
+    // Inside, the fill changed (a corner of the box, away from the text).
+    expect(differ(rest, hover, x0 + 2, y0 + 2)).toBe(true);
+    // Outside, in a band 1 to 6 pixels around the box where a ring would be drawn, nothing changed.
+    let outside = 0;
+    for (let y = y0 - 6; y < y1 + 6; y++) for (let x = x0 - 6; x < x1 + 6; x++) if ((x < x0 || x >= x1 || y < y0 || y >= y1) && differ(rest, hover, x, y)) outside++;
+    expect(outside).toBe(0);
+    await mouse("mouseMoved", 4, 450);
   });
 
   it("the wheel zooms the preview and the timeline, and scrolls the code", async () => {

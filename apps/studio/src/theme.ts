@@ -3,7 +3,7 @@
 // shadows, plus the studio's own tokens (looks), sizes (metrics), cursors and the bordered field.
 // The app draws on a canvas, so components read these through useTheme and useLook and never write
 // a color, a radius or a line width of their own.
-import { desktopDarkTheme, desktopLightTheme, type ThemeTokens } from "@tv-ui/component";
+import { desktopDarkTheme, desktopLightTheme, hoverFill, type ThemeTokens } from "@tv-ui/component";
 import { liveTheme } from "@tv-ui/component/theme/live";
 import type { Color } from "@tv-ui/base";
 import { stored } from "./lib/cell.ts";
@@ -45,10 +45,14 @@ const geometry = {
   ...(TOUCH ? { spacing: { xs: (TOUCH_CONTROL - 20) / 2, sm: 10, md: 14, lg: 20, xl: 32 } } : {}),
 } as const;
 
+// The pointer's hover changes a control's background and never draws a ring around it: tv-ui's
+// default hover look is an outer ring, `hoverFill` tints the fill instead (and a bordered field still
+// turns its own border muted). Keyboard focus keeps its fill and the blue ring.
 /** The dark theme: near-black panels, white text, the accent a lighter blue. */
 export const studioDarkTheme: ThemeTokens = {
   ...desktopDarkTheme,
   ...geometry,
+  focus: { ...desktopDarkTheme.focus, hover: hoverFill },
   colors: {
     ...desktopDarkTheme.colors,
     background: "#101010ff",
@@ -83,6 +87,7 @@ export const studioDarkTheme: ThemeTokens = {
 export const studioLightTheme: ThemeTokens = {
   ...desktopLightTheme,
   ...geometry,
+  focus: { ...desktopLightTheme.focus, hover: hoverFill },
   colors: {
     ...desktopLightTheme.colors,
     background: "#f8f8f8ff",

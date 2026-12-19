@@ -267,6 +267,9 @@ function run(scope: Scope, frame: number, after: { fn: () => void; late: boolean
 }
 
 /** Builds the stage of `composition` on `canvas` and runs its `setup`. */
+/** The renderer's `loadAll`, typed loosely (see its use in {@link mountStage}). */
+const LOAD_ALL: Record<string, unknown> = { loadAll: true };
+
 export async function mountStage(
   composition: Composition<Stage>,
   canvas: HTMLCanvasElement | OffscreenCanvas,
@@ -293,8 +296,9 @@ export async function mountStage(
     // hidden node loads too, and a picture its node no longer shows when it comes is kept. With the
     // decoder below, the atlas then follows the nodes and the frames posed, not the time a load took
     // or the frames drawn before: a place in the atlas changes how a texture coordinate rounds, so
-    // it would change the frame's pixels.
-    loadAll: true,
+    // it would change the frame's pixels. Spread from a loose object: the studio typechecks this file
+    // against the older renderer tv-ui pins, which has no such option (it is ignored there).
+    ...LOAD_ALL,
     imageBudget: 512 * 1024 * 1024,
     contextAttributes: { preserveDrawingBuffer: true, ...(transparent ? { alpha: true } : {}) },
     imageDecoder: orderedDecoder((url) => {

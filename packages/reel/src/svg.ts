@@ -86,8 +86,20 @@ function urlOf(stage: Stage, markup: string, w: number, h: number): string {
     r.markups.push(markup);
     r.ids.set(markup, id);
   }
-  const side = (v: number) => Math.max(1, Math.min(MAX_SIDE, Math.ceil(v)));
-  return `${PREFIX}${id}@${side(w)}x${side(h)}`;
+  const size = rasterSize(w, h);
+  return `${PREFIX}${id}@${size.w}x${size.h}`;
+}
+
+/**
+ * The raster of a drawing `w` x `h` pixels big: whole pixels, at most {@link MAX_SIDE} on a side.
+ * A side past the cap shrinks both by the same share, so the raster keeps the drawing's shape: an
+ * SVG fits its `viewBox` into the raster keeping its aspect, and a raster of another shape would
+ * squeeze the drawing toward its middle (a wide chart zoomed in had its line drawn off its dots).
+ */
+export function rasterSize(w: number, h: number): { w: number; h: number } {
+  const k = Math.min(1, MAX_SIDE / Math.max(w, h, 1));
+  const side = (v: number) => Math.max(1, Math.min(MAX_SIDE, Math.ceil(v * k)));
+  return { w: side(w), h: side(h) };
 }
 
 /** Loads an SVG: `source` is its markup (starting with `<`) or the URL of a file. */
@@ -153,7 +165,9 @@ export function path(stage: Stage, props: PathProps, parent?: Node): Shape {
       lineJoin ? `stroke-linejoin="${lineJoin}"` : "",
     ].join(" ");
     if (shape.stroke && p <= 0 && !shape.fill) return null;
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${round(w)}" height="${round(h)}" viewBox="0 0 ${round(w)} ${round(h)}"><path ${attrs}${dash}/></svg>`;
+    // `preserveAspectRatio="none"`: the shape fills its raster exactly, so a raster a part of a
+    // pixel off the node's shape (sides are whole pixels) never moves the drawing inside it.
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${round(w)}" height="${round(h)}" viewBox="0 0 ${round(w)} ${round(h)}" preserveAspectRatio="none"><path ${attrs}${dash}/></svg>`;
   });
   return shape;
 }

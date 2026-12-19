@@ -814,7 +814,8 @@ return (frame) => { logo.node.scale = 1 + frame / 300; ring.progress = frame / 4
 
 An SVG is rasterized at the size its node is drawn (`w`, `h`, its scale and its parents'),
 rounded up to steps of 2^(1/4), so it stays sharp when it zooms and is rasterized a few times, not
-every frame. Rasterizing uses a canvas kept on the CPU: the same pixels in every process. Text in
+every frame. A raster is at most 4096 pixels on a side; past that both sides shrink by the same
+share, so the drawing keeps its shape (a chart's line stays on its dots) and is only softer. Rasterizing uses a canvas kept on the CPU: the same pixels in every process. Text in
 an SVG uses system fonts (not `stage.font`); external files it references are not loaded.
 
 ## Charts (`@js-stack/reel/charts`)

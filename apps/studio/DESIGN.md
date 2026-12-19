@@ -173,9 +173,10 @@ Pressable controls show `pointer` from the host on their own; set `cursor` only 
 means something else. Every action has a hover look: a `Focusable` gives its fill through `style`
 (never a bare `color` prop), so the theme's hover tint reaches it, or sets its own `$hover` (a
 background change, never a ring); swatches and thumbnails sit in a cell whose background changes.
-The theme's hover tint comes from tv-ui's `focus.hover: hoverFill`, set in both studio themes
-(`src/theme.ts`): tv-ui's own default draws an outer hover ring, which Studio never shows. The
-studio app's browser test hovers a button and checks that only its background changes.
+The theme's hover tint is tv-ui's default hover look (its `hoverFill`: the fill tinted toward the
+foreground, no ring); the themes must never set `focus.hover: hoverOutline`, an outer hover ring,
+which Studio never shows. The studio app's browser test hovers a button and checks that only its
+background changes.
 
 ## Iconography
 

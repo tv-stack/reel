@@ -37,6 +37,8 @@ SVG's own size (`width`/`height`, else its `viewBox`).
 The SVG is rasterized at the size its node is drawn: its `w` and `h` times its scale and its
 parents' scales (and, in the studio's preview, the size the preview shows it at), rounded up to steps of about 19 % (2^(1/4)). A zoom from 1 to 2 rasterizes it
 four times, not on every frame, and it is never drawn bigger than its raster, so it stays sharp.
+A raster is at most 4096 pixels on a side: a bigger one (a wide chart zoomed far in) shrinks on
+both sides by the same share, so the drawing keeps its shape and is only a little softer.
 The raster happens on a canvas kept on the CPU: every process draws the same pixels.
 
 An SVG keeps its own aspect ratio inside the node (its `preserveAspectRatio`, centered by

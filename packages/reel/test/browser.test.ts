@@ -101,7 +101,7 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     dir = mkdtempSync(join(tmpdir(), "reel-test-"));
     copyFileSync(join(fixtures, "scene.ts"), join(dir, "scene.ts"));
     for (const f of ["solid.tsx", "solid-helpers.tsx", "solid-text.tsx", "react.tsx", "react-helpers.tsx", "react-text.tsx", "problems.ts", "blur.ts", "long.ts", "fade.ts", "layout.ts", "solid-layout.tsx", "react-layout.tsx"]) copyFileSync(join(fixtures, f), join(dir, f));
-    for (const f of ["clip.ts", "video.ts", "video-a.ts", "video-b.ts", "svg.ts", "charts.ts", "transitions.ts", "solid-transitions.tsx", "react-transitions.tsx", "content.ts", "solid-content.tsx", "react-content.tsx", "long-detail.ts"]) {
+    for (const f of ["clip.ts", "video.ts", "video-a.ts", "video-b.ts", "svg.ts", "charts.ts", "chart-zoom.ts", "transitions.ts", "solid-transitions.tsx", "react-transitions.tsx", "content.ts", "solid-content.tsx", "react-content.tsx", "long-detail.ts"]) {
       copyFileSync(join(fixtures, f), join(dir, f));
     }
     cpSync(join(fixtures, "public"), join(dir, "public"), { recursive: true });
@@ -526,6 +526,53 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     );
     const tight = await json("check", "chart-tight.ts");
     expect(tight.body.problems.map((p: { element?: { name?: string } }) => p.element?.name)).toContain("bar chart label North and the far north");
+  }, 60_000);
+
+  it("keeps a line chart's dots on its line at every zoom, its raster capped or not", async () => {
+    // The pixels of the chart's color, as whole blobs away from the picture's edges.
+    const red = (d: Uint8Array, i: number) => d[i]! > 200 && d[i + 1]! < 120 && d[i + 2]! > 50 && d[i + 2]! < 160;
+    const blobs = (png: Buffer) => {
+      const { width, height, channels, data } = pngPixels(png);
+      const seen = new Uint8Array(width * height);
+      const found: { x: number; y: number }[] = [];
+      for (let start = 0; start < width * height; start++) {
+        if (seen[start] || !red(data, start * channels)) continue;
+        let sx = 0;
+        let sy = 0;
+        let n = 0;
+        let edge = false;
+        const todo = [start];
+        seen[start] = 1;
+        while (todo.length) {
+          const p = todo.pop()!;
+          const x = p % width;
+          const y = (p - x) / width;
+          sx += x;
+          sy += y;
+          n++;
+          if (x === 0 || y === 0 || x === width - 1 || y === height - 1) edge = true;
+          for (const q of [p - 1, p + 1, p - width, p + width]) {
+            if (q >= 0 && q < width * height && !seen[q] && Math.abs((q % width) - x) <= 1 && red(data, q * channels)) {
+              seen[q] = 1;
+              todo.push(q);
+            }
+          }
+        }
+        if (!edge) found.push({ x: sx / n, y: sy / n });
+      }
+      return found;
+    };
+    for (let z = 0; z < 5; z++) {
+      const dots = blobs(await still("chart-zoom.ts", z, "zoom-dots.png"));
+      expect(dots.length, `zoom ${z}`).toBeGreaterThanOrEqual(2);
+      const { width, channels, data } = pngPixels(await still("chart-zoom.ts", z + 5, "zoom-line.png"));
+      for (const d of dots) {
+        // The line passes through the middle of each dot: its color within a pixel of it.
+        let on = false;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) on ||= red(data, ((Math.round(d.y) + dy) * width + Math.round(d.x) + dx) * channels);
+        expect(on, `zoom ${z}: no line under the dot at ${Math.round(d.x)}, ${Math.round(d.y)}`).toBe(true);
+      }
+    }
   }, 60_000);
 
   it("hands over between parts with each transition, the same on the stage, in Solid and in React", async () => {

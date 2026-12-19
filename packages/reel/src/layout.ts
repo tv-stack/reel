@@ -5,7 +5,7 @@
 // stage's own layout, so the boxes are the ones `reel check` sees. Every function takes nodes
 // (plain TypeScript) or props objects (Solid and React: `useStage()` gives the stage) and sets
 // their `x` and `y`. Nothing here draws: it only computes numbers before the first frame.
-import type { Node } from "@tv-stack/renderer";
+import type { Node } from "@js-stack/renderer";
 import type { Stage } from "./draw/stage.ts";
 
 /** A box in its parent's space: left, top, width and height, in pixels. */

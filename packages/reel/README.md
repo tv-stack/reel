@@ -1,7 +1,7 @@
 # @js-stack/reel
 
 Video as code. A video is a composition whose every frame is a pure function of `frame`. It is
-drawn on the GPU (WebGL, through `@tv-stack/renderer`) in headless Chromium, encoded in the page
+drawn on the GPU (WebGL, through `@js-stack/renderer`) in headless Chromium, encoded in the page
 with WebCodecs (H.264, and AAC or Opus for audio) and muxed to MP4. No frame is screenshotted.
 
 Guides, the API and CLI references and examples with their videos are on the docs site (built
@@ -898,7 +898,7 @@ await preview.draw(42);                                                        /
   `timings` and `canvas`.
 
 It needs WebGL and WebCodecs with an H.264 encoder (current Chrome and Edge). The page's
-bundler must resolve `@tv-stack/renderer` (not on npm yet: see the repository's AGENTS.md).
+bundler must resolve `@js-stack/renderer` (not on npm yet: see the repository's AGENTS.md).
 
 ## Error codes
 

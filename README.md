@@ -2,7 +2,7 @@
 
 Làm video bằng code. Mã nguồn mở: AGPL-3.0, hoặc giấy phép thương mại (xem [Giấy phép](#giấy-phép)).
 
-Mỗi khung hình là một hàm thuần của `frame`, vẽ trên GPU bằng `@tv-stack/renderer` (WebGL) trong
+Mỗi khung hình là một hàm thuần của `frame`, vẽ trên GPU bằng `@js-stack/renderer` (WebGL) trong
 Chromium headless, mã hoá H.264 (và AAC cho âm thanh) ngay trong trang bằng WebCodecs, rồi ghép
 thành MP4. Không chụp màn hình từng khung.
 

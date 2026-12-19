@@ -2,7 +2,7 @@
 // over frames. Bars, labels and values are ordinary nodes (`reel check` reads every text); lines
 // and slices are vector shapes from `@js-stack/reel/svg`. Data is plain arrays (from a JSON
 // file, say). Import it from "@js-stack/reel/charts"; the core never imports it.
-import type { Node } from "@tv-stack/renderer";
+import type { Node } from "@js-stack/renderer";
 import type { EasingFunction } from "./core/easing.ts";
 import type { Stage } from "./draw/stage.ts";
 import { arcPath, path, type Shape } from "./svg.ts";

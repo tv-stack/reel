@@ -19,7 +19,7 @@ export function jsxFlavor(code: string): "react" | "solid" | null {
 export type SolidCompile = (code: string, id: string) => Promise<string>;
 
 /** The options every Solid compile of a composition takes. */
-export const SOLID_OPTIONS = { generate: "universal", moduleName: "@tv-stack/renderer/solid", sourceMap: false } as const;
+export const SOLID_OPTIONS = { generate: "universal", moduleName: "@js-stack/renderer/solid", sourceMap: false } as const;
 
 /**
  * Compiles `.tsx`/`.jsx`: a file written for React (see `jsxFlavor`) keeps its JSX for the

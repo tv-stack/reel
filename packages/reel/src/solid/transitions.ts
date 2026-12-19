@@ -3,8 +3,8 @@
 // `@js-stack/reel/transitions`' own, so a frame looks the same as with `transitionSeries` on the
 // stage or with the React components.
 import { createContext, createRenderEffect, untrack, useContext, type Element } from "solid-js";
-import { createComponent, createElement, insert } from "@tv-stack/renderer/solid";
-import type { Node } from "@tv-stack/renderer";
+import { createComponent, createElement, insert } from "@js-stack/renderer/solid";
+import type { Node } from "@js-stack/renderer";
 import { Sequence, useCurrentFrame, useStage, useVideoConfig, type SequenceProps } from "../solid.ts";
 import { fadeCover, partStyle, type PartTiming, type Transition } from "../transitions.ts";
 

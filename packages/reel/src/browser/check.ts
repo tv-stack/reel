@@ -3,7 +3,7 @@
 // elements never on screen, empty frames, assets that failed). It returns raw problems with the
 // sampled frames they were seen at; the CLI merges frames into ranges, maps each element's
 // creation stack to a source line, and adds the static checks.
-import type { Node } from "@tv-stack/renderer";
+import type { Node } from "@js-stack/renderer";
 import { nodeLabel, type MountedStage, type TextFit } from "../draw/stage.ts";
 import type { Composition } from "../core/composition.ts";
 

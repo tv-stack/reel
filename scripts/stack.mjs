@@ -1,4 +1,4 @@
-// Puts the tv-stack/stack monorepo (the source of @tv-stack/renderer, not on npm yet) in .stack/
+// Puts the tv-stack/stack monorepo (the source of @js-stack/renderer, not on npm yet) in .stack/
 // at the pinned commit. reel's bundler and tsconfig read the renderer's TypeScript source from
 // there. REEL_STACK_DIR points at another checkout instead (then nothing is cloned).
 import { execFileSync } from "node:child_process";

@@ -16,7 +16,7 @@ export {
 } from "./core/composition.ts";
 export type { InputProps, InputValue, PropField, PropsSchema } from "./core/props.ts";
 export type { MeasureStyle, SequenceBuild, Stage, StageNodeProps, TextFit } from "./draw/stage.ts";
-export type { Node, NodeProps } from "@tv-stack/renderer";
+export type { Node, NodeProps } from "@js-stack/renderer";
 
 import { defineComposition as define, type Composition } from "./core/composition.ts";
 import type { InputProps } from "./core/props.ts";

@@ -2,8 +2,8 @@
 // drawing frames, inspecting the live scene tree, applying transient in-memory prop overrides for
 // 60 fps dragging without touching disk, and exposing the canvas/frame surface for direct WebGL
 // texture upload or postMessage capture.
-import type { Node } from "@tv-stack/renderer";
-import { resize } from "@tv-stack/renderer/resize";
+import type { Node } from "@js-stack/renderer";
+import { resize } from "@js-stack/renderer/resize";
 import { fitView, sameView, wholeView } from "../shared/view.ts";
 import type { Composition } from "../core/composition.ts";
 import { mountStage, nodeLabel, type MountedStage, type NodeMeta, type Stage } from "../draw/stage.ts";

@@ -21,7 +21,7 @@ import {
 } from "react";
 import createReconciler from "react-reconciler";
 import { ConcurrentRoot, DefaultEventPriority, NoEventPriority } from "react-reconciler/constants.js";
-import type { Node, NodeProps } from "@tv-stack/renderer";
+import type { Node, NodeProps } from "@js-stack/renderer";
 import type { Composition, CompositionConfig } from "./core/composition.ts";
 import type { InputProps } from "./core/props.ts";
 import { sequence } from "./core/sequence.ts";

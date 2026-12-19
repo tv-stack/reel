@@ -33,7 +33,7 @@ export function rendererEntry(): string {
   }
   throw new ReelError(
     "internal",
-    "@tv-stack/renderer source not found. Run `pnpm stack` (clones tv-stack/stack into .stack/) or set REEL_STACK_DIR.",
+    "@js-stack/renderer source not found. Run `pnpm stack` (clones tv-stack/stack into .stack/) or set REEL_STACK_DIR.",
   );
 }
 
@@ -101,10 +101,10 @@ function solidJsx(entryDir: string, entryFlavor: "react" | "solid") {
 export function pageAliases(entryDir: string): Record<string, string> {
   const renderer = rendererEntry();
   const alias: Record<string, string> = {
-    "@tv-stack/renderer/solid/jsx-runtime": join(dirname(renderer), "solid/jsx-runtime.ts"),
-    "@tv-stack/renderer/solid": join(dirname(renderer), "solid.ts"),
-    "@tv-stack/renderer/resize": join(dirname(renderer), "resize.ts"),
-    "@tv-stack/renderer": renderer,
+    "@js-stack/renderer/solid/jsx-runtime": join(dirname(renderer), "solid/jsx-runtime.ts"),
+    "@js-stack/renderer/solid": join(dirname(renderer), "solid.ts"),
+    "@js-stack/renderer/resize": join(dirname(renderer), "resize.ts"),
+    "@js-stack/renderer": renderer,
     "@js-stack/reel/browser": join(pkgRoot, "src/browser/index.ts"),
     "@js-stack/reel/layout": join(pkgRoot, "src/layout.ts"),
     "@js-stack/reel/video": join(pkgRoot, "src/video.ts"),

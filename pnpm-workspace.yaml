@@ -6,9 +6,9 @@ packages:
   - vendor/tv-ui/packages/core
   - vendor/tv-ui/packages/base
   - vendor/tv-ui/packages/component
-  - vendor/tv-ui/packages/adapter-tvstack
+  - vendor/tv-ui/packages/adapter-viestack
   - vendor/tv-ui/packages/adapter-test # Vitest host for the component tests
-  # @js-stack/renderer and @tv-stack/focus come from tv-ui's own submodule, so the studio and tv-ui's
+  # @js-stack/renderer and @vie-stack/focus come from tv-ui's own submodule, so the studio and tv-ui's
   # adapter share one renderer. The videos reel draws keep the renderer pinned in scripts/stack.mjs.
   - vendor/tv-ui/vendor/stack/packages/renderer
   - vendor/tv-ui/vendor/stack/packages/focus

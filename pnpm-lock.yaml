@@ -29,6 +29,9 @@ importers:
 
   apps/studio:
     dependencies:
+      '@js-stack/renderer':
+        specifier: workspace:*
+        version: link:../../vendor/tv-ui/vendor/stack/packages/renderer
       '@rolldown/browser':
         specifier: 1.5.0
         version: 1.5.0
@@ -41,12 +44,9 @@ importers:
       '@solidjs/web':
         specifier: ^2.0.5
         version: 2.0.5(solid-js@2.0.5)
-      '@js-stack/renderer':
+      '@tv-ui/adapter-viestack':
         specifier: workspace:*
-        version: link:../../vendor/tv-ui/vendor/stack/packages/renderer
-      '@tv-ui/adapter-tvstack':
-        specifier: workspace:*
-        version: link:../../vendor/tv-ui/packages/adapter-tvstack
+        version: link:../../vendor/tv-ui/packages/adapter-viestack
       '@tv-ui/base':
         specifier: workspace:*
         version: link:../../vendor/tv-ui/packages/base
@@ -135,7 +135,7 @@ importers:
         specifier: workspace:*
         version: link:../component
 
-  vendor/tv-ui/packages/adapter-tvstack:
+  vendor/tv-ui/packages/adapter-viestack:
     dependencies:
       '@tv-ui/base':
         specifier: workspace:*
@@ -147,12 +147,12 @@ importers:
         specifier: ^2.0.5
         version: 2.0.5
     devDependencies:
-      '@solidjs/universal':
-        specifier: ^2.0.5
-        version: 2.0.5(solid-js@2.0.5)
       '@js-stack/renderer':
         specifier: workspace:*
         version: link:../../vendor/stack/packages/renderer
+      '@solidjs/universal':
+        specifier: ^2.0.5
+        version: 2.0.5(solid-js@2.0.5)
       '@tv-ui/component':
         specifier: workspace:*
         version: link:../component
@@ -191,12 +191,12 @@ importers:
       '@solidjs/universal':
         specifier: ^2.0.5
         version: 2.0.5(solid-js@2.0.5)
-      '@tv-stack/focus':
-        specifier: workspace:*
-        version: link:../focus
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.8
+      '@vie-stack/focus':
+        specifier: workspace:*
+        version: link:../focus
       solid-js:
         specifier: ^2.0.5
         version: 2.0.5

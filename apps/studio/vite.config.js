@@ -65,8 +65,8 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: /^@tv-ui\/adapter-test$/, replacement: tvui("packages/adapter-test/src/index.ts") },
-      { find: /^@tv-stack\/renderer$/, replacement: stack("renderer/src/index.ts") },
-      { find: /^@tv-stack\/renderer\/(.+)$/, replacement: stack("renderer/src/$1.ts") },
+      { find: /^@js-stack\/renderer$/, replacement: stack("renderer/src/index.ts") },
+      { find: /^@js-stack\/renderer\/(.+)$/, replacement: stack("renderer/src/$1.ts") },
       { find: /^@vie-stack\/focus$/, replacement: stack("focus/src/index.ts") },
       // Browser projects (src/api/browser) run reel's studio code from packages/reel in the page: its
       // Node modules are the page's own small versions of them (tsconfig.json says the same).

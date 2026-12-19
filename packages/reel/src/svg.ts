@@ -3,7 +3,7 @@
 // shapes (a path, a circle, a line) are SVG made from their props. Rasterizing happens on a
 // canvas kept on the CPU, so a frame gives the same pixels in every process. Import it from
 // "@js-stack/reel/svg"; the core never imports it.
-import type { Node } from "@tv-stack/renderer";
+import type { Node } from "@js-stack/renderer";
 import type { Stage, StageNodeProps } from "./draw/stage.ts";
 
 /** An SVG ready to draw at any size. */

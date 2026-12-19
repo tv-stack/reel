@@ -1,4 +1,4 @@
-import { createRenderer, type Decoded, type ImageDecoder, type Node, type NodeProps, type Renderer, type TextLayout } from "@tv-stack/renderer";
+import { createRenderer, type Decoded, type ImageDecoder, type Node, type NodeProps, type Renderer, type TextLayout } from "@js-stack/renderer";
 import { isTransparent } from "../shared/color.ts";
 import type { Composition, CompositionConfig, Draw } from "../core/composition.ts";
 import type { AudioTrack } from "../core/audio.ts";

@@ -16,7 +16,7 @@
     "@solidjs/compiler-wasm32-wasi": "2.0.4",
     "@solidjs/universal": "^2.0.5",
     "@solidjs/web": "^2.0.5",
-    "@tv-stack/renderer": "workspace:*",
+    "@js-stack/renderer": "workspace:*",
     "@tv-ui/adapter-tvstack": "workspace:*",
     "@tv-ui/base": "workspace:*",
     "@tv-ui/component": "workspace:*",

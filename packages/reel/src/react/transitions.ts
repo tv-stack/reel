@@ -3,7 +3,7 @@
 // `@js-stack/reel/transitions`' own, so a frame looks the same as with `transitionSeries` on the
 // stage or with the Solid components.
 import { Children, createElement, isValidElement, type ReactElement, type ReactNode } from "react";
-import type { Node } from "@tv-stack/renderer";
+import type { Node } from "@js-stack/renderer";
 import { Sequence, useCurrentFrame, useStage, useVideoConfig, type SequenceProps } from "../react.ts";
 import { fadeCover, partStyle, transitionTimings, type Transition } from "../transitions.ts";
 

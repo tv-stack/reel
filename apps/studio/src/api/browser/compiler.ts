@@ -68,7 +68,7 @@ export async function compile(o: CompileOptions, files: ReadonlyMap<string, stri
         for (const ext of EXTENSIONS) if (text.has(base + ext)) return base + ext;
         return null;
       }
-      throw new Error(`"${id}" is not available here: a composition in the browser studio imports @js-stack/reel and its entries, @tv-stack/renderer, solid-js and react, and its own files`);
+      throw new Error(`"${id}" is not available here: a composition in the browser studio imports @js-stack/reel and its entries, @js-stack/renderer, solid-js and react, and its own files`);
     },
     load(id: string) {
       const t = text.get(id);

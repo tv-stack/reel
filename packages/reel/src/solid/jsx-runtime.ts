@@ -1,7 +1,7 @@
 // The JSX types of @js-stack/reel/solid: `"jsxImportSource": "@js-stack/reel/solid"` makes
 // TypeScript read them from here. Types only (Solid's compiler writes the JSX's code). They are
 // the renderer's, with reel's `wrap` and `name` on `<view>` and `<text>`.
-import type { JSX as RendererJSX } from "@tv-stack/renderer/solid/jsx-runtime";
+import type { JSX as RendererJSX } from "@js-stack/renderer/solid/jsx-runtime";
 import type { ElementProps } from "../solid.ts";
 
 /** The JSX of `<view>` and `<text>` on the reel stage. */

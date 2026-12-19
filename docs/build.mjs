@@ -262,7 +262,7 @@ function apiPage() {
         md += `#### \`${ex.name}\`\n\n`;
         const doc = docOf(s);
         if (!ours(d)) {
-          md += `${doc ? doc + "\n\n" : ""}From the renderer (\`@tv-stack/renderer\`, bundled with reel). Its props and members are listed in the renderer's \`src/node.ts\`; the [stage guide](../guides/text.md) and the README describe the ones a composition uses.\n\n`;
+          md += `${doc ? doc + "\n\n" : ""}From the renderer (\`@js-stack/renderer\`, bundled with reel). Its props and members are listed in the renderer's \`src/node.ts\`; the [stage guide](../guides/text.md) and the README describe the ones a composition uses.\n\n`;
           continue;
         }
         if (s.flags & ts.SymbolFlags.Function) {

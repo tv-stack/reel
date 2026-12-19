@@ -267,6 +267,9 @@ function run(scope: Scope, frame: number, after: { fn: () => void; late: boolean
 }
 
 /** Builds the stage of `composition` on `canvas` and runs its `setup`. */
+/** The renderer's `loadAll`, typed loosely (see its use in {@link mountStage}). */
+const LOAD_ALL: Record<string, unknown> = { loadAll: true };
+
 export async function mountStage(
   composition: Composition<Stage>,
   canvas: HTMLCanvasElement | OffscreenCanvas,
@@ -286,8 +289,16 @@ export async function mountStage(
     // Offline: every image is uploaded at once, at the file's size (no re-decode when a node
     // scales), and every image loads wherever it is.
     uploadBudget: 1e6,
+    uploadByteBudget: Infinity,
     resizeImages: false,
     preloadMargin: 1e5,
+    // Every picture a node asks for goes on the atlas, in the order asked: loads start at once, a
+    // hidden node loads too, and a picture its node no longer shows when it comes is kept. With the
+    // decoder below, the atlas then follows the nodes and the frames posed, not the time a load took
+    // or the frames drawn before: a place in the atlas changes how a texture coordinate rounds, so
+    // it would change the frame's pixels. Spread from a loose object: the studio typechecks this file
+    // against the older renderer tv-ui pins, which has no such option (it is ignored there).
+    ...LOAD_ALL,
     imageBudget: 512 * 1024 * 1024,
     contextAttributes: { preserveDrawingBuffer: true, ...(transparent ? { alpha: true } : {}) },
     imageDecoder: orderedDecoder((url) => {
@@ -620,16 +631,29 @@ export async function mountStage(
 
   // Sweep the timeline once so every image any frame shows starts loading now.
   const step = Math.max(1, Math.floor(composition.fps / 2));
-  // `onFrame` callbacks are left out: a video's pictures and an SVG's sizes are made for the
-  // frames drawn, not for every frame the sweep passes.
-  for (let f = 0; f < composition.durationInFrames; f += step) {
-    poseFrame(f, false);
-    renderer.flush();
+  function sweep(): void {
+    // `onFrame` callbacks are left out: a video's pictures and an SVG's sizes are made for the
+    // frames drawn, not for every frame the sweep passes.
+    for (let f = 0; f < composition.durationInFrames; f += step) {
+      poseFrame(f, false);
+      renderer.flush();
+    }
   }
+  // A restored context (the GPU process restarted, which happens on machines without a GPU)
+  // starts from an empty atlas, and the renderer asks again only for the pictures of the frame it
+  // shows. The sweep again first, then the frame being drawn: the pictures go back in the order a
+  // new page puts them in, so the frame is drawn as in any other process.
+  let posed = -1;
+  c.addEventListener?.("webglcontextrestored", () => {
+    sweep();
+    if (posed >= 0) poseFrame(posed);
+  });
+  sweep();
   await settle(true);
   const timings = { setup: Math.round(t1 - t0), load: Math.round(performance.now() - t1) };
 
   function poseFrame(frame: number, hooks = true): void {
+    if (hooks) posed = frame;
     try {
       const after: { fn: () => void; late: boolean }[] | null = hooks ? [] : null;
       run(top, frame, after);

@@ -377,8 +377,12 @@ What an agent must know:
 - Every frame depends on `frame` only: no clocks, no `Math.random()` (use `random(seed)`), no
   state carried between frames. That is what makes stills, ranges and parallel encoders exact; a
   browser test checks that a frame renders the same pixels however it is reached. Images are
-  placed in the atlas in request order and `stage.image`/`stage.blur` resolve in call order, and
-  blurs are computed in JS (not a canvas filter), so every process draws the same pixels. The MP4
+  placed in the atlas in request order (the decoder resolves in call order, and the renderer's
+  `loadAll` starts every load at once and puts every picture asked for on the atlas, hidden or no
+  longer shown ones too: a place in the atlas changes how texture coordinates round), a restored
+  WebGL context (the GPU process restarting, on machines without a GPU) replays the sweep so the
+  pictures go back in that order, `stage.image`/`stage.blur` resolve in call order, and blurs are
+  computed in JS (not a canvas filter), so every process draws the same pixels. The MP4
   has no creation time, so the same `--deterministic` render writes the same file.
 - TypeScript runs as is (Node 22.18+ strips types); no build step. Keep `erasableSyntaxOnly`
   code (no enums, no parameter properties). `bin/reel.js` and `src/node/client.js` are plain JS

@@ -100,7 +100,7 @@ describe.skipIf(!hasChrome())("in the browser", () => {
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), "reel-test-"));
     copyFileSync(join(fixtures, "scene.ts"), join(dir, "scene.ts"));
-    for (const f of ["solid.tsx", "solid-helpers.tsx", "solid-text.tsx", "react.tsx", "react-helpers.tsx", "react-text.tsx", "problems.ts", "blur.ts", "long.ts", "fade.ts", "layout.ts", "solid-layout.tsx", "react-layout.tsx"]) copyFileSync(join(fixtures, f), join(dir, f));
+    for (const f of ["solid.tsx", "solid-helpers.tsx", "solid-text.tsx", "react.tsx", "react-helpers.tsx", "react-text.tsx", "problems.ts", "blur.ts", "restore.ts", "restore-lost.ts", "long.ts", "fade.ts", "layout.ts", "solid-layout.tsx", "react-layout.tsx"]) copyFileSync(join(fixtures, f), join(dir, f));
     for (const f of ["clip.ts", "video.ts", "video-a.ts", "video-b.ts", "svg.ts", "charts.ts", "transitions.ts", "solid-transitions.tsx", "react-transitions.tsx", "content.ts", "solid-content.tsx", "react-content.tsx", "long-detail.ts"]) {
       copyFileSync(join(fixtures, f), join(dir, f));
     }
@@ -588,6 +588,15 @@ describe.skipIf(!hasChrome())("in the browser", () => {
     const third = await still("blur.ts", 30, "blur30d.png", "--no-daemon");
     expect(other.equals(first)).toBe(true);
     expect(third.equals(first)).toBe(true);
+  }, 60_000);
+
+  it("draws a frame the same after the WebGL context was lost and restored", async () => {
+    // Machines without a GPU restart their GPU process now and then: the atlas starts again empty.
+    // Its pictures must go back to the places a new page gives them, or texture coordinates round
+    // differently (SwiftShader) and the frame differs from a render in another process.
+    const fresh = await still("restore.ts", 30, "restore30a.png", "--no-daemon");
+    const lost = await still("restore-lost.ts", 30, "restore30b.png", "--no-daemon");
+    expect(lost.equals(fresh)).toBe(true);
   }, 60_000);
 
   // The adapters share one suite: each fixture exists for both, with the same scene.
